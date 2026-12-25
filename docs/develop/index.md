@@ -16,6 +16,8 @@
 3. 按分支运行 [`testing.md`](testing.md) 的验证门。
 4. 按约定式提交按模块拆分，一次提交只做一件事。
 
+- [学习站前端功能基线（阶段性）](learning-site-feature-matrix.md)：区分参考侧观察、未验证项与独立验收门禁。
+
 ## 常用命令
 
 ```bash

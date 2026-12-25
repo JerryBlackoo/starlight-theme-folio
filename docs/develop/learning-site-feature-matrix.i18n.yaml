@@ -1,13 +1,13 @@
 # 由 scripts/i18n-check.mjs --write 生成，不要手改。
 source: zh
-en: docs/learning-site/feature-matrix.en.md
+en: docs/develop/learning-site-feature-matrix.en.md
 sections:
   s0:
     zh: "e3b0c44298fc1c14"
     en: "e3b0c44298fc1c14"
   s1:
-    zh: "503d3c629bdf7a29"
-    en: "f1899a1f9b9ade1d"
+    zh: "4d5aed0a69bb3436"
+    en: "9ecb0d26081081a7"
   s2:
     zh: "fb9d610092ae4c64"
     en: "dc44dacaacd2302d"

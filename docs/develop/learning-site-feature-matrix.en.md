@@ -1,6 +1,6 @@
 # F-001 feature baseline matrix (partial)
 
-English | [中文](feature-matrix.md)
+English | [中文](learning-site-feature-matrix.md)
 
 Status: `REFERENCE_PARTIAL`. This matrix records only verifiable desktop observations on the reference side and features still requiring verification. Project implementation, mobile behavior, before/after screenshot comparisons, and independent acceptance remain incomplete. This document is not sufficient to close the issue.
 

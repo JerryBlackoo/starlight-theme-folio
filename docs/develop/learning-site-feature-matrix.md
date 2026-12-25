@@ -1,6 +1,6 @@
 # F-001 功能基线矩阵（阶段性）
 
-[English](feature-matrix.en.md) | 中文
+[English](learning-site-feature-matrix.en.md) | 中文
 
 状态：`REFERENCE_PARTIAL`。本表只记录桌面参考侧的可复核观察及待验证能力；项目实现、移动端、前后截图对比和独立验收均未完成。不能作为关闭 Issue 的依据。
 
