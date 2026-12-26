@@ -87,7 +87,63 @@ The explicit TypeScript invocation is necessary because the inherited root `tsco
 
 Rollback: restore the previous `src/content.config.ts` and remove this schema helper, its tests, its dedicated workflow and this documentation section together. There is no stored-data migration or change to theme-package defaults.
 
-## F-010 archive reading links
+## F-008 archive route plan
+
+`planArchiveRoutes(files, pin, legacyAliases?)` validates the complete pinned public exchange before assigning local addresses. Included documents keep their exact `sourceUrl`, `documentId`, and source path hierarchy under the app-owned `/archive-content/` prefix. Omitted documents have no local route and remain in the plan's `withheld` list with their delivery status.
+
+Local paths use one trailing slash, NFC Unicode, and URL-encoded segments. A canonical path without its final slash is recorded as an alias. A caller may explicitly supply a verified old local path under `/posts/` for an included document. That alias is recorded with and without a trailing slash. Existing app roots remain reserved. Case, NFC and slash collisions across supplied locators or legacy paths fail the entire plan, even if the source host differs. A malformed alias also fails the plan. Source paths and legacy aliases use the same archive printable-character check, including after compatibility normalization.
+
+Each included document records one stable `question-<questionId>` fragment per distinct registered question. Its sorted occurrence IDs preserve repeated appearances. A later renderer must bind those IDs to the rendered exercise and run the deep-link browser checks. This planner does not create pages, redirects or clickable links, or authorize a publication.
+
+Run the route and inherited exchange/schema tests before integrating a rendered source:
+
+```sh
+node --test tests/archive-adapter.test.ts tests/learning-content-schema.test.ts tests/archive-route-map.test.ts
+```
+
+The source hierarchy and anchors have preceding reference observations in the fork's PR #59. A browser pass for this planner's future materialized pages, F-005/F-007 integration and full F-008 acceptance remain pending. To revert this stage, remove the route planner, its synthetic tests, its workflow and this section together.
+
+## F-010 archive link and asset audit
+
+`auditArchiveLinks(files, pin, references, legacyAliases?)` reads the same complete pinned public snapshot as F-008, then returns a report for explicitly supplied references. Each reference identifies an included source document and its extracted link value. A relative value is resolved against that document's verified source URL. Catalog source paths retain their trailing-slash spelling, independently of local route aliases. Only known included document routes and registered question anchors are returned as planned local URLs. Missing, ambiguous, omitted, malformed and unverified external links are reported by index with a review state. Query strings and unregistered fragments are held for review. Asset fragments, including empty fragment markers, are held because the catalog cannot verify an embedded view or media segment. The report excludes the original submitted link strings.
+
+The asset inventory records all catalog assets, including omitted, unlinked and unindexable items. It carries the source URL, source indexing status, delivery state, media type and verified blob digest when supplied under the public contract. Shared source locators are marked ambiguous even without incoming references. Unindexable source locators remain visible for review. An included SVG awaits sanitation and every other included asset awaits media validation. The local asset URL remains empty during this stage. A catalog URL is metadata and must not be used as a fallback for a blocked or omitted asset.
+
+`auditArchiveMarkdown(files, pin, legacyAliases?)` adds a bounded CommonMark pass over the same verified snapshot. It reads only included UTF-8 `text/markdown` whose individual rights explicitly grant `parse_body`. The pass uses the locked Markdown parser already in the dependency graph to read links, images, autolinks and definitions without compiling Markdown, HTML or MDX. Frontmatter and code are excluded. Raw HTML nodes are counted for review, and unsupported media, absent grants, invalid text and limits remain visible per document. The scanner allows 128 KiB per body, 4 MiB across bodies and at most 20,000 references. A document whose reference count would exceed the remaining budget has no partial reference result.
+
+Both audit APIs return decisions and input order or reference kinds. They exclude original submitted references and body text. The Markdown pass covers CommonMark syntax and keeps any raw HTML in review, with no implied coverage of MDX, GFM-only additions or markup created during rendering. Index positions let the caller reconcile results privately. The audit performs no fetching, publishing, redirect creation or activation. External media permission, actual byte validation, sanitation and visual acceptance remain part of F-010. Tests use only original synthetic documents and reserved domains.
+
+```sh
+node --test tests/archive-adapter.test.ts tests/learning-content-schema.test.ts tests/archive-unicode15.test.ts tests/archive-route-map.test.ts tests/archive-link-audit.test.ts
+```
+
+Revert the audit and its tests, and restore the F-008 helper boundary and asset projection to remove this stage.
+
+### Static PNG proof
+
+`auditArchivePngAssets(files, pin)` verifies the public package again and audits its owned, digest-verified PNG bytes. Only included PNGs with an individual `parse_body` grant are decoded. The gate checks the signature, chunk framing and checksums, dimensions and absence of animation markers before using the existing locked Sharp decoder. Sharp performs a full decode followed by a metadata-stripped sRGB PNG re-encode. The report records the original proof, re-encoded digest and size, and output dimensions. No bytes or local asset URL are returned.
+
+The scan allows 4 MiB per input, 16 MiB of inputs per run, 4,096 pixels per axis, 4 million pixels per image, 12 million pixels and 256 decode attempts per run. Invalid framing, rejected decodes, animated PNGs, unsupported media, missing grants and depleted budgets produce separate review states. The size and digest describe a derived proof under the pinned toolchain. The original package and approved grants are unchanged. Other raster formats, SVG sanitation, resource serving and browser evidence remain open. No third-party graphic is used in the tests. Revert the PNG audit stage to remove this additional proof while retaining the previous link audit.
+
+### Static SVG proof
+
+`auditArchiveSvgAssets(files, pin)` uses the same pinned public package and each SVG asset's individual `parse_body` grant. A strict XML parser and an allowlist rebuild a small static profile with an explicit viewport, groups, geometric primitives, direct colors and escaped title or description text. Only the source and sanitized digests, output length, element count and status leave the audit.
+
+The profile holds document types, extra processing instructions, foreign namespaces, styles, scripts, foreign resources, animation and malformed XML. Input is limited to 128 KiB per file, 4 MiB and 128 scans per run, and 1,024 elements and 32 nested levels per drawing. This proof stage does not render or serve media. Actual rendering, broader SVG features and browser evidence remain open. A rollback may revert this stage independently of the preceding Markdown and PNG audits.
+
+### Approved derivative release plan
+
+`prepareArchiveMediaRelease(files, archivePin, releaseBytes, mediaReleasePin)` prepares in-memory build artifacts after validation of an independent release receipt and the public exchange. A receipt binds each approval to the package, asset, version, original digest, transform profile and expected output digest. It records explicit permission to redistribute the derivative and the approval's evidence identifier. Supply the receipt pin from an independent trusted approval source.
+
+Eligible PNG and static SVG are regenerated using the existing media proof gates. A file receives a content-addressed path under `/archive-media/` once the output matches its approved digest. Duplicate files share that path. The release output is capped at 16 MiB. Missing or mismatched approvals, held package rights and failed proofs leave the asset without a local URL. Include the result in a build only after checking the route namespace and the deployment's media policy. This step does not install routes, activate a package or expose a browser endpoint. Removing this release stage preserves the proof-only audit entry points.
+
+### Synthetic media browser preview
+
+The opt-in fixture uses the approved-media plan to emit one original PNG and one original static SVG at their content-addressed paths. The preview links those two releases and displays the held record without an image or link. Set `FOLIO_ARCHIVE_MEDIA_FIXTURE=1` only for a synthetic fixture build. The default build has neither the preview page nor either media endpoint. The fixture runs with synthetic bytes and test approval receipts.
+
+The GitHub-hosted media workflow builds the exact parent, the default candidate and the opt-in candidate. It reuses the fixed F041 Playwright harness for desktop and mobile in both themes. The test checks decoded pixels' dimensions, response MIME and byte digests, both direct image links, refresh, and a 404 for the known digest of the distinct unapproved SVG. Original screenshots, traces, checksums and source identities are kept in the run artifact. The contact sheet is ordered desktop light, desktop dark, mobile light, mobile dark. The before capture is of the actual parent route absence. Reference-site capture and production archive integration remain open. Revert the fixture stage to preserve the in-memory release plan without mounted example routes.
+
+### Browser-checked local reading-link route
 
 A validated Markdown link to the exact source URL of an available document opens its sibling reading page in the current archive. Anchor-only links, alternate source URLs, queries, fragments, and destinations with no matching readable document keep the source href allowed by the importer. Catalog-only and question-structure records do not become reading targets. The route does not fetch a destination or guess a source alias.
 
