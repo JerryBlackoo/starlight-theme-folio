@@ -101,6 +101,6 @@ Illustrations follow a three-layer geometric convention: a full-bleed `--art-fie
 | `folio-toc-folded` | `0` / `1` | Right-column TOC folded preference |
 | `folio-search-back` | URL (`sessionStorage`) | Header search returns to the last result |
 | `folio-lang` | locale code (e.g. `en` / `zh`) | Language preference (written only on explicit choice) |
-| `umami.disabled` | `"1"` | Opts out of Umami tracking scripts and virtual pageviews; public footer counters still fetch once on page entry |
+| `umami.disabled` | `"1"` | Opts out of Umami tracking scripts and virtual pageviews; this preference does not disable public counter reads. With complete configuration and no cache hit, page entry triggers one read workflow without polling |
 
 Key names are a public contract once released; renaming requires a migration note.

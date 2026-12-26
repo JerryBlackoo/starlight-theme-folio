@@ -54,7 +54,7 @@ F-002 的首轮阅读覆盖固定 `main` 树的全部 468 个文件路径：345 
 | `build/content-index.ts`、`build/mdx-degrade.ts`、`lib/ai-prompts.ts` | 文档索引、MDX 词法降级、正文限制判定、AI/MCP 提示词 | 内容索引的字符串 front matter 与运行时布尔标记要分清 |
 | `build/llms.ts`、`mcp-index.ts`、`routes/raw-md.ts`、`rss.xml.ts`、`robots.txt.ts` | LLM/MCP 语料、原始 Markdown、RSS 和机器人规则 | 按开关、内容限制及站点配置生成，不能默认全量公开正文 |
 | `build/prose-patch.ts`、`data-store.ts`、`optimize-svg.ts`、`og.ts` | 正文选择器补丁、数据外置、SVG 与 OG 构建处理 | 构建产物与正文语义仍需单独核验 |
-| `components/Footer.astro`、`FullscreenShell.astro`、`lib/umami-stats.ts` | 共享追踪调度、虚拟 PV、入页单次公共计数、页脚和独立壳 | 区分追踪退出与公开统计读取，避免误改隐私偏好语义 |
+| `components/Footer.astro`、`FullscreenShell.astro`、`lib/umami-stats.ts` | 共享追踪调度、虚拟 PV、入页公共计数读取流程、页脚和独立壳 | 区分追踪退出与公开统计读取，避免误改隐私偏好语义 |
 | `lib/watermark.ts` | 打印、思维导图预览与导出的共享水印解析和绘制 | 预览与各导出格式采用同一配置来源 |
 
 正文导出链路是内容源经 `content-index.ts` 索引，再由 `mdx-degrade.ts` 处理支持的 JSX 与折叠内容，供 LLM/MCP 构建器消费；`raw-md.ts` 复用降级引擎并按自己的输出契约保留 front matter。`isAiPromptGuarded` 与 `isBodyRestricted` 是不同判定，不能互换。完整路径对应的读取状态以机器台账为准。
@@ -100,7 +100,7 @@ F-002 的首轮阅读覆盖固定 `main` 树的全部 468 个文件路径：345 
 | 61 个图标、20 或 22 个 Kit 组件 | 当前是 90 个 SVG 资产、30 个公开 Kit 导出 | `assets/icons/index.ts`、`components/kit/index.ts` |
 | 默认字体为 `song` / `serif`；自定义示例默认 ID 未注册 | 内置默认是 `hei` / `mono`；非空自定义列表替换对应组，示例改选已注册的 `zhi-song` / `mono` | `lib/fonts.ts` |
 | 默认字体永不依赖列表顺序 | 自定义默认 ID 不存在时，先找内置默认 ID，再回退到列表第一项 | `resolveFontsConfig` |
-| `umami.disabled` 同时阻止公共计数请求 | 只退出追踪脚本和虚拟 PV；公共页脚计数仍入页单次读取 | `lib/umami-stats.ts` |
+| `umami.disabled` 同时阻止公共计数请求 | 只退出追踪脚本和虚拟 PV；此偏好不禁用公开计数读取，配置完整且未命中缓存时在入页触发一次读取流程（无轮询），不表示只有一个 HTTP 请求 | `lib/umami-stats.ts` |
 | 完整版权字符串自动更新年份 | 完整字符串原样显示；只有 `brand` 路径生成的年份元素自动更新 | `components/Footer.astro` |
 | 记住语言后，任意不匹配的前缀都会跳转 | 只在站点根入口为已选择的有效非空 locale 跳转，保留 Query 和 Hash | `components/Head.astro` |
 | 正文限制必须同时显式设置 `copyable: false` 与 `printable: false` | 条件是 `copyable === false` 且 `printable !== true`，含未填写 `printable` | `lib/ai-prompts.ts`、`build/content-index.ts` |
