@@ -144,8 +144,7 @@ jobs:
                   assert sum(m.file_size for m in members)<=268435456
                   assert all(not stat.S_ISLNK(m.external_attr>>16) for m in members)
                   assert archive.testzip() is None
-                  source_members=[m for m in members if m.filename.startswith("resources/src@") and m.file_size<=1048576]
-                  print("F011_TRACE_INVENTORY "+compact({"folder":str(folder),"members":[{"name":m.filename,"size":m.file_size,"sha256":sha(archive.read(m)) if m.file_size<=1048576 and ("src" in m.filename or m.filename.endswith(".txt")) else None} for m in members],"expectedScenario":source_hashes["tests/e2e/homepage.spec.ts"],"expectedHelper":HARNESS["tests/e2e/helpers.ts"]}),flush=True)
+                  source_members=[m for m in members if m.filename.startswith("src/") and m.filename.endswith(".ts") and m.file_size<=1048576]
                   source_digests={sha(archive.read(m)) for m in source_members}
                   assert source_hashes["tests/e2e/homepage.spec.ts"] in source_digests
                   assert HARNESS["tests/e2e/helpers.ts"] in source_digests
