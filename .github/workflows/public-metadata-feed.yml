@@ -6,6 +6,9 @@ on:
       - "src/lib/public-metadata-feed.ts"
       - "src/pages/fixtures/metadata-feed/**"
       - "tests/public-metadata-feed.test.ts"
+      - "scripts/public-metadata-mcp.ts"
+      - "tests/public-metadata-mcp.test.ts"
+      - "docs/public-metadata-fixture.md"
       - ".github/workflows/public-metadata-feed.yml"
 
 permissions:
@@ -34,3 +37,5 @@ jobs:
           bun run build
       - name: Validate public projection and actual static endpoint bytes
         run: FOLIO_METADATA_FEED_DIST="$PWD/dist" node --test tests/public-metadata-feed.test.ts
+      - name: Verify local read-only MCP fixture subprocess
+        run: node --test tests/public-metadata-mcp.test.ts
