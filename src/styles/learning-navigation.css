@@ -1,0 +1,7 @@
+/* Keep the existing compact header and TOC usable at intermediate widths.
+   Reading pages expose the same routes in the sidebar; splash pages use the footer. */
+@media (min-width: 50rem) and (max-width: 71.99rem) {
+  [data-folio-header-root] .folio-site-nav {
+    display: none;
+  }
+}
