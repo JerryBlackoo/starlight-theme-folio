@@ -371,11 +371,13 @@ async function currentVersion(store, versions, limits) {
   };
   const version = await readVersion(versions, pin, limits);
   if (!raw.equals(jsonBytes(pointerFor(pin, version.catalogBytes)))) reject("CURRENT_INTEGRITY");
-  return { pin, catalog: version.catalog, raw };
+  return { pin, catalog: version.catalog, raw, files: version.files };
 }
 
-/** Read one immutable, revalidated metadata version. No body or URL is fetched. */
-export async function readCurrentArchive({ storeDirectory, limits: overrides } = {}) {
+async function readCurrentSnapshot(
+  { storeDirectory, limits: overrides } = {},
+  includePackage = false
+) {
   let root, directories;
   try {
     root = await openStoreRoot(storeDirectory);
@@ -386,13 +388,33 @@ export async function readCurrentArchive({ storeDirectory, limits: overrides } =
       directories.versions,
       limitsFor(overrides)
     );
-    return current ? { pin: current.pin, catalog: current.catalog } : null;
+    return current
+      ? {
+          pin: current.pin,
+          catalog: current.catalog,
+          ...(includePackage ? { files: current.files } : {}),
+        }
+      : null;
   } catch (error) {
     throw normalizeError(error);
   } finally {
     if (directories) await Promise.all(Object.values(directories).map(handle => handle.close()));
     if (root) await root.directory.close();
   }
+}
+
+/** Read one immutable, revalidated metadata version. No body or URL is fetched. */
+export async function readCurrentArchive(options = {}) {
+  const current = await readCurrentSnapshot(options);
+  return current ? { pin: current.pin, catalog: current.catalog } : null;
+}
+
+/** Server/build-only F009 input. Returns an owned, revalidated public package
+ * from the same observed current version. Does not activate, fetch or render.
+ * Consumers must still check parse rights and their own rendering profile.
+ */
+export async function readCurrentArchivePackage(options = {}) {
+  return readCurrentSnapshot(options, true);
 }
 
 /** Linux-only, offline public-package staging with an atomic pointer commit. */
