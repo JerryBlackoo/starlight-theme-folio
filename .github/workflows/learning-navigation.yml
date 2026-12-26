@@ -1,0 +1,162 @@
+name: Learning application navigation
+
+on:
+  pull_request:
+    paths:
+      - "astro.config.mjs"
+      - "src/config/learning-navigation.mjs"
+      - "src/styles/learning-navigation.css"
+      - "tests/browser/learning-navigation.spec.mjs"
+      - "docs/develop/learning-site-navigation*"
+      - ".github/workflows/learning-navigation.yml"
+      - "package.json"
+      - "bun.lock"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: learning-navigation-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      FOLIO_NAV_REPORT: /tmp/folio-navigation-verification-${{ github.run_id }}-${{ github.run_attempt }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.4.4"
+      - name: Record exact source and cloud runtime
+        run: |
+          mkdir "$FOLIO_NAV_REPORT"
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs';
+          import {execFileSync} from 'node:child_process';
+          const git = (...args) => execFileSync('git', args, {encoding:'utf8'}).trim();
+          fs.writeFileSync(`${process.env.FOLIO_NAV_REPORT}/source.json`, JSON.stringify({schemaVersion:1, sourceCommit:git('rev-parse','HEAD'), sourceTree:git('rev-parse','HEAD^{tree}'), node:process.version, platform:process.platform, runId:process.env.GITHUB_RUN_ID, runAttempt:process.env.GITHUB_RUN_ATTEMPT, featureId:'F012',browserEvidence:'separate-before-after-jobs', mergeAllowed:false, issueClosureAllowed:false}, null, 2)+'\n');
+          NODE
+      - name: Install fixed dependencies
+        run: bun install --frozen-lockfile
+      - name: Prove a failing Node process cannot be hidden by tee
+        shell: bash
+        run: |
+          status=0
+          node -e 'process.exitCode = 7' | tee "$FOLIO_NAV_REPORT/pipeline-failure-control.log" || status=$?
+          test "$status" -eq 7
+      - name: Public contract filesystem and homepage data regressions
+        shell: bash
+        run: node --test --test-reporter=tap tests/archive-*.test.* tests/learning-home-data.test.ts | tee "$FOLIO_NAV_REPORT/tests.tap"
+      - name: Repository format and lint gates
+        run: |
+          node --check src/config/learning-navigation.mjs
+          node --check tests/browser/learning-navigation.spec.mjs
+          bun run format:check
+          bun run lint
+      - name: Type and documentation gates
+        run: |
+          node node_modules/typescript/bin/tsc --ignoreConfig --noEmit --target ES2022 --module ESNext --moduleResolution bundler --allowImportingTsExtensions --allowJs --strict --skipLibCheck --types node src/lib/learning-home-data.ts tests/learning-home-data.test.ts
+          bun run check
+          bun run check:docs
+      - name: Theme tarball and current application build
+        run: |
+          npm pack --dry-run --workspace packages/starlight-theme-folio
+          bun run build
+      - name: Preserve raw verification evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: folio-navigation-verification-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ env.FOLIO_NAV_REPORT }}
+          if-no-files-found: error
+          retention-days: 14
+
+  browser:
+    needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        phase: [before, after]
+    defaults:
+      run:
+        working-directory: application
+    env:
+      FOLIO_NAV_PHASE: ${{ matrix.phase }}
+      FOLIO_NAV_REPORT: /tmp/folio-navigation-${{ matrix.phase }}-${{ github.run_id }}-${{ github.run_attempt }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.phase == 'before' && 'bdc322b851bc6275e3dfb3d79fce2d579badfe9d' || (github.event.pull_request.head.sha || github.sha) }}
+          path: application
+      - name: Checkout the candidate scenario separately
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          path: scenario
+      - name: Reuse the reviewed F041 harness unchanged
+        uses: actions/checkout@v4
+        with:
+          ref: 5ddcf75ae142aec851d478121a8789b47d8fe6da
+          path: harness
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.4.4"
+      - name: Install and build the declared application
+        run: |
+          bun install --frozen-lockfile
+          bun run build
+      - name: Install the frozen browser harness
+        working-directory: harness
+        run: |
+          bun install --frozen-lockfile
+          bunx playwright install --with-deps chromium
+      - name: Bind scenario application and raw evidence
+        run: |
+          mkdir "$FOLIO_NAV_REPORT"
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs';
+          import path from 'node:path';
+          import {pathToFileURL} from 'node:url';
+          import {createHash} from 'node:crypto';
+          import {execFileSync} from 'node:child_process';
+          const app = process.cwd(), harness = path.join(process.env.GITHUB_WORKSPACE, 'harness'), scenario = path.join(process.env.GITHUB_WORKSPACE, 'scenario'), out = process.env.FOLIO_NAV_REPORT;
+          const git = (cwd,...args) => execFileSync('git',args,{cwd,encoding:'utf8'}).trim();
+          const harnessCommit = git(harness,'rev-parse','HEAD');
+          if(harnessCommit !== '5ddcf75ae142aec851d478121a8789b47d8fe6da') throw Error('Harness identity mismatch');
+          const hashes = {};
+          for(const name of ['playwright.config.ts','tests/e2e/helpers.ts']) hashes[name] = createHash('sha256').update(fs.readFileSync(path.join(harness,name))).digest('hex');
+          const sourceCommit = git(app,'rev-parse','HEAD'), scenarioCommit = git(scenario,'rev-parse','HEAD');
+          if(process.env.FOLIO_NAV_PHASE === 'before' && sourceCommit !== 'bdc322b851bc6275e3dfb3d79fce2d579badfe9d') throw Error('Before identity mismatch');
+          if(process.env.FOLIO_NAV_PHASE === 'after' && sourceCommit !== scenarioCommit) throw Error('Candidate identity mismatch');
+          const scenarioBytes = fs.readFileSync(path.join(scenario,'tests/browser/learning-navigation.spec.mjs'));
+          fs.writeFileSync(path.join(harness,'tests/e2e/learning-navigation.spec.mjs'),scenarioBytes);
+          const config = `import base from ${JSON.stringify(pathToFileURL(path.join(harness,'playwright.config.ts')).href)};\nexport default {...base,testMatch:'learning-navigation.spec.mjs',testDir:${JSON.stringify(path.join(harness,'tests/e2e'))},outputDir:${JSON.stringify(path.join(out,'tests'))},reporter:[['list'],['json',{outputFile:${JSON.stringify(path.join(out,'results.json'))}}]],webServer:{...base.webServer,cwd:${JSON.stringify(app)}}};\n`;
+          fs.writeFileSync(path.join(out,'navigation.config.mts'),config);
+          fs.writeFileSync(path.join(out,'source.json'),JSON.stringify({schemaVersion:1,featureId:'F012',phase:process.env.FOLIO_NAV_PHASE,sourceCommit,scenarioCommit,scenarioSha256:createHash('sha256').update(scenarioBytes).digest('hex'),sourceTree:git(app,'rev-parse','HEAD^{tree}'),harnessCommit,harnessHashes:hashes,adapterSha256:createHash('sha256').update(config).digest('hex'),runId:process.env.GITHUB_RUN_ID,runAttempt:process.env.GITHUB_RUN_ATTEMPT,scope:'Existing synthetic application routes, shell interactions and declared responsive boundaries; not reference visual equivalence',mergeAllowed:false,issueClosureAllowed:false},null,2)+'\n');
+          NODE
+      - name: Real navigation keyboard search and viewport operations
+        run: |
+          node --check "$FOLIO_NAV_REPORT/navigation.config.mts"
+          ../harness/node_modules/.bin/playwright test --config "$FOLIO_NAV_REPORT/navigation.config.mts"
+      - name: Preserve original captures traces and raw assertions
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: folio-navigation-${{ matrix.phase }}-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ env.FOLIO_NAV_REPORT }}
+          if-no-files-found: error
+          retention-days: 14
