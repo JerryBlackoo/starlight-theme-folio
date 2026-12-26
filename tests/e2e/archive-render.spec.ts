@@ -133,24 +133,55 @@ if (before) {
     }
     await page.goto("/search/");
     const search = page.getByRole("searchbox", { name: "Search this site", exact: true });
-    // Pagefind tokenizes the hyphenated version: its "original" token legitimately
-    // matches the existing reading sample. Keep that result as a positive control,
-    // then check unique body terms and the complete source pin for exclusion.
-    await search.fill("original-render-v1");
-    await search.press("Enter");
-    await expect(
-      page.locator('.folio-search-result-link[href="/fixtures/reading/"]')
-    ).toBeVisible();
-    await expect(page.locator('.folio-search-result-link[href^="/fixtures/archive/"]')).toHaveCount(
-      0
-    );
-    for (const query of ["piecewise", "asterisks", receipt.pin.manifestSha256]) {
+    // Enumerate the actual built index using Pagefind's public null-query API.
+    // Search terms can yield fuzzy matches in the existing reading sample, so
+    // absence of an archive URL is the contract, not zero unrelated results.
+    const indexedUrls = await page.evaluate(async () => {
+      const bundle = "/pagefind/pagefind.js";
+      const pagefind = await import(bundle);
+      await pagefind.init();
+      const result = await pagefind.search(null);
+      if (result.results.length > 64) throw new Error("Unexpected synthetic index size");
+      const pages: { url: string }[] = await Promise.all(
+        result.results.map((row: { data: () => Promise<{ url: string }> }) => row.data())
+      );
+      return pages.map(row => new URL(row.url, location.origin).pathname).sort();
+    });
+    expect(indexedUrls).toEqual(["/fixtures/reading/"]);
+    const queryChecks = [];
+    for (const query of [
+      "original-render-v1",
+      "piecewise",
+      "asterisks",
+      receipt.pin.manifestSha256,
+    ]) {
       await search.fill(query);
       await search.press("Enter");
-      await expect(page.locator("#folio-search-empty")).toBeVisible();
-      await expect(page.locator(".folio-search-result-link")).toHaveCount(0);
+      await expect(page).toHaveURL(url => url.searchParams.get("q") === query);
+      await expect(page.locator("#folio-search-status")).toHaveText(/^\d+ results \(\d+ ms\)$/u);
+      await expect(
+        page.locator('.folio-search-result-link[href^="/fixtures/archive/"]')
+      ).toHaveCount(0);
+      const urls = await page
+        .locator(".folio-search-result-link")
+        .evaluateAll(links =>
+          links.map(link => new URL(link.getAttribute("href")!, location.origin).pathname)
+        );
+      expect(urls.every(url => indexedUrls.includes(url))).toBe(true);
+      if (query === "original-render-v1") expect(urls).toEqual(["/fixtures/reading/"]);
+      queryChecks.push({ query, urls });
     }
+    await search.fill("piecewise");
+    await search.press("Enter");
+    await expect(page).toHaveURL(url => url.searchParams.get("q") === "piecewise");
+    await expect(page.locator("#folio-search-status")).toHaveText(/^0 results \(\d+ ms\)$/u);
+    await expect(page.locator("#folio-search-empty")).toBeVisible();
+    await expect(page.locator(".folio-search-result-link")).toHaveCount(0);
     await capture(page, testInfo, "F009.render", "search-excluded");
+    await testInfo.attach("built-search-index-and-query-results", {
+      body: Buffer.from(JSON.stringify({ indexedUrls, queryChecks }, null, 2)),
+      contentType: "application/json",
+    });
     await testInfo.attach("build-activation-receipt", {
       path: ".astro/archive-render-receipt.json",
       contentType: "application/json",
