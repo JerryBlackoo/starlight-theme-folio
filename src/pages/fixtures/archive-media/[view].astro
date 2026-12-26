@@ -37,12 +37,7 @@ const { images, held } = Astro.props;
       {
         images.map(image => (
           <figure>
-            <img
-              src={image.url}
-              alt={image.alt}
-              width={image.width}
-              height={image.height}
-            />
+            <img src={image.url} alt={image.alt} width={image.width} height={image.height} />
             <figcaption>
               <a href={image.url}>Open approved {image.format}</a>
             </figcaption>

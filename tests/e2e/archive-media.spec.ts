@@ -57,8 +57,9 @@ if (before) {
     await expect(held.locator("a, img")).toHaveCount(0);
     const absent = await page.request.get("/archive-media/" + "0".repeat(64) + ".png");
     expect(absent.status()).toBe(404);
-    expect(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth))
-      .toBeLessThanOrEqual(1);
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)
+    ).toBeLessThanOrEqual(1);
     await capture(page, testInfo, "F010.media", "ready");
 
     await region.getByRole("link", { name: "Open approved PNG" }).click();

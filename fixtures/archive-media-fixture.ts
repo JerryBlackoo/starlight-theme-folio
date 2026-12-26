@@ -1,10 +1,7 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import sharp from "sharp";
-import {
-  auditArchivePngAssets,
-  auditArchiveSvgAssets,
-} from "../src/lib/archive-adapter.ts";
+import { auditArchivePngAssets, auditArchiveSvgAssets } from "../src/lib/archive-adapter.ts";
 import type { ArchiveDerivativeApproval } from "../src/lib/archive-media-release.ts";
 
 export const hash = (data: Uint8Array) => createHash("sha256").update(data).digest("hex");
@@ -15,15 +12,20 @@ const vector = Buffer.from(
 const svgMedia = "image/svg+xml";
 const pngMedia = "image/png";
 
-export async function fixture({ svgSource = vector, pngBytes }: {
+export async function fixture({
+  svgSource = vector,
+  pngBytes,
+}: {
   svgSource?: Uint8Array;
   pngBytes?: Uint8Array;
 } = {}) {
-  const png = pngBytes ?? await sharp({
-    create: { width: 2, height: 3, channels: 3, background: "#334455" },
-  })
-    .png()
-    .toBuffer();
+  const png =
+    pngBytes ??
+    (await sharp({
+      create: { width: 2, height: 3, channels: 3, background: "#334455" },
+    })
+      .png()
+      .toBuffer());
 
   const inputs = [
     ["asset-svg", svgSource, svgMedia, true],
@@ -126,4 +128,3 @@ export async function fixture({ svgSource = vector, pngBytes }: {
     });
   return { files, pin, approvalFor, releaseBytes };
 }
-
