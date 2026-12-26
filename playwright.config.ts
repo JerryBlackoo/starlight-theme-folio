@@ -26,7 +26,7 @@ export default defineConfig({
     timezoneId: "UTC",
     reducedMotion: "reduce",
     deviceScaleFactor: 1,
-    trace: "retain-on-failure",
+    trace: "on",
     screenshot: "only-on-failure",
   },
   projects: [

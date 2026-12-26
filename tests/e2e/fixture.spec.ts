@@ -6,6 +6,27 @@ test("@F041.shell navigation, answer disclosure and refresh", async ({ page }, t
     page.getByRole("heading", { name: "Learning Site Fixture", exact: true })
   ).toBeVisible();
   await choosePalette(page, palette(testInfo));
+  const prose = page.locator(".sl-markdown-content");
+  await expect(
+    prose.getByText("This separate application contains only original synthetic samples.", {
+      exact: false,
+    })
+  ).toBeVisible();
+  await expect(prose.getByRole("heading", { name: "Browse samples", exact: true })).toBeVisible();
+  await expect(prose.getByRole("listitem")).toHaveText([
+    "Categories",
+    "Archives",
+    "Tags",
+    "Search",
+    "Mind map",
+  ]);
+  for (const link of ["reading sample", "Categories", "Archives", "Tags", "Search", "Mind map"]) {
+    await expect(prose.getByRole("link", { name: link, exact: true })).toBeVisible();
+  }
+  const footer = page.locator("footer.folio-footer");
+  await expect(footer).toBeVisible();
+  await expect(footer).toContainText("Learning Site Fixture");
+  await expect(footer).toContainText("Powered by Starlight Folio");
   await capture(page, testInfo, "F041.shell", "home");
 
   await page

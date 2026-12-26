@@ -52,15 +52,61 @@ export async function capture(
   { fullPage = true }: { fullPage?: boolean } = {}
 ): Promise<void> {
   await page.evaluate(() => document.fonts.ready.then(() => undefined));
+  await expect(page.locator("html")).not.toHaveClass(/\btheme-transition\b/);
   const scroll = await page.evaluate(() => ({ x: window.scrollX, y: window.scrollY }));
   const name = `${featureId}-${phase}`;
   const screenshotPath = testInfo.outputPath(`${name}.png`);
-  const bytes = await page.screenshot({
-    path: screenshotPath,
-    fullPage,
-    animations: "disabled",
-    caret: "hide",
+  const sourceCommit = execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).trim();
+  const attempts: { path: string; sha256: string }[] = [];
+  let previous: Buffer | undefined;
+  let bytes: Buffer = Buffer.alloc(0);
+  let stable = false;
+  for (let index = 1; index <= 6; index++) {
+    // A font-ready DOM is not a paint-complete frame. Keep original samples so
+    // delayed or missing pixels remain inspectable, including on failure.
+    await page.evaluate(
+      () =>
+        new Promise<void>(resolve => {
+          requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
+        })
+    );
+    const path = `capture-attempts/${name}/attempt-${index}.png`;
+    bytes = await page.screenshot({
+      path: testInfo.outputPath(path),
+      fullPage,
+      animations: "disabled",
+      caret: "hide",
+    });
+    attempts.push({ path, sha256: createHash("sha256").update(bytes).digest("hex") });
+    if (previous?.equals(bytes)) {
+      stable = true;
+      break;
+    }
+    previous = bytes;
+  }
+  const captureProof = {
+    sourceCommit,
+    stable,
+    requiredConsecutiveIdenticalImages: 2,
+    animationFramesBeforeEachImage: 2,
+    attempts,
+    renderer: await page.evaluate(() => ({
+      readyState: document.readyState,
+      fontStatus: document.fonts.status,
+      reducedMotion: matchMedia("(prefers-reduced-motion: reduce)").matches,
+      themeTransition: document.documentElement.classList.contains("theme-transition"),
+      contentVisibilityOptOut: document.documentElement.getAttribute("data-folio-cv"),
+    })),
+  };
+  const captureProofPath = testInfo.outputPath(`capture-attempts/${name}/index.json`);
+  await writeFile(captureProofPath, `${JSON.stringify(captureProof, null, 2)}\n`);
+  await testInfo.attach(`${name}-capture-proof`, {
+    path: captureProofPath,
+    contentType: "application/json",
   });
+  expect(stable, "Require two consecutive byte-identical original screenshots").toBe(true);
+  expect(await page.evaluate(() => ({ x: scrollX, y: scrollY }))).toEqual(scroll);
+  await writeFile(screenshotPath, bytes);
   const fixturePaths = [
     "astro.config.mjs",
     "src/content.config.ts",
@@ -79,7 +125,7 @@ export async function capture(
     featureId,
     phase,
     project: testInfo.project.name,
-    sourceCommit: execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).trim(),
+    sourceCommit,
     fixtureHashes,
     url: page.url(),
     viewport: page.viewportSize(),
@@ -94,7 +140,12 @@ export async function capture(
       sha256: createHash("sha256").update(bytes).digest("hex"),
       area: fullPage ? "full-page" : "viewport",
     },
-    stabilization: { reducedMotion: "reduce", animations: "disabled-for-capture", fontReady: true },
+    stabilization: {
+      reducedMotion: "reduce",
+      animations: "disabled-for-capture",
+      fontReady: true,
+      captureProof: `capture-attempts/${name}/index.json`,
+    },
     evidenceClass: "original-synthetic-fixture",
     acceptance: "Requires independent image and assertion review; not reference equivalence",
   };
