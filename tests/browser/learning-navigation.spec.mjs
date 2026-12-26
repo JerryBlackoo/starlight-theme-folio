@@ -34,6 +34,11 @@ async function noHorizontalOverflow(page) {
 async function visibleHeaderFits(page, info, step) {
   const geometry = await page.locator("[data-folio-header-root]").evaluate(header => {
     const clip = header.querySelector(".title-wrapper").getBoundingClientRect();
+    const title = header.querySelector(".site-title");
+    const titleBox = title.getBoundingClientRect();
+    const titleText = document.createRange();
+    titleText.selectNodeContents(title);
+    const titleInk = titleText.getBoundingClientRect();
     const links = [...header.querySelectorAll(".folio-site-nav a")]
       .filter(link => link.getClientRects().length > 0)
       .map(link => {
@@ -56,6 +61,12 @@ async function visibleHeaderFits(page, info, step) {
       width: window.innerWidth,
       links,
       controls,
+      title: {
+        boxLeft: titleBox.left,
+        boxRight: titleBox.right,
+        textLeft: titleInk.left,
+        textRight: titleInk.right,
+      },
     };
   });
   await info.attach(step, {
@@ -72,6 +83,15 @@ async function visibleHeaderFits(page, info, step) {
     geometry.controls.filter(control => control.left < -1 || control.right > geometry.width + 1),
     "Visible reading controls must fit inside the viewport"
   ).toEqual([]);
+  if (after && geometry.width >= 800) {
+    expect(geometry.title.textLeft).toBeGreaterThanOrEqual(
+      Math.max(geometry.title.boxLeft, geometry.clipLeft) - 1
+    );
+    expect(
+      geometry.title.textRight,
+      "Retain the full desktop application title"
+    ).toBeLessThanOrEqual(Math.min(geometry.title.boxRight, geometry.clipRight) + 1);
+  }
 }
 
 test("@F012.navigation actual destinations, current state and history", async ({ page }, info) => {
@@ -211,7 +231,7 @@ test("@F012.navigation widths around the real shell breakpoints", async ({ page 
     "One explicit boundary sweep; four palettes above"
   );
   test.setTimeout(60_000);
-  for (const width of [360, 799, 800, 1151, 1152]) {
+  for (const width of [360, 799, 800, 1151, 1152, 1279, 1280]) {
     await page.setViewportSize({ width, height: 900 });
     await page.goto("/");
     await choosePalette(page, "gray");
