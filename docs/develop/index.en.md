@@ -22,6 +22,15 @@ English | [中文](index.md)
 
 - [Controlled archive bodies and MathML pages](learning-site-archive-render.en.md): F-009 observed-version reading, the existing Markdown pipeline, readable states, and actual browser verification.
 
+## Homepage data
+
+- [Public homepage catalog data](learning-site-home-data.en.md): category deduplication, registered-question statistics, unavailable timestamps, and catalog comparison from verified snapshots.
+- [Current archive homepage](learning-site-homepage.en.md): actual current-store statistics, distinct empty states, real learning entry and per-state captures.
+
+## Application navigation
+
+- [Learning-site navigation](learning-site-navigation.en.md): existing route destinations, responsive shell, before-and-after browser evidence, and rollback.
+
 ## Common commands
 
 ```bash

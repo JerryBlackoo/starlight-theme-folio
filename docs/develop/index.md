@@ -22,6 +22,15 @@
 
 - [受控归档正文与 MathML 页面](learning-site-archive-render.md)：F-009 的当前版本读取、既有 Markdown 管线、可读状态和真实浏览器验收。
 
+## 首页数据
+
+- [首页公开目录数据](learning-site-home-data.md)：已验证快照的分类去重、登记题目统计、时间缺失状态与目录比较。
+- [当前资料库首页](learning-site-homepage.md)：真实当前存储的首页统计、不同空态、可信学习入口与逐状态截图。
+
+## 应用导航
+
+- [学习站导航](learning-site-navigation.md)：现有路由入口、响应式外壳、修改前后浏览器证据与回滚。
+
 ## 常用命令
 
 ```bash

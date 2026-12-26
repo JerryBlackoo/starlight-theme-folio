@@ -2,6 +2,11 @@ import { defineConfig } from "astro/config";
 import starlight from "@astrojs/starlight";
 import { unified } from "@astrojs/markdown-remark";
 import folio from "starlight-theme-folio";
+import {
+  learningFooterLinks,
+  learningHeaderLinks,
+  learningSidebarLinks,
+} from "./src/config/learning-navigation.mjs";
 
 export default defineConfig({
   site: "https://learning.example.invalid",
@@ -14,10 +19,8 @@ export default defineConfig({
       description: "Original practice samples for checking a private learning-site application.",
       defaultLocale: "root",
       locales: { root: { label: "English", lang: "en" } },
-      sidebar: [
-        { label: "Home", slug: "" },
-        { label: "Reading sample", slug: "fixtures/reading" },
-      ],
+      sidebar: learningSidebarLinks,
+      customCss: ["./src/styles/learning-navigation.css"],
       plugins: [
         folio({
           prefs: true,
@@ -31,18 +34,12 @@ export default defineConfig({
             tree: [{ path: "fixtures", name: "Synthetic samples" }],
             onUncategorized: "error",
           },
-          nav: [
-            { href: "/fixtures/reading/", label: "Reading sample" },
-            { href: "/categories/", label: "Categories" },
-          ],
+          nav: learningHeaderLinks,
           footer: {
             brand: { label: "Learning Site Fixture", href: "/" },
             poweredBy: true,
             analytics: false,
-            links: [
-              { href: "/archives/", label: "Archives" },
-              { href: "/tags/", label: "Tags" },
-            ],
+            links: learningFooterLinks,
           },
           seo: {
             robots: { extraRules: ["User-agent: *", "Disallow: /"] },

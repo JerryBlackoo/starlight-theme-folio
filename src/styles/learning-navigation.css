@@ -1,0 +1,14 @@
+/* Keep the existing compact header and TOC usable at intermediate widths.
+   Reading pages expose the same routes in the sidebar; splash pages use the footer. */
+@media (min-width: 50rem) and (max-width: 71.99rem) {
+  [data-folio-header-root] .folio-site-nav {
+    display: none;
+  }
+}
+
+/* Answer controls need extra room to retain the complete application title. */
+@media (min-width: 72rem) and (max-width: 79.99rem) {
+  [data-folio-header-root]:has([data-answers-split]:not([hidden])) .folio-site-nav {
+    display: none;
+  }
+}

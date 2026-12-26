@@ -1,0 +1,112 @@
+---
+import type { HomepageView } from "../lib/homepage-view";
+
+interface Props {
+  view: HomepageView;
+}
+const { view } = Astro.props;
+const totals = view.status === "available" ? view.totals : null;
+const stats = [
+  { key: "documents", label: "Documents", value: totals?.documents },
+  { key: "categories", label: "Categories", value: totals?.categories },
+  { key: "occurrences", label: "Occurrences", value: totals?.occurrences },
+  { key: "uniqueQuestions", label: "Registered questions", value: totals?.uniqueQuestions },
+];
+---
+
+<section class="folio-study-stats not-content" aria-labelledby="folio-study-stats-heading">
+  <h2 id="folio-study-stats-heading">Archive at a glance</h2>
+  <dl class="folio-study-stats-grid" aria-describedby="folio-study-stats-denominator">
+    {
+      stats.map(stat => (
+        <div class="folio-study-stat">
+          <dt>{stat.label}</dt>
+          <dd data-folio-total={stat.key}>{stat.value === undefined ? "—" : stat.value}</dd>
+        </div>
+      ))
+    }
+  </dl>
+  <p id="folio-study-stats-denominator">
+    {
+      totals
+        ? "Counts describe records in this public archive. Occurrences count appearances; registered questions count distinct IDs. Questions not yet registered remain unknown."
+        : "Totals will appear after a public archive is connected and activated. A dash means unavailable, not zero."
+    }
+  </p>
+</section>
+
+<style>
+  .folio-study-stats {
+    display: grid;
+    gap: 1rem;
+  }
+
+  .folio-study-stats h2,
+  .folio-study-stats p,
+  .folio-study-stats dt,
+  .folio-study-stats dd {
+    margin: 0 !important;
+  }
+
+  .folio-study-stats h2 {
+    font-size: var(--sl-text-h3);
+  }
+
+  .folio-study-stats-grid {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 0;
+    margin: 0;
+    border: 1px solid var(--folio-border);
+    border-radius: 0.75rem;
+    overflow: hidden;
+    background: var(--folio-surface);
+  }
+
+  .folio-study-stat {
+    display: flex;
+    flex-direction: column-reverse;
+    justify-content: start;
+    min-width: 0;
+    gap: 0.35rem;
+    padding: 0.7rem;
+    break-inside: avoid;
+  }
+
+  .folio-study-stat + .folio-study-stat {
+    border-inline-start: 1px solid var(--folio-border);
+  }
+
+  .folio-study-stat dt {
+    font-size: var(--sl-text-sm);
+    color: var(--folio-muted);
+    overflow-wrap: anywhere;
+  }
+
+  .folio-study-stat dd {
+    font-size: clamp(1.25rem, 2.4vw, 1.8rem);
+    overflow-wrap: anywhere;
+    line-height: 1.2;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .folio-study-stats p {
+    max-width: 70ch;
+    color: var(--folio-muted);
+    font-size: var(--sl-text-sm);
+  }
+
+  @media (max-width: 65rem) {
+    .folio-study-stats-grid {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .folio-study-stat:nth-child(odd) {
+      border-inline-start: 0;
+    }
+
+    .folio-study-stat:nth-child(n + 3) {
+      border-block-start: 1px solid var(--folio-border);
+    }
+  }
+</style>

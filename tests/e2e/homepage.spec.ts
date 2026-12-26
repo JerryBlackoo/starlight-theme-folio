@@ -1,0 +1,208 @@
+import {
+  test,
+  expect,
+  choosePalette,
+  palette,
+  capture,
+} from "../../../harness/tests/e2e/helpers.ts";
+
+const mode = process.env.FOLIO_HOME_MODE;
+if (!mode || !["available", "empty", "inactive", "unconfigured"].includes(mode)) {
+  throw new Error("A known original homepage fixture mode is required");
+}
+const state =
+  mode === "inactive" ? "no-active-archive" : mode === "unconfigured" ? "not-configured" : mode;
+const values =
+  mode === "available"
+    ? ["6", "5", "3", "1"]
+    : mode === "empty"
+      ? ["0", "0", "0", "0"]
+      : ["—", "—", "—", "—"];
+
+test("F011 statistics and unavailable update dates survive palette choice and refresh", async ({
+  page,
+}, testInfo) => {
+  await page.goto("/");
+  await choosePalette(page, palette(testInfo));
+  await expect(page.locator("[data-folio-home-state]")).toHaveAttribute(
+    "data-folio-home-state",
+    state
+  );
+  await expect(page.locator("[data-folio-total]")).toHaveText(values);
+  await expect(page.locator("[data-folio-update-state]")).toHaveText("Dates unavailable");
+  if (mode === "available") {
+    await expect(page.locator("[data-folio-snapshot-version]")).toHaveAttribute(
+      "data-folio-snapshot-version",
+      "original-home-v1"
+    );
+    await expect(
+      page.getByText("Questions not yet registered remain unknown.", { exact: false })
+    ).toBeVisible();
+  }
+  await expect(page.locator("main time")).toHaveCount(0);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await capture(page, testInfo, "F011.stats", mode);
+  await page.reload();
+  await expect(page.locator("[data-folio-total]")).toHaveText(values);
+  await expect(page.locator("html")).toHaveAttribute("data-theme", palette(testInfo));
+  await page.locator("#folio-home-updates-heading").scrollIntoViewIfNeeded();
+  await capture(page, testInfo, "F011.updates", `${mode}-after-refresh`, { fullPage: false });
+});
+
+test("F011 original sample entry is real and is not labelled imported content", async ({
+  page,
+}, testInfo) => {
+  await page.goto("/");
+  await choosePalette(page, palette(testInfo));
+  const entry = page.locator("[data-folio-home-reading]");
+  await entry.scrollIntoViewIfNeeded();
+  await expect(
+    page.getByText("This sample is separate from your imported archive.", { exact: false })
+  ).toBeVisible();
+  await capture(page, testInfo, "F011.entry", `${mode}-before-click`, { fullPage: false });
+  await entry.click();
+  await expect(page).toHaveURL(/\/fixtures\/reading\/$/);
+  await expect(page.getByRole("heading", { level: 1, name: "Reading sample" })).toBeVisible();
+  await capture(page, testInfo, "F011.entry", `${mode}-reading`, { fullPage: false });
+  await page.goBack();
+  await expect(page.locator("[data-folio-home-state]")).toHaveAttribute(
+    "data-folio-home-state",
+    state
+  );
+});
+
+test("F011 real category navigation preserves child, overlap, empty and unclassified counts", async ({
+  page,
+}, testInfo) => {
+  await page.goto("/");
+  await choosePalette(page, palette(testInfo));
+  const overview = page.locator("#folio-home-categories-heading");
+  // Align the feature heading, even when only its last line was already inside
+  // the viewport. A viewport capture must show the category cards themselves.
+  await overview.evaluate(node => node.scrollIntoView({ block: "start", behavior: "instant" }));
+  await expect(overview).toBeInViewport();
+  if (mode !== "available") {
+    await expect(page.locator("[data-folio-root-category]")).toHaveCount(0);
+    await expect(page.locator("[data-folio-category]")).toHaveCount(0);
+    await expect(page.locator("[data-folio-unclassified-entry]")).toHaveCount(0);
+    await expect(page.locator("[data-folio-category-state]")).toHaveAttribute(
+      "data-folio-category-state",
+      mode === "empty" ? "empty" : "unavailable"
+    );
+    await expect(page.locator("[data-folio-category-state]")).toBeInViewport({ ratio: 1 });
+    await capture(page, testInfo, "F011.categories", `${mode}-no-category-records`, {
+      fullPage: false,
+    });
+    return;
+  }
+
+  const original = page.locator('[data-folio-category="cat-original"]');
+  const addition = page.locator('[data-folio-category="cat-addition"]');
+  const practice = page.locator('[data-folio-category="cat-practice"]');
+  const empty = page.locator('[data-folio-category="cat-empty"]');
+  const rootLink = page.locator('[data-folio-root-category="cat-original"]');
+  await expect(rootLink).toBeInViewport({ ratio: 1 });
+  await expect(page.locator("[data-folio-root-category]")).toHaveCount(2);
+  await expect(page.locator("[data-folio-category]")).toHaveCount(5);
+  await expect(rootLink.locator("[data-folio-root-total]")).toHaveText(["2", "3", "1"]);
+  await expect(
+    page.locator('[data-folio-root-category="cat-tools"] [data-folio-root-total]')
+  ).toHaveText(["1", "2", "1"]);
+  await expect(page.locator("[data-folio-unclassified-entry] [data-folio-root-total]")).toHaveText([
+    "4",
+    "0",
+    "0",
+  ]);
+  // Two root groups overlap in doc-lesson. Do not sum their counts into a fake
+  // global total: this original fixture has six, not seven, documents.
+  await expect(page.locator('[data-folio-total="documents"]')).toHaveText("6");
+  expect(
+    await page.locator(".folio-home-categories a").evaluateAll(links =>
+      links.every(link => {
+        const href = link.getAttribute("href");
+        return href?.startsWith("#folio-home-") && document.getElementById(href.slice(1)) !== null;
+      })
+    )
+  ).toBe(true);
+  await capture(page, testInfo, "F011.categories", "available-overview", { fullPage: false });
+
+  // Use native keyboard activation and real fragment/focus movement; no
+  // fabricated category route or client-side rewrite of current is involved.
+  await rootLink.focus();
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(/#folio-home-cat-original$/);
+  await expect(original).toBeFocused();
+  await expect(original.locator("[data-folio-subtree-total]")).toHaveText(["2", "3", "1"]);
+  await expect(original.locator("[data-folio-direct-total]")).toHaveText(["1", "2", "1"]);
+  await capture(page, testInfo, "F011.categories", "available-root", { fullPage: false });
+
+  await original.locator('[data-folio-child-category="cat-addition"]').click();
+  await expect(page).toHaveURL(/#folio-home-cat-addition$/);
+  await expect(addition).toBeFocused();
+  await expect(addition.locator("[data-folio-subtree-total]")).toHaveText(["2", "3", "1"]);
+  await expect(addition.locator("[data-folio-direct-total]")).toHaveText(["1", "2", "1"]);
+  await addition.locator('[data-folio-child-category="cat-practice"]').click();
+  await expect(page).toHaveURL(/#folio-home-cat-practice$/);
+  await expect(practice).toBeFocused();
+  await expect(practice.locator("[data-folio-subtree-total]")).toHaveText(["1", "1", "1"]);
+  await capture(page, testInfo, "F011.categories", "available-child", { fullPage: false });
+  await practice.getByRole("link", { name: "Parent: Addition", exact: true }).click();
+  await addition.getByRole("link", { name: "Parent: Original", exact: true }).click();
+  await original.locator('[data-folio-child-category="cat-empty"]').click();
+  await expect(page).toHaveURL(/#folio-home-cat-empty$/);
+  await expect(empty).toBeFocused();
+  await expect(empty.locator("[data-folio-subtree-total]")).toHaveText(["0", "0", "0"]);
+  await expect(empty.locator("[data-folio-empty-category]")).toBeVisible();
+  await capture(page, testInfo, "F011.categories", "available-empty-category", { fullPage: false });
+
+  await empty.getByRole("link", { name: "Back to category groups", exact: true }).click();
+  await expect(overview).toBeFocused();
+  await page.locator("[data-folio-unclassified-entry]").click();
+  await expect(page).toHaveURL(/#folio-home-unclassified$/);
+  await expect(page.locator("[data-folio-unclassified]")).toBeFocused();
+  await expect(page.locator("[data-folio-unclassified-total]")).toHaveText(["4", "0", "0"]);
+  await capture(page, testInfo, "F011.categories", "available-unclassified", { fullPage: false });
+  await page.goBack();
+  await expect(page).toHaveURL(/#folio-home-categories-heading$/);
+  await expect(rootLink).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await expect(page.locator("[data-folio-total]")).toHaveText(values);
+});
+
+test("F011 integrated homepage hero and real activity destinations", async ({ page }, testInfo) => {
+  test.skip(mode !== "available", "One representative populated synthetic homepage mode");
+  await page.goto("/");
+  await choosePalette(page, palette(testInfo));
+  const hero = page.locator(".folio-home-hero");
+  await expect(hero).toBeVisible();
+  await expect(hero.locator("[data-folio-total]")).toHaveCount(4);
+  const geometry = await hero.evaluate(node => {
+    const introNode = node.querySelector(".folio-home-intro");
+    const panelNode = node.querySelector(".folio-home-illustration");
+    if (!introNode || !panelNode) throw new Error("Missing integrated hero regions");
+    const intro = introNode.getBoundingClientRect();
+    const panel = panelNode.getBoundingClientRect();
+    return {
+      introRight: intro.right,
+      introBottom: intro.bottom,
+      panelLeft: panel.left,
+      panelTop: panel.top,
+      width: innerWidth,
+    };
+  });
+  if (geometry.width > 768) expect(geometry.panelLeft).toBeGreaterThanOrEqual(geometry.introRight);
+  else expect(geometry.panelTop).toBeGreaterThanOrEqual(geometry.introBottom);
+  await capture(page, testInfo, "F011.integrated-hero", "populated-home", { fullPage: false });
+  const activityLinks = page.locator("[data-folio-home-feature]");
+  await expect(activityLinks).toHaveCount(4);
+  expect(
+    await activityLinks.evaluateAll(links => links.map(link => link.getAttribute("href")))
+  ).toEqual(["/fixtures/reading/", "/categories/", "/search/", "/archives/"]);
+  await page.locator("#folio-home-features-heading").scrollIntoViewIfNeeded();
+  await capture(page, testInfo, "F011.integrated-hero", "activities", { fullPage: false });
+  await page.locator('[data-folio-home-feature="categories"]').click();
+  await expect(page).toHaveURL(/\/categories\/$/);
+  await expect(page.getByRole("heading", { level: 1, name: "Categories" })).toBeVisible();
+  await page.goBack();
+  await expect(hero).toBeVisible();
+});
