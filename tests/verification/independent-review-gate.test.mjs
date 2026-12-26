@@ -94,7 +94,7 @@ test("rejects unresolved differences and blockers", () => {
   assert.ok(result.errors.some((error) => error.includes("Blockers")));
 });
 
-test("UI source changes cannot use a non-UI manifest", () => {
+test("all package source and runtime paths require UI evidence", () => {
   const manifest = {
     schema: baseManifest.schema,
     feature_id: "F-044.gate",
@@ -105,8 +105,44 @@ test("UI source changes cannot use a non-UI manifest", () => {
     differences: [],
     blockers: [],
   };
-  const result = evaluate({ manifest });
-  assert.ok(result.errors.some((error) => error.includes("UI changes require")));
+  const uiPaths = [
+    "packages/starlight-theme-folio/options.ts",
+    "packages/starlight-theme-folio/markdown/renderer.ts",
+    "packages/starlight-theme-folio/print/print.css",
+    "packages/starlight-theme-folio/schema.ts",
+    "packages/starlight-theme-folio/types.d.ts",
+    "packages/starlight-theme-folio/assets/logo.svg",
+    "packages/starlight-theme-folio/components/card.astro",
+    "packages/starlight-theme-folio/styles/theme.css",
+    "packages/starlight-theme-folio/routes/index.astro",
+    "packages/starlight-theme-folio/lib/render.ts",
+    "src/content.config.ts",
+  ];
+  for (const path of uiPaths) {
+    const result = evaluate({ manifest, changedFiles: [path] });
+    assert.ok(result.errors.some((error) => error.includes("UI changes require")), path);
+  }
+});
+
+test("package metadata, license, and documentation are not classified as UI source", () => {
+  const manifest = {
+    schema: baseManifest.schema,
+    feature_id: "F-044.gate",
+    evidence_kind: "non_ui",
+    required_checks: ["verify"],
+    test_assertions: [{ id: "A-01", name: "gate rejects invalid samples", result: "passed" }],
+    evidence_artifacts: [{ evidence_id: "synthetic-test-report", sha256: hash }],
+    differences: [],
+    blockers: [],
+  };
+  for (const path of [
+    "packages/starlight-theme-folio/package.json",
+    "packages/starlight-theme-folio/README.md",
+    "packages/starlight-theme-folio/LICENSE",
+    "packages/starlight-theme-folio/docs/options.md",
+  ]) {
+    assert.equal(evaluate({ manifest, changedFiles: [path] }).accepted, true, path);
+  }
 });
 
 test("engineering work can use test evidence without inventing screenshots", () => {
