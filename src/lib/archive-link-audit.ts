@@ -83,23 +83,31 @@ export function auditArchiveLinks(
     documents.set(document.id, { included: document.bodyIncluded, base });
   }
 
-  const assets = [...catalog.assets]
+  const registeredAssets = [...catalog.assets]
     .sort((a, b) => (a.id < b.id ? -1 : 1))
     .map(asset => {
       const state = assetState(asset);
       const url = register(asset.sourceUrl, { kind: "asset", id: asset.id, state });
-      return {
-        assetId: asset.id,
-        resourceVersion: asset.resourceVersion,
-        originalUrl: asset.sourceUrl,
-        sourceUrlStatus: url ? ("indexed" as const) : ("locator-review" as const),
-        localUrl: null,
-        blobSha256: asset.blobSha256,
-        mediaType: asset.mediaType,
-        delivery: asset.delivery,
-        state,
-      };
+      return { asset, state, url };
     });
+  const assets = registeredAssets.map(({ asset, state, url }) => {
+    const sourceUrlStatus = !url
+      ? "locator-review"
+      : targets.get(sourceKey(url)) === null
+        ? "ambiguous"
+        : "indexed";
+    return {
+      assetId: asset.id,
+      resourceVersion: asset.resourceVersion,
+      originalUrl: asset.sourceUrl,
+      sourceUrlStatus,
+      localUrl: null,
+      blobSha256: asset.blobSha256,
+      mediaType: asset.mediaType,
+      delivery: asset.delivery,
+      state,
+    };
+  });
 
   const links = Array.from(references, (reference, referenceIndex) => {
     const source = documents.get(reference?.documentId);

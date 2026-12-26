@@ -190,6 +190,12 @@ test("refuses ambiguous source locators across document and asset identities", (
   const result = auditArchiveLinks(files, pin, [ref("../lesson/#question-q-audit")]);
   assert.equal(result.links[0]!.state, "ambiguous");
   assert.ok(!("plannedUrl" in result.links[0]!));
+  const noReferences = auditArchiveLinks(files, pin, []);
+  assert.equal(
+    noReferences.assets.find(row => row.assetId === "asset-unlinked")!.sourceUrlStatus,
+    "ambiguous"
+  );
+  assert.deepEqual(noReferences.links, []);
 });
 
 test("holds malformed and non-HTTPS links without copying submitted values", () => {
