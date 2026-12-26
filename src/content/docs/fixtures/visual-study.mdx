@@ -1,0 +1,23 @@
+---
+title: 学习图表与导图示例
+description: Original synthetic mind map, foldable study content, rich table and flow chart.
+pagefind: false
+---
+
+import VisualStudyKit from "../../../components/VisualStudyKit.astro";
+
+本页只展示自创学习流程，复用主题现有图表和 Kit 组件，不导入真实私有元件或外部资源。
+
+<VisualStudyKit />
+
+## 流程图
+
+```mermaid
+flowchart LR
+  R[Read] --> P[Practice]
+  P --> Q{Review}
+  Q -->|Again| R
+  Q -->|Done| N[Next topic]
+```
+
+图表定义为本页静态自创数据，不从未知组件生成脚本。

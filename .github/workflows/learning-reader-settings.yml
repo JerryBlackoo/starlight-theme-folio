@@ -1,0 +1,93 @@
+name: Learning reader settings
+
+on:
+  pull_request:
+    paths:
+      - "astro.config.mjs"
+      - "src/config/learning-reader-appearance.mjs"
+      - "tests/e2e/learning-reader-settings.spec.ts"
+      - ".github/workflows/learning-reader-settings.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: reader-settings-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  reader-settings:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: application
+    env:
+      READER_REPORT: /tmp/folio-reader-${{ github.run_id }}-${{ github.run_attempt }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          path: application
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.4.4"
+      - name: Build the exact original synthetic application
+        shell: bash
+        run: |
+          mkdir "$READER_REPORT"
+          bun install --frozen-lockfile
+          bun run format:check
+          bun run lint
+          bun run check
+          bun run check:docs
+          bun run build
+      - name: Reuse the fixed original browser harness
+        uses: actions/checkout@v4
+        with:
+          ref: 5ddcf75ae142aec851d478121a8789b47d8fe6da
+          path: harness
+          persist-credentials: false
+      - name: Install the frozen harness
+        working-directory: harness
+        run: |
+          bun install --frozen-lockfile
+          bunx playwright install --with-deps chromium
+      - name: Bind exact original scenario and source identities
+        shell: bash
+        run: |
+          node --input-type=module <<'NODE'
+          import fs from "node:fs";
+          import path from "node:path";
+          import {pathToFileURL} from "node:url";
+          import {createHash} from "node:crypto";
+          import {execFileSync} from "node:child_process";
+          const app=process.cwd();
+          const harness=path.join(process.env.GITHUB_WORKSPACE,"harness");
+          const out=process.env.READER_REPORT;
+          const git=(cwd,...args)=>execFileSync("git",args,{cwd,encoding:"utf8"}).trim();
+          const sha=value=>createHash("sha256").update(value).digest("hex");
+          if(git(harness,"rev-parse","HEAD")!=="5ddcf75ae142aec851d478121a8789b47d8fe6da") throw Error("Harness identity mismatch");
+          const test="tests/e2e/learning-reader-settings.spec.ts";
+          const scenario=fs.readFileSync(path.join(app,test));
+          fs.writeFileSync(path.join(harness,test),scenario);
+          const sourcePaths=["astro.config.mjs","src/config/learning-reader-appearance.mjs","packages/starlight-theme-folio/components/ReaderPrefs.astro","packages/starlight-theme-folio/components/ThemeSelect.astro","packages/starlight-theme-folio/lib/reader-prefs.ts","packages/starlight-theme-folio/styles/palette.css","src/content/docs/fixtures/reading.mdx",test];
+          const sourceHashes=Object.fromEntries(sourcePaths.map(p=>[p,sha(fs.readFileSync(path.join(app,p)))]));
+          const config=`import base from ${JSON.stringify(pathToFileURL(path.join(harness,"playwright.config.ts")).href)};\nexport default {...base,projects:base.projects.filter(p=>p.name==="desktop-light"),testDir:${JSON.stringify(path.join(harness,"tests/e2e"))},testMatch:"learning-reader-settings.spec.ts",outputDir:${JSON.stringify(path.join(out,"tests"))},reporter:[["list"],["json",{outputFile:${JSON.stringify(path.join(out,"results.json"))}}]],webServer:{...base.webServer,cwd:${JSON.stringify(app)}}};\n`;
+          fs.writeFileSync(path.join(out,"reader.config.mts"),config);
+          fs.writeFileSync(path.join(out,"source.json"),JSON.stringify({sourceCommit:git(app,"rev-parse","HEAD"),sourceTree:git(app,"rev-parse","HEAD^{tree}"),featureIds:["F016"],sourceHashes,scenarioSha256:sha(scenario),harnessCommit:git(harness,"rev-parse","HEAD"),configSha256:sha(config),fixtureClass:"original-public-synthetic",project:"desktop-light",runId:process.env.GITHUB_RUN_ID,runAttempt:process.env.GITHUB_RUN_ATTEMPT},null,2)+"\n");
+          NODE
+      - name: Actual desktop reader settings and persistence operations
+        run: ../harness/node_modules/.bin/playwright test --config "$READER_REPORT/reader.config.mts"
+      - name: Preserve original synthetic captures and test receipts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: folio-reader-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ env.READER_REPORT }}
+          if-no-files-found: error
+          retention-days: 14

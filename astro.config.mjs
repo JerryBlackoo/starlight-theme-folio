@@ -8,6 +8,8 @@ import {
   learningSidebarLinks,
 } from "./src/config/learning-navigation.mjs";
 
+import { learningReaderAppearance } from "./src/config/learning-reader-appearance.mjs";
+
 export default defineConfig({
   site: "https://learning.example.invalid",
   scopedStyleStrategy: "where",
@@ -23,7 +25,7 @@ export default defineConfig({
       customCss: ["./src/styles/learning-navigation.css"],
       plugins: [
         folio({
-          prefs: true,
+          ...learningReaderAppearance,
           answers: true,
           print: true,
           search: "page",
@@ -32,6 +34,8 @@ export default defineConfig({
           mindmap: true,
           categories: {
             tree: [{ path: "fixtures", name: "Synthetic samples" }],
+            // Keep application-owned article and mistake views outside document categories.
+            skipTopLevel: ["posts", "mistakes"],
             onUncategorized: "error",
           },
           nav: learningHeaderLinks,

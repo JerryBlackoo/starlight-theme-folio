@@ -1,0 +1,105 @@
+// Only original application fixtures on the loopback preview; no private learning records.
+import { test, expect, capture, choosePalette } from "./helpers";
+
+test("Integrated study desk, practice, stable search and local note", async ({ page }, info) => {
+  test.setTimeout(90_000);
+  await page.goto("/");
+  await choosePalette(page, "gray");
+  const openTools = page.locator("[data-folio-study-tools]");
+  await expect(openTools).toBeVisible();
+  await openTools.click();
+  await expect(page).toHaveURL(/\/fixtures\/study-tools\/$/);
+  await expect(page.getByRole("heading", { level: 1, name: "Study tools" })).toBeVisible();
+  const main = page.locator("main .sl-markdown-content");
+  await expect(main).toHaveCount(1);
+  for (const [label, route] of [
+    ["Reading sample", "/fixtures/reading/"],
+    ["Practice mode", "/fixtures/practice/"],
+    ["Answer comparison", "/fixtures/question-grading/"],
+    ["Answer summary", "/fixtures/question-summary/"],
+    ["Article catalog", "/posts/"],
+    ["Question search", "/fixtures/question-search/"],
+    ["Personal note", "/fixtures/learning-note/"],
+    ["Wrongbook", "/mistakes/"],
+    ["Local backup", "/fixtures/learning-backup/"],
+    ["Vocabulary workstation", "/fixtures/word-atlas/"],
+    ["Recitation player", "/fixtures/recitation/"],
+    ["Visual study", "/fixtures/visual-study/"],
+    ["Metadata catalog", "/fixtures/metadata-feed/catalog.md"],
+  ]) {
+    await expect(main.getByRole("link", { name: label, exact: true })).toHaveAttribute(
+      "href",
+      route
+    );
+    const response = await page.request.get(route);
+    expect(response.ok()).toBe(true);
+  }
+  await capture(page, info, "INTEGRATED-STUDY", "tools", { fullPage: false });
+  await main.getByRole("link", { name: "Reading sample", exact: true }).click();
+  await expect(page).toHaveURL(/\/fixtures\/reading\/$/);
+  await expect(page.locator("details[data-answer]")).toHaveJSProperty("open", false);
+  await page
+    .locator('[data-folio-study-mode="reading"]')
+    .getByRole("link", { name: "Practice mode", exact: true })
+    .click();
+  await expect(page).toHaveURL(/\/fixtures\/practice\/$/);
+  const progress = page.locator("[data-folio-practice-progress]");
+  const question = page.locator('[data-folio-practice-question="fixture-study-sum"]');
+  const response = question.getByRole("textbox", { name: "Your response" });
+  await expect(progress).toHaveText("0 / 2 submitted");
+  await expect(question.locator("[data-folio-practice-answer]")).toBeHidden();
+  await response.fill("12");
+  await question.getByRole("button", { name: "Submit", exact: true }).click();
+  await expect(progress).toHaveText("1 / 2 submitted");
+  await expect(question.locator("[data-folio-practice-answer-text]")).toHaveText("12");
+  await capture(page, info, "INTEGRATED-STUDY", "practice", { fullPage: false });
+  await question.getByRole("button", { name: "Retry", exact: true }).click();
+  await expect(response).toHaveValue("");
+  await expect(progress).toHaveText("0 / 2 submitted");
+  await expect(question.locator("[data-folio-practice-answer]")).toBeHidden();
+  await page.getByRole("link", { name: "Exit practice", exact: true }).click();
+  await expect(page).toHaveURL(/\/fixtures\/reading\/$/);
+
+  await page.goto("/");
+  await openTools.click();
+  await main.getByRole("link", { name: "Question search", exact: true }).click();
+  const input = page.getByRole("searchbox", { name: "题目关键词 / Question search" });
+  await input.fill("x^2 - 1");
+  await input.press("Enter");
+  const results = page.locator("[data-folio-question-results] li");
+  await expect(results).toHaveCount(1);
+  const result = results.getByRole("link");
+  await expect(result).toHaveAttribute("href", /#question-expanded-one$/);
+  await result.click();
+  await expect(page).toHaveURL(/\/fixtures\/question-bank\/#question-expanded-one$/);
+  await expect(page.locator("#question-expanded-one")).toBeVisible();
+  await page.reload();
+  await expect(page.locator("#question-expanded-one")).toBeVisible();
+  await capture(page, info, "INTEGRATED-STUDY", "search-anchor", { fullPage: false });
+
+  await page.goto("/");
+  await openTools.click();
+  await main.getByRole("link", { name: "Personal note", exact: true }).click();
+  const note = page.locator("[data-folio-question-note]");
+  const text = note.locator("[data-note-text]");
+  const favorite = note.locator("[data-note-favorite]");
+  const marked = note.locator("[data-note-marked]");
+  await expect(text).toBeEnabled();
+  await text.fill("Original synthetic integrated note.");
+  await favorite.check();
+  await marked.check();
+  await note.getByRole("button", { name: "Save note" }).click();
+  await expect(note.locator("[data-note-status]")).toHaveText("Saved locally.");
+  await page.reload();
+  await expect(text).toHaveValue("Original synthetic integrated note.");
+  await expect(favorite).toBeChecked();
+  await expect(marked).toBeChecked();
+  await capture(page, info, "INTEGRATED-STUDY", "note-restored", { fullPage: false });
+  // This is a fresh fixture-only browser context; clear this test's own note.
+  await note.locator("[data-note-delete]").click();
+  await note.locator("[data-note-confirm]").click();
+  await expect(text).toHaveValue("");
+  await expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
+    true
+  );
+});

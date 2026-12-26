@@ -3,6 +3,8 @@
  */
 import { createHash } from "node:crypto";
 import { z } from "zod";
+import { scanArchiveMarkdown } from "./archive-markdown-references.ts";
+import type { ArchiveMediaRelease } from "./archive-media-release.ts";
 import { isArchivePrintable } from "./archive-unicode15.ts";
 
 const VERSION = "0.1.0";
@@ -258,6 +260,8 @@ function checked<T>(schema: z.ZodType<T>, raw: Uint8Array, what: string): T {
   return parsed.data;
 }
 
+export { printable as isArchivePathPrintable };
+
 /** Syntactic dialect only: these strings are not network permission. */
 function canonicalUrl(s: string): void {
   require(s.length <= 2048 && /^[\x21-\x7e]+$/u.test(s) && !/[\\?#]/u.test(s), "url");
@@ -304,6 +308,13 @@ export interface ArchiveValidationLimits {
   readonly maxOccurrenceSpanWorkBytes?: number;
 }
 
+type MarkdownDocumentState =
+  | ReturnType<typeof scanArchiveMarkdown>["state"]
+  | "omitted"
+  | "no-parse-grant"
+  | "unsupported-media"
+  | "byte-limit";
+
 function tableRows(raw: Uint8Array): Uint8Array[] {
   const rows: Uint8Array[] = [];
   let start = 0;
@@ -338,6 +349,127 @@ export function validateArchiveExchange(
   input: ReadonlyMap<string, Uint8Array>,
   pin: TrustedArchivePin,
   limits?: ArchiveValidationLimits
+) {
+  return inspectArchiveSnapshot(input, pin, limits, "metadata").catalog;
+}
+
+/** @internal Only the offline link audit consumes these unrendered references. */
+export function inspectArchiveMarkdown(
+  input: ReadonlyMap<string, Uint8Array>,
+  pin: TrustedArchivePin
+) {
+  return inspectArchiveSnapshot(input, pin, undefined, "markdown");
+}
+
+/** Owned bytes eligible for the selected media proof. */
+export interface ArchiveMediaCandidate {
+  readonly assetId: string;
+  readonly originalUrl: string;
+  readonly resourceVersion: string;
+  readonly originalSha256: string | null;
+  readonly mediaType: string | null;
+  readonly delivery: string;
+  readonly parseAllowed: boolean;
+  readonly bytes: Uint8Array | null;
+}
+
+/** Inspect static PNG proof without returning package or normalized image bytes. */
+export async function auditArchivePngAssets(
+  input: ReadonlyMap<string, Uint8Array>,
+  pin: TrustedArchivePin
+) {
+  const { catalog, mediaCandidates } = inspectArchiveSnapshot(input, pin, undefined, "png");
+  const { verifyArchivePngCandidates } = await import("./archive-png-proof.ts");
+  return {
+    manifestSha256: catalog.manifestSha256,
+    datasetVersion: catalog.datasetVersion,
+    assets: await verifyArchivePngCandidates(mediaCandidates),
+  };
+}
+
+/** Return a static SVG proof without publishing package or sanitized bytes. */
+export async function auditArchiveSvgAssets(
+  input: ReadonlyMap<string, Uint8Array>,
+  pin: TrustedArchivePin
+) {
+  const { catalog, mediaCandidates } = inspectArchiveSnapshot(input, pin, undefined, "svg");
+  const { verifyArchiveSvgCandidates } = await import("./archive-svg-proof.ts");
+  return {
+    manifestSha256: catalog.manifestSha256,
+    datasetVersion: catalog.datasetVersion,
+    assets: verifyArchiveSvgCandidates(mediaCandidates),
+  };
+}
+
+const mediaReleaseSchema = z.strictObject({
+  schemaVersion: z.literal("archive-media-release/v1"),
+  packageManifestSha256: hash,
+  assets: z
+    .array(
+      z.strictObject({
+        assetId: id("asset"),
+        resourceVersion: version,
+        originalSha256: hash,
+        normalizedSha256: hash,
+        evidenceId: id("proof"),
+        profile: z.enum(["normalized-png-v1", "static-svg-v1"]),
+        redistributeDerivative: z.literal(true),
+      })
+    )
+    .max(128),
+});
+
+export interface TrustedMediaReleasePin {
+  readonly sha256: string;
+}
+
+/** Prepare strictly approved derivatives in memory for a later build stage. */
+export async function prepareArchiveMediaRelease(
+  input: ReadonlyMap<string, Uint8Array>,
+  pin: TrustedArchivePin,
+  releaseBytes: Uint8Array,
+  releasePin: TrustedMediaReleasePin
+) {
+  const releaseSha256 = releasePin?.sha256;
+  require(releaseBytes instanceof Uint8Array &&
+    releaseBytes.byteLength <= 128 * 1024 &&
+    typeof releaseSha256 === "string" &&
+    digestPattern.test(releaseSha256), "media-release-pin");
+  const releaseSnapshot = new Uint8Array(releaseBytes);
+  require(sha(releaseSnapshot) === releaseSha256, "media-release-pin");
+  const release: ArchiveMediaRelease = checked(
+    mediaReleaseSchema,
+    releaseSnapshot,
+    "media-release"
+  );
+  const ids = new Set(release.assets.map(approval => approval.assetId));
+  require(ids.size === release.assets.length, "media-release-duplicate-asset");
+  const archivePin = {
+    manifestSha256: pin?.manifestSha256,
+    datasetVersion: pin?.datasetVersion,
+    audience: pin?.audience,
+  };
+  const { catalog, mediaCandidates } = inspectArchiveSnapshot(
+    input,
+    archivePin,
+    undefined,
+    "media-release"
+  );
+  require(release.packageManifestSha256 === catalog.manifestSha256, "media-release-package");
+  const { materializeArchiveMedia } = await import("./archive-media-release.ts");
+  return {
+    manifestSha256: catalog.manifestSha256,
+    datasetVersion: catalog.datasetVersion,
+    releaseSha256,
+    ...(await materializeArchiveMedia(mediaCandidates, release)),
+  };
+}
+
+function inspectArchiveSnapshot(
+  input: ReadonlyMap<string, Uint8Array>,
+  pin: TrustedArchivePin,
+  limits: ArchiveValidationLimits | undefined,
+  inspection: "metadata" | "markdown" | "png" | "svg" | "media-release"
 ) {
   const requestedSpanWork = limits?.maxOccurrenceSpanWorkBytes;
   const maxSpanWork =
@@ -570,9 +702,83 @@ export function validateArchiveExchange(
       resourceVersion: a.resourceVersion,
       delivery: a.delivery,
       bodyIncluded: a.delivery === "included",
+      mediaType: a.mediaType,
+      blobSha256: a.blobSha256,
     })),
     questions: [...questions.values()],
     occurrences: [...occurrences.values()],
   };
-  return freeze(output);
+  const catalog = freeze(output);
+  const references: ({ readonly documentId: string } & ReturnType<
+    typeof scanArchiveMarkdown
+  >["references"][number])[] = [];
+  const markdown: {
+    documentId: string;
+    state: MarkdownDocumentState;
+    referenceCount: number;
+    rawHtmlNodes: number;
+  }[] = [];
+  if (inspection === "markdown") {
+    let remainingBytes = 4 * 1024 ** 2;
+    const maxBodyBytes = 128 * 1024;
+    const maxReferences = 20_000;
+    for (const d of [...documents.values()].sort((a, b) =>
+      a.id < b.id ? -1 : a.id > b.id ? 1 : 0
+    )) {
+      const row = {
+        documentId: d.id,
+        state: "omitted" as MarkdownDocumentState,
+        referenceCount: 0,
+        rawHtmlNodes: 0,
+      };
+      if (d.delivery === "included" && d.blobSha256 !== null) {
+        const policy = link(rights, d.rightsId);
+        if (!policy.grants.includes("parse_body")) row.state = "no-parse-grant";
+        else if (d.mediaType !== "text/markdown") row.state = "unsupported-media";
+        else {
+          const body = get(`blobs/${d.blobSha256}`);
+          if (body.byteLength > maxBodyBytes || body.byteLength > remainingBytes) {
+            row.state = "byte-limit";
+          } else {
+            remainingBytes -= body.byteLength;
+            const result = scanArchiveMarkdown(body, maxReferences - references.length);
+            row.state = result.state;
+            row.rawHtmlNodes = result.rawHtmlNodes;
+            row.referenceCount = result.references.length;
+            for (const reference of result.references)
+              references.push({ documentId: d.id, ...reference });
+          }
+        }
+      }
+      markdown.push(row);
+    }
+  }
+  const mediaCandidates: ArchiveMediaCandidate[] = [];
+  if (inspection === "png" || inspection === "svg" || inspection === "media-release") {
+    const inspectPng = inspection !== "svg";
+    const inspectSvg = inspection !== "png";
+    for (const a of [...catalog.assets].sort((left, right) =>
+      left.id < right.id ? -1 : left.id > right.id ? 1 : 0
+    )) {
+      const policy = link(rights, link(assets, a.id).rightsId);
+      const parseAllowed = a.bodyIncluded && policy.grants.includes("parse_body");
+      mediaCandidates.push({
+        assetId: a.id,
+        originalUrl: a.sourceUrl,
+        resourceVersion: a.resourceVersion,
+        originalSha256: a.blobSha256,
+        mediaType: a.mediaType,
+        delivery: a.delivery,
+        parseAllowed,
+        bytes:
+          ((inspectPng && a.mediaType === "image/png") ||
+            (inspectSvg && a.mediaType === "image/svg+xml")) &&
+          parseAllowed &&
+          a.blobSha256
+            ? get(`blobs/${a.blobSha256}`)
+            : null,
+      });
+    }
+  }
+  return { catalog, markdown: freeze(markdown), references: freeze(references), mediaCandidates };
 }

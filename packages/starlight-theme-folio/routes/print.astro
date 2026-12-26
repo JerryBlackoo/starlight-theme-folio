@@ -1568,9 +1568,23 @@ const bootstrapScript = `(function () {
       display: none !important;
     }
 
+    /* Before the print runtime initializes, a native closed answer must
+       remain off the paper as well. Never open a disclosure from print CSS. */
+    #article details[data-answer]:not([open]),
     #article[data-print-answers="closed"] details[data-answer],
     #article[data-print-answers="end"] details[data-answer] {
       display: none !important;
+    }
+
+    /* Keep short source headings with their next block and avoid isolated
+       lines at page breaks. Long text can still flow across sheets. */
+    .print-doc-body :is(h1, h2, h3, h4, h5, h6) {
+      break-after: avoid;
+    }
+
+    .print-doc-body :is(p, li) {
+      orphans: 2;
+      widows: 2;
     }
 
     .print-answers-appendix:not([hidden]) {

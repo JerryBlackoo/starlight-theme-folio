@@ -31,6 +31,10 @@ English | [中文](index.md)
 
 - [Learning-site navigation](learning-site-navigation.en.md): existing route destinations, responsive shell, before-and-after browser evidence, and rollback.
 
+## Practice mode and interaction state
+
+- [Original fixture practice mode](learning-site-practice.en.md): reading/practice switching, submit, retry and page-exit boundaries.
+
 ## Common commands
 
 ```bash

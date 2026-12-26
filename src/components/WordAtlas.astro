@@ -1,0 +1,296 @@
+---
+import { studyGoals } from "../lib/vocabulary-fixture";
+---
+
+<section class="folio-word-atlas not-content" aria-label="英语词汇学习" data-folio-word-atlas>
+  <p>本工作台仅有自创词卡示例，进度保存在本机浏览器。不含真实词表、不模拟 FSRS。</p>
+  <div class="folio-word-layout">
+    <div class="folio-word-panel">
+      <h2>选择词书和目标</h2>
+      <div role="group" aria-label="词书" class="folio-word-buttons">
+        <button type="button" data-folio-word-book="core" aria-pressed="true">基础词汇</button>
+        <button type="button" data-folio-word-book="practice" aria-pressed="false">应用词汇</button>
+      </div>
+      <div role="group" aria-label="学习目标" class="folio-word-goals">
+        {
+          studyGoals.map(goal => (
+            <button type="button" data-folio-word-goal={goal.days} aria-pressed={goal.days === 7}>
+              <strong>{goal.days} 天</strong>
+              <span>每日 {goal.minutes} 分钟</span>
+            </button>
+          ))
+        }
+      </div>
+      <p data-folio-word-plan role="status">7 天，每日 60 分钟</p>
+      <p data-folio-word-progress role="status">加载本机示例进度……</p>
+      <progress data-folio-word-meter value="0" max="3" aria-label="已掌握示例词卡"></progress>
+    </div>
+    <div class="folio-word-panel">
+      <h2>词卡练习</h2>
+      <label for="folio-word-filter">检索单词或释义</label>
+      <input
+        id="folio-word-filter"
+        type="search"
+        placeholder="例如 lantern 或 港口"
+        maxlength="128"
+        data-folio-word-filter
+      />
+      <ul data-folio-word-list class="folio-word-list"></ul>
+      <div class="folio-word-card">
+        <strong data-folio-word-current>载入示例词卡……</strong>
+        <button type="button" data-folio-word-reveal>显示释义</button>
+        <div data-folio-word-definition hidden>
+          <p data-folio-word-meaning></p>
+          <p data-folio-word-example></p>
+        </div>
+        <div class="folio-word-buttons">
+          <button type="button" data-folio-word-rating="known" disabled>已掌握</button>
+          <button type="button" data-folio-word-rating="again" disabled>稍后复习</button>
+          <button type="button" data-folio-word-undo disabled>撤销评级</button>
+        </div>
+      </div>
+      <small data-folio-word-storage aria-live="polite">仅保存示例词卡进度。</small>
+    </div>
+  </div>
+</section>
+
+<script>
+  import {
+    defaultVocabularyState,
+    findFixtureWords,
+    rateFixtureWord,
+    restoreVocabularyState,
+    vocabularyOverview,
+    type BookId,
+    type GoalDays,
+    type Rating,
+  } from "../lib/vocabulary-fixture";
+  const storageKey = "folio-vocabulary-fixture-v1";
+  const initialized = new WeakSet<HTMLElement>();
+
+  function setupWordAtlas() {
+    for (const root of document.querySelectorAll<HTMLElement>("[data-folio-word-atlas]")) {
+      if (initialized.has(root)) continue;
+      const books = [...root.querySelectorAll<HTMLButtonElement>("[data-folio-word-book]")];
+      const goals = [...root.querySelectorAll<HTMLButtonElement>("[data-folio-word-goal]")];
+      const ratings = [...root.querySelectorAll<HTMLButtonElement>("[data-folio-word-rating]")];
+      const input = root.querySelector<HTMLInputElement>("[data-folio-word-filter]");
+      const list = root.querySelector<HTMLUListElement>("[data-folio-word-list]");
+      const plan = root.querySelector<HTMLElement>("[data-folio-word-plan]");
+      const progress = root.querySelector<HTMLElement>("[data-folio-word-progress]");
+      const meter = root.querySelector<HTMLProgressElement>("[data-folio-word-meter]");
+      const current = root.querySelector<HTMLElement>("[data-folio-word-current]");
+      const reveal = root.querySelector<HTMLButtonElement>("[data-folio-word-reveal]");
+      const definition = root.querySelector<HTMLElement>("[data-folio-word-definition]");
+      const meaning = root.querySelector<HTMLElement>("[data-folio-word-meaning]");
+      const example = root.querySelector<HTMLElement>("[data-folio-word-example]");
+      const undo = root.querySelector<HTMLButtonElement>("[data-folio-word-undo]");
+      const storage = root.querySelector<HTMLElement>("[data-folio-word-storage]");
+      if (
+        !input ||
+        !list ||
+        !plan ||
+        !progress ||
+        !meter ||
+        !current ||
+        !reveal ||
+        !definition ||
+        !meaning ||
+        !example ||
+        !undo ||
+        !storage
+      )
+        continue;
+      initialized.add(root);
+      let state = defaultVocabularyState();
+      try {
+        state = restoreVocabularyState(localStorage.getItem(storageKey));
+      } catch {
+        storage.textContent = "本机储存不可用，仍可在本次页面中练习。";
+      }
+      let active = "";
+      let revealed = false;
+      let last: { id: string; previous: Rating | null } | null = null;
+      const save = () => {
+        try {
+          localStorage.setItem(storageKey, JSON.stringify(state));
+        } catch {
+          storage.textContent = "本机储存不可用，仍可在本次页面中练习。";
+        }
+      };
+      const render = () => {
+        const words = findFixtureWords(state.book, input.value);
+        if (!words.some(word => word.id === active)) {
+          active = words[0]?.id ?? "";
+          revealed = false;
+        }
+        books.forEach(button =>
+          button.setAttribute("aria-pressed", String(button.dataset.folioWordBook === state.book))
+        );
+        goals.forEach(button =>
+          button.setAttribute(
+            "aria-pressed",
+            String(Number(button.dataset.folioWordGoal) === state.goal)
+          )
+        );
+        const stats = vocabularyOverview(state);
+        plan.textContent = `${state.goal} 天，每日 ${stats.minutes} 分钟，示例日目标 ${stats.suggestedNewPerDay} 词`;
+        progress.textContent = `已掌握 ${stats.known} / ${stats.total}，待复习 ${stats.again}，未标记 ${stats.newWords}`;
+        meter.max = stats.total || 1;
+        meter.value = stats.known;
+        list.replaceChildren();
+        for (const word of words) {
+          const item = document.createElement("li");
+          const button = document.createElement("button");
+          button.type = "button";
+          button.setAttribute("aria-pressed", String(word.id === active));
+          button.textContent = word.word;
+          button.addEventListener("click", () => {
+            active = word.id;
+            revealed = false;
+            render();
+          });
+          item.append(button);
+          list.append(item);
+        }
+        const word = words.find(row => row.id === active);
+        current.textContent = word?.word ?? "没有匹配的示例单词";
+        meaning.textContent = word?.meaning ?? "";
+        example.textContent = word?.example ?? "";
+        definition.hidden = !revealed || !word;
+        reveal.disabled = !word;
+        reveal.textContent = revealed ? "隐藏释义" : "显示释义";
+        ratings.forEach(button => (button.disabled = !word || !revealed));
+        undo.disabled = !last;
+      };
+      books.forEach(button =>
+        button.addEventListener("click", () => {
+          state = { ...state, book: button.dataset.folioWordBook as BookId };
+          active = "";
+          revealed = false;
+          input.value = "";
+          save();
+          render();
+        })
+      );
+      goals.forEach(button =>
+        button.addEventListener("click", () => {
+          state = { ...state, goal: Number(button.dataset.folioWordGoal) as GoalDays };
+          save();
+          render();
+        })
+      );
+      input.addEventListener("input", render);
+      reveal.addEventListener("click", () => {
+        revealed = !revealed;
+        render();
+      });
+      ratings.forEach(button =>
+        button.addEventListener("click", () => {
+          if (!active || !revealed) return;
+          last = { id: active, previous: state.ratings[active] ?? null };
+          state = rateFixtureWord(state, active, button.dataset.folioWordRating as Rating);
+          save();
+          render();
+        })
+      );
+      undo.addEventListener("click", () => {
+        if (!last) return;
+        state = rateFixtureWord(state, last.id, last.previous);
+        last = null;
+        save();
+        render();
+      });
+      render();
+    }
+  }
+  setupWordAtlas();
+  document.addEventListener("astro:page-load", setupWordAtlas);
+</script>
+
+<style>
+  .folio-word-atlas {
+    display: grid;
+    gap: 1rem;
+  }
+  .folio-word-layout {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr);
+    gap: 1rem;
+  }
+  .folio-word-panel {
+    display: grid;
+    align-content: start;
+    padding: 1rem;
+    gap: 0.8rem;
+    border: 1px solid var(--folio-border, var(--sl-color-gray-5));
+    border-radius: 0.6rem;
+    background: var(--folio-surface, var(--sl-color-bg));
+  }
+  .folio-word-atlas h2,
+  .folio-word-atlas p,
+  .folio-word-atlas label,
+  .folio-word-atlas button,
+  .folio-word-atlas ul {
+    margin: 0 !important;
+  }
+  .folio-word-atlas h2 {
+    font-size: var(--sl-text-h3);
+  }
+  .folio-word-buttons,
+  .folio-word-list {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+  }
+  .folio-word-goals {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.5rem;
+  }
+  .folio-word-goals button {
+    display: grid;
+    gap: 0.15rem;
+    text-align: start;
+  }
+  .folio-word-atlas :global(button),
+  .folio-word-atlas input {
+    border: 1px solid var(--folio-border, var(--sl-color-gray-5));
+    border-radius: 0.45rem;
+    background: var(--sl-color-bg);
+    color: var(--sl-color-text);
+    padding: 0.6rem;
+  }
+  .folio-word-atlas :global(button[aria-pressed="true"]) {
+    outline: 1px solid var(--sl-color-accent);
+    background: var(--sl-color-accent-low);
+  }
+  .folio-word-atlas :global(button:not(:disabled)) {
+    cursor: pointer;
+  }
+  .folio-word-atlas :global(button:disabled) {
+    opacity: 0.5;
+  }
+  .folio-word-list {
+    list-style: none;
+    padding: 0;
+    min-height: 2rem;
+  }
+  .folio-word-card {
+    display: grid;
+    gap: 0.7rem;
+    border-top: 1px solid var(--folio-border, var(--sl-color-gray-5));
+    padding-top: 0.8rem;
+  }
+  .folio-word-card > strong {
+    font-size: 1.6rem;
+  }
+  .folio-word-panel progress {
+    width: 100%;
+  }
+  @media (max-width: 45rem) {
+    .folio-word-layout {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+</style>

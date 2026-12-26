@@ -1,0 +1,18 @@
+---
+import StarlightPage from "@astrojs/starlight/components/StarlightPage.astro";
+import QuestionGrading from "../../components/QuestionGrading.astro";
+---
+
+<StarlightPage
+  frontmatter={{
+    title: "Source answer practice samples",
+    description:
+      "Original practice cases for listed choice answers, fill input and self-assessment.",
+    pagefind: false,
+    prev: false,
+    next: false,
+    head: [{ tag: "meta", attrs: { name: "robots", content: "noindex, nofollow" } }],
+  }}
+>
+  <QuestionGrading />
+</StarlightPage>

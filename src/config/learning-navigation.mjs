@@ -2,6 +2,7 @@
 export const learningRoutes = Object.freeze({
   home: Object.freeze({ href: "/", label: "Home" }),
   reading: Object.freeze({ href: "/fixtures/reading/", label: "Reading sample" }),
+  articles: Object.freeze({ href: "/posts/", label: "Articles" }),
   categories: Object.freeze({ href: "/categories/", label: "Categories" }),
   tags: Object.freeze({ href: "/tags/", label: "Tags" }),
   archives: Object.freeze({ href: "/archives/", label: "Archives" }),

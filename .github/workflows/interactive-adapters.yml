@@ -1,0 +1,68 @@
+name: Explicit specialty adapter fixture
+
+on:
+  pull_request:
+    paths:
+      - "src/lib/interactive-adapters*"
+      - "src/components/SpecialtyAdapter.astro"
+      - "src/content/docs/fixtures/specialty-adapters.mdx"
+      - "tests/interactive-adapters.test.ts"
+      - "tests/browser/specialty-adapters.spec.mjs"
+      - ".github/workflows/interactive-adapters.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: application
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          path: application
+      - uses: actions/checkout@v4
+        with:
+          ref: 5ddcf75ae142aec851d478121a8789b47d8fe6da
+          path: harness
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.4.4"
+      - run: bun install --frozen-lockfile
+      - run: node --experimental-strip-types --test tests/interactive-adapters.test.ts
+      - run: bun run build
+      - name: Install existing version-pinned browser harness
+        working-directory: harness
+        run: |
+          bun install --frozen-lockfile
+          bunx playwright install --with-deps chromium
+      - name: Check actual adapter destinations, unsupported fallback and screenshot
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/folio-specialty"
+          python3 -m http.server 4390 --bind 127.0.0.1 --directory dist >"$RUNNER_TEMP/folio-specialty/server.log" 2>&1 &
+          own_pid=$!
+          trap 'kill "$own_pid" 2>/dev/null || true' EXIT
+          for attempt in $(seq 1 20); do
+            if curl --fail --silent http://127.0.0.1:4390/fixtures/specialty-adapters/ >/dev/null; then
+              break
+            fi
+            sleep 1
+          done
+          FOLIO_BROWSER_ENTRY="$GITHUB_WORKSPACE/harness/node_modules/@playwright/test/index.mjs" \
+          FOLIO_SPECIALTY_REPORT="$RUNNER_TEMP/folio-specialty" node tests/browser/specialty-adapters.spec.mjs | tee "$RUNNER_TEMP/folio-specialty/result.log"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: folio-specialty-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/folio-specialty
+          if-no-files-found: warn

@@ -1,0 +1,307 @@
+---
+import { createQuestionStudyFixture } from "../lib/question-study.ts";
+
+const questions = createQuestionStudyFixture();
+const kindLabel = {
+  "single-choice": "Single choice",
+  "multiple-choice": "Multiple choice",
+  "true-false": "True / false",
+  "fill-blank": "Fill in the blank",
+  subjective: "Subjective",
+  proof: "Proof",
+  programming: "Programming (text only)",
+} as const;
+---
+
+<section
+  class="folio-question-grading not-content"
+  data-pagefind-ignore
+  data-folio-question-grading
+>
+  <p class="folio-grading-notice">
+    Original synthetic examples. Check against the supplied source response, not independently
+    verified academic correctness. Subjective, proof and programming responses are self-assessed; no
+    code runs.
+  </p>
+  {
+    questions.map((question, index) => (
+      <form class="folio-grading-card" data-folio-grading-card={question.id} novalidate>
+        <p class="folio-grading-kind">
+          {index + 1}. {kindLabel[question.questionType]}
+        </p>
+        <fieldset class="folio-grading-inputs">
+          <legend>{question.prompt}</legend>
+          {question.options.length > 0 ? (
+            question.options.map(option => (
+              <label class="folio-grading-option">
+                <input
+                  type={question.questionType === "multiple-choice" ? "checkbox" : "radio"}
+                  name="option"
+                  value={option.id}
+                />
+                <span>
+                  {option.id}. {option.text}
+                </span>
+              </label>
+            ))
+          ) : question.questionType === "true-false" ? (
+            ["true", "false"].map(value => (
+              <label class="folio-grading-option">
+                <input type="radio" name="boolean" value={value} />
+                <span>{value === "true" ? "True" : "False"}</span>
+              </label>
+            ))
+          ) : (
+            <label class="folio-grading-text-entry">
+              <span>Your response</span>
+              {question.questionType === "fill-blank" ? (
+                <input name="response" type="text" autocomplete="off" />
+              ) : (
+                <textarea name="response" rows="3" />
+              )}
+            </label>
+          )}
+        </fieldset>
+        <div class="folio-grading-actions">
+          <button type="submit">
+            {["subjective", "proof", "programming"].includes(question.questionType)
+              ? "Reveal source response"
+              : "Check source answer"}
+          </button>
+          <button type="reset">Try again</button>
+        </div>
+        <p
+          class="folio-grading-verdict"
+          data-folio-grading-verdict
+          role="status"
+          aria-live="polite"
+        />
+        <div class="folio-grading-response" data-folio-grading-response hidden>
+          <p>
+            <strong>Source answer:</strong> <span data-folio-source-answer />
+          </p>
+          <p data-folio-source-analysis-row hidden>
+            <strong>Source explanation:</strong> <span data-folio-source-analysis />
+          </p>
+          <p data-folio-source-analysis-missing hidden>
+            No source explanation supplied.
+          </p>
+          <fieldset class="folio-grading-self-review" data-folio-self-review hidden>
+            <legend>Self-assess against the supplied response</legend>
+            <div class="folio-grading-actions">
+              <button type="button" data-folio-self-assessment="understood">
+                Understood
+              </button>
+              <button type="button" data-folio-self-assessment="review">
+                Needs review
+              </button>
+            </div>
+            <p data-folio-self-result role="status" aria-live="polite" />
+          </fieldset>
+        </div>
+        <p class="folio-grading-origin">Fixture source: {question.primaryOccurrenceId}</p>
+      </form>
+    ))
+  }
+</section>
+
+<script>
+  import { createQuestionStudyFixture } from "../lib/question-study.ts";
+  import { compareSourceResponse } from "../lib/question-grading.ts";
+  import type { SourceResponse, SourceComparison } from "../lib/question-grading.ts";
+
+  const verdicts: Record<SourceComparison, string> = {
+    match: "Matches the listed source answer.",
+    different: "Differs from the listed source answer.",
+    "self-review":
+      "Review the supplied source response and self-assess. No equivalence or automatic judgement.",
+    incomplete: "Enter or select a response first.",
+    unavailable: "This source response cannot be compared.",
+  };
+
+  function bindGrading() {
+    const questions = new Map(
+      createQuestionStudyFixture().map(question => [question.id, question])
+    );
+    for (const form of document.querySelectorAll<HTMLFormElement>(
+      "form[data-folio-grading-card]"
+    )) {
+      if (form.dataset.folioGradingBound) continue;
+      const question = questions.get(form.dataset.folioGradingCard ?? "");
+      if (!question) continue; // no arbitrary input or source promotion
+      const verdict = form.querySelector<HTMLElement>("[data-folio-grading-verdict]");
+      const responseView = form.querySelector<HTMLElement>("[data-folio-grading-response]");
+      const sourceAnswer = form.querySelector<HTMLElement>("[data-folio-source-answer]");
+      const sourceAnalysis = form.querySelector<HTMLElement>("[data-folio-source-analysis]");
+      const analysisRow = form.querySelector<HTMLElement>("[data-folio-source-analysis-row]");
+      const analysisMissing = form.querySelector<HTMLElement>(
+        "[data-folio-source-analysis-missing]"
+      );
+      const selfReview = form.querySelector<HTMLElement>("[data-folio-self-review]");
+      const selfResult = form.querySelector<HTMLElement>("[data-folio-self-result]");
+      if (
+        !verdict ||
+        !responseView ||
+        !sourceAnswer ||
+        !sourceAnalysis ||
+        !analysisRow ||
+        !analysisMissing ||
+        !selfReview ||
+        !selfResult
+      )
+        continue;
+
+      form.dataset.folioGradingBound = "true";
+      const clearFeedback = () => {
+        verdict.textContent = "";
+        verdict.removeAttribute("data-comparison");
+        responseView.hidden = true;
+        sourceAnswer.textContent = "";
+        sourceAnalysis.textContent = "";
+        analysisRow.hidden = true;
+        analysisMissing.hidden = true;
+        selfReview.hidden = true;
+        selfResult.textContent = "";
+      };
+      form.addEventListener("input", clearFeedback);
+      form.addEventListener("reset", clearFeedback);
+      form.addEventListener("submit", event => {
+        event.preventDefault();
+        clearFeedback();
+        const data = new FormData(form);
+        let response: SourceResponse;
+        if (
+          question.questionType === "single-choice" ||
+          question.questionType === "multiple-choice"
+        ) {
+          response = { kind: "choice", optionIds: data.getAll("option").map(String) };
+        } else if (question.questionType === "true-false") {
+          const value = data.get("boolean");
+          response = {
+            kind: "boolean",
+            value: value === "true" ? true : value === "false" ? false : null,
+          };
+        } else {
+          response = { kind: "text", text: String(data.get("response") ?? "") };
+        }
+        const result = compareSourceResponse(question, response);
+        verdict.textContent = verdicts[result];
+        verdict.dataset.comparison = result;
+        if (result === "incomplete" || result === "unavailable") return;
+        // Text nodes only. No parsing of answers, submitted responses or code.
+        sourceAnswer.textContent = question.answer.sourceText;
+        sourceAnalysis.textContent = question.analysis ?? "";
+        analysisRow.hidden = question.analysis === null;
+        analysisMissing.hidden = question.analysis !== null;
+        selfReview.hidden = result !== "self-review";
+        responseView.hidden = false;
+      });
+      for (const button of selfReview.querySelectorAll<HTMLButtonElement>(
+        "[data-folio-self-assessment]"
+      )) {
+        button.addEventListener("click", () => {
+          if (selfReview.hidden) return;
+          selfResult.textContent =
+            button.dataset.folioSelfAssessment === "understood"
+              ? "Self-assessment: understood."
+              : "Self-assessment: needs review.";
+        });
+      }
+    }
+  }
+
+  bindGrading();
+  document.addEventListener("astro:page-load", bindGrading);
+</script>
+
+<style>
+  .folio-question-grading {
+    display: grid;
+    gap: 1rem;
+    min-width: 0;
+  }
+  .folio-question-grading :is(p, h2, button, label, legend, input, textarea) {
+    margin: 0 !important;
+  }
+  .folio-grading-notice,
+  .folio-grading-kind,
+  .folio-grading-origin {
+    color: var(--folio-muted);
+    font-size: var(--sl-text-sm);
+  }
+  .folio-grading-card {
+    display: grid;
+    gap: 0.8rem;
+    min-width: 0;
+    border: 1px solid var(--folio-border);
+    border-radius: 0.7rem;
+    padding: 1rem;
+    background: var(--folio-surface);
+  }
+  .folio-grading-inputs,
+  .folio-grading-self-review {
+    display: grid;
+    gap: 0.5rem;
+    border: 0;
+    margin: 0;
+    padding: 0;
+    min-width: 0;
+  }
+  .folio-grading-inputs legend,
+  .folio-grading-self-review legend {
+    font-weight: 600;
+    padding: 0;
+    margin-block-end: 0.5rem !important;
+    overflow-wrap: anywhere;
+  }
+  .folio-grading-option {
+    display: flex;
+    align-items: baseline;
+    gap: 0.55rem;
+    cursor: pointer;
+  }
+  .folio-grading-text-entry {
+    display: grid;
+    gap: 0.35rem;
+    min-width: 0;
+  }
+  .folio-grading-text-entry :is(input, textarea) {
+    min-width: 0;
+    width: 100%;
+    font: inherit;
+    color: inherit;
+    background: var(--sl-color-bg);
+    border: 1px solid var(--folio-border);
+    border-radius: 0.4rem;
+    padding: 0.45rem;
+    box-sizing: border-box;
+  }
+  .folio-grading-actions {
+    display: flex;
+    gap: 0.5rem;
+    flex-wrap: wrap;
+  }
+  .folio-grading-actions button {
+    font: inherit;
+    color: inherit;
+    background: var(--sl-color-bg);
+    border: 1px solid var(--folio-border);
+    padding: 0.35rem 0.65rem;
+    border-radius: 0.4rem;
+    cursor: pointer;
+  }
+  .folio-grading-actions button[type="submit"] {
+    border-color: var(--sl-color-accent);
+  }
+  .folio-grading-response {
+    display: grid;
+    gap: 0.5rem;
+    border-inline-start: 0.2rem solid var(--sl-color-accent);
+    padding-inline-start: 0.65rem;
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
+  }
+  .folio-question-grading [hidden] {
+    display: none !important;
+  }
+</style>

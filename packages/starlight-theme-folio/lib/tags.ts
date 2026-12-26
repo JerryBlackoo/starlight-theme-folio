@@ -5,7 +5,7 @@
 
 import type { FolioSiteRuntime, ResolvedFolioOptions } from "../options.js";
 import { resolveDeepestCategoryName } from "./categories.js";
-import { resolveLocaleFromDocId } from "./locale.js";
+import { localizePath, resolveLocaleFromDocId } from "./locale.js";
 
 export interface ArchiveTagDoc {
   id: string;
@@ -126,7 +126,12 @@ export function mapDocToPostRow(
     : "";
   return {
     id: doc.id,
-    href: `${baseUrl}/${cleanId}`,
+    href: localizePath(
+      `/${cleanId}`,
+      resolveLocaleFromDocId(cleanId, config.site).locale,
+      config.site,
+      baseUrl
+    ),
     title: doc.data.title,
     description: doc.data.description,
     pubDatetime: doc.data.pubDatetime,

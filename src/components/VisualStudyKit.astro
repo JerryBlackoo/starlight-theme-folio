@@ -1,0 +1,82 @@
+---
+import { MindMap, Accordion, AccordionItem, RichTable, Row, Cell } from "starlight-theme-folio/kit";
+import {
+  authoredStudyMindMap,
+  studyVisualKind,
+  visualPanelKinds,
+} from "../lib/visual-study-fixture";
+const panels = visualPanelKinds.map(studyVisualKind);
+---
+
+<section class="folio-study-visuals not-content" data-folio-study-visuals aria-label="学习图表">
+  {
+    panels.map(kind => {
+      if (kind === "mindmap")
+        return (
+          <div class="folio-study-visual-panel">
+            <h2>学习流程思维导图</h2>
+            <MindMap data={authoredStudyMindMap} expandLevel={1} readonly height="360px" />
+          </div>
+        );
+      if (kind === "accordion")
+        return (
+          <div class="folio-study-visual-panel">
+            <h2>学习步骤折叠</h2>
+            <Accordion exclusive>
+              <AccordionItem title="理解" open>
+                先阅读自己的笔记。
+              </AccordionItem>
+              <AccordionItem title="练习">再完成一个自创示例。</AccordionItem>
+            </Accordion>
+          </div>
+        );
+      if (kind === "rich-table")
+        return (
+          <div class="folio-study-visual-panel">
+            <h2>学习安排表</h2>
+            <RichTable caption="Original weekly practice" cols="1:2">
+              <Row header>
+                <Cell header>阶段</Cell>
+                <Cell header>学习活动</Cell>
+              </Row>
+              <Row>
+                <Cell>理解</Cell>
+                <Cell>阅读并记下问题</Cell>
+              </Row>
+              <Row>
+                <Cell colspan={2}>合并单元格：复盘与自评</Cell>
+              </Row>
+            </RichTable>
+          </div>
+        );
+      return (
+        <p class="folio-study-visual-hold" data-folio-study-visual-hold={kind}>
+          {kind === "media-hold"
+            ? "媒体权限待确认，未加载外部资源。"
+            : "未识别组件：仅显示安全提示，不执行。"}
+        </p>
+      );
+    })
+  }
+</section>
+
+<style>
+  .folio-study-visuals {
+    display: grid;
+    gap: 1rem;
+  }
+  .folio-study-visual-panel {
+    display: grid;
+    gap: 0.6rem;
+    min-width: 0;
+  }
+  .folio-study-visuals h2,
+  .folio-study-visuals p {
+    margin: 0 !important;
+  }
+  .folio-study-visual-hold {
+    border: 1px solid var(--folio-border, var(--sl-color-gray-5));
+    padding: 0.65rem 0.9rem;
+    border-radius: 0.45rem;
+  }
+</style>

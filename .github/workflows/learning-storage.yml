@@ -1,0 +1,49 @@
+name: Learning records storage
+
+on:
+  pull_request:
+    paths:
+      - "src/lib/learning/storage.ts"
+      - "tests/browser/learning-storage-smoke.mjs"
+      - ".github/workflows/learning-storage.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  storage:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          path: candidate
+      - uses: actions/checkout@v4
+        with:
+          ref: 5ddcf75ae142aec851d478121a8789b47d8fe6da
+          path: harness
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.4.4"
+      - name: Install frozen existing browser harness and Chromium
+        working-directory: harness
+        run: |
+          bun install --frozen-lockfile
+          bunx playwright install --with-deps chromium
+      - name: Typecheck and emit only the candidate storage module
+        working-directory: harness
+        run: |
+          mkdir storage-smoke
+          node node_modules/typescript/bin/tsc --ignoreConfig --target ES2022 --module ES2022 --lib ES2022,DOM --strict --skipLibCheck --outDir storage-smoke ../candidate/src/lib/learning/storage.ts
+          cp ../candidate/tests/browser/learning-storage-smoke.mjs storage-smoke/
+      - name: Real IndexedDB smoke on the exact candidate
+        working-directory: harness
+        run: |
+          git -C ../candidate rev-parse HEAD
+          git -C ../candidate rev-parse HEAD^{tree}
+          node storage-smoke/learning-storage-smoke.mjs

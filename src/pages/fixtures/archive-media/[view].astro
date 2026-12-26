@@ -1,0 +1,86 @@
+---
+import StarlightPage from "@astrojs/starlight/components/StarlightPage.astro";
+import { loadArchiveMediaPreview } from "../../../lib/archive-media-preview";
+
+export async function getStaticPaths() {
+  const preview = await loadArchiveMediaPreview();
+  if (!preview) return [];
+  return [{ params: { view: "preview" }, props: { images: preview.images, held: preview.held } }];
+}
+
+interface Props {
+  images: readonly {
+    url: string;
+    format: string;
+    alt: string;
+    width: number;
+    height: number;
+  }[];
+  held: string;
+}
+
+const { images, held } = Astro.props;
+---
+
+<StarlightPage
+  frontmatter={{
+    title: "Archive media preview",
+    description: "Approved original synthetic archive images.",
+    pagefind: false,
+    prev: false,
+    next: false,
+    head: [{ tag: "meta", attrs: { name: "robots", content: "noindex, nofollow" } }],
+  }}
+>
+  <div class="folio-archive-media-preview not-content" data-folio-archive-media>
+    <div class="folio-archive-media-grid">
+      {
+        images.map(image => (
+          <figure>
+            <img src={image.url} alt={image.alt} width={image.width} height={image.height} />
+            <figcaption>
+              <a href={image.url}>Open approved {image.format}</a>
+            </figcaption>
+          </figure>
+        ))
+      }
+    </div>
+    <p role="status" data-folio-media-held={held}>Release approval required</p>
+  </div>
+</StarlightPage>
+
+<style>
+  .folio-archive-media-preview {
+    color: var(--sl-color-text);
+  }
+
+  .folio-archive-media-grid {
+    display: grid;
+    gap: 1rem;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
+  }
+
+  figure {
+    display: grid;
+    gap: 0.75rem;
+    background: var(--sl-color-bg-sidebar);
+    border: 1px solid var(--sl-color-hairline);
+    border-radius: 0.5rem;
+    margin: 0;
+    padding: 1rem;
+  }
+
+  figure img {
+    display: block;
+    width: 100%;
+    height: auto;
+    border-radius: 0.25rem;
+  }
+
+  [data-folio-media-held] {
+    margin-block: 1rem 0;
+    padding: 0.75rem 1rem;
+    border-inline-start: 2px solid var(--sl-color-hairline);
+    color: var(--sl-color-gray-2);
+  }
+</style>
