@@ -442,15 +442,20 @@ export async function prepareArchiveMediaRelease(
     releaseSnapshot,
     "media-release"
   );
-  require(release.packageManifestSha256 === pin?.manifestSha256, "media-release-package");
   const ids = new Set(release.assets.map(approval => approval.assetId));
   require(ids.size === release.assets.length, "media-release-duplicate-asset");
+  const archivePin = {
+    manifestSha256: pin?.manifestSha256,
+    datasetVersion: pin?.datasetVersion,
+    audience: pin?.audience,
+  };
   const { catalog, mediaCandidates } = inspectArchiveSnapshot(
     input,
-    pin,
+    archivePin,
     undefined,
     "media-release"
   );
+  require(release.packageManifestSha256 === catalog.manifestSha256, "media-release-package");
   const { materializeArchiveMedia } = await import("./archive-media-release.ts");
   return {
     manifestSha256: catalog.manifestSha256,

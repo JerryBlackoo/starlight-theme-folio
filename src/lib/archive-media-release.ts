@@ -100,6 +100,8 @@ export async function materializeArchiveMedia(
       assetId: candidate.assetId,
       originalUrl: candidate.originalUrl,
       originalSha256: candidate.originalSha256,
+      resourceVersion: candidate.resourceVersion,
+      delivery: candidate.delivery,
       mediaType: candidate.mediaType,
       localUrl: links.get(candidate.assetId) ?? null,
       state: dispositions.get(candidate.assetId) ?? "not-approved",

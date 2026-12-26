@@ -158,13 +158,18 @@ test("binding mismatches and stale receipts cannot issue media paths", async () 
   const clear = "0".repeat(64);
   const receipt = releaseBytes([
     { ...approvalFor("asset-svg"), resourceVersion: "v1" },
+    { ...approvalFor("asset-svg-copy"), originalSha256: clear },
+    { ...approvalFor("asset-unreleased"), profile: "normalized-png-v1" },
     approvalFor("asset-png", clear),
     approvalFor("asset-absent"),
   ]);
   const result = await prepareArchiveMediaRelease(files, pin, receipt, { sha256: hash(receipt) });
   const assets = new Map(result.assets.map(row => [row.assetId, row]));
   assert.equal(assets.get("asset-svg")?.state, "approval-does-not-match");
+  assert.equal(assets.get("asset-svg-copy")?.state, "approval-does-not-match");
+  assert.equal(assets.get("asset-unreleased")?.state, "approval-does-not-match");
   assert.equal(assets.get("asset-png")?.state, "derivative-digest-mismatch");
+  assert.equal(assets.get("asset-png")?.delivery, "included");
   assert.deepEqual(result.unknownAssetIds, ["asset-absent"]);
   assert.ok(result.assets.every(row => row.localUrl === null));
   assert.deepEqual(result.files, []);
@@ -192,4 +197,25 @@ test("release schema rejects duplicate rows and missing derivative permission be
     prepareArchiveMediaRelease(files, pin, denied, { sha256: hash(denied) }),
     /shape-media-release/u
   );
+});
+
+test("binds approvals to a single verified archive pin snapshot", async () => {
+  const { files, pin, approvalFor, releaseBytes } = await fixture();
+  const previous = Buffer.concat([files.get("manifest.json")!, Buffer.from("\n")]);
+  const previousDigest = hash(previous);
+  const receipt = releaseBytes([approvalFor("asset-svg")], previousDigest);
+  let reads = 0;
+  const unstablePin = {
+    audience: pin.audience,
+    datasetVersion: pin.datasetVersion,
+    get manifestSha256() {
+      reads += 1;
+      return reads === 1 ? previousDigest : pin.manifestSha256;
+    },
+  };
+  await assert.rejects(
+    prepareArchiveMediaRelease(files, unstablePin, receipt, { sha256: hash(receipt) }),
+    /manifest-pin/u
+  );
+  assert.equal(reads, 1);
 });
