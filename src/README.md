@@ -82,3 +82,19 @@ node node_modules/typescript/bin/tsc --ignoreConfig --noEmit --strict --skipLibC
 The explicit TypeScript invocation is necessary because the inherited root `tsconfig.json` includes theme files, not application files or these tests. TypeScript 6 requires `--ignoreConfig` when files are supplied directly. The dedicated workflow also runs the unchanged repository gates, package dry-run and original application build. This is non-UI work: no new reference screenshots, browser sessions, source downloads, study records, deployment or full Issue acceptance are claimed. F-005 and the original browser/visual prerequisites remain open.
 
 Rollback: restore the previous `src/content.config.ts` and remove this schema helper, its tests, its dedicated workflow and this documentation section together. There is no stored-data migration or change to theme-package defaults.
+
+## F-008 archive route plan
+
+`planArchiveRoutes(files, pin, legacyAliases?)` validates the complete pinned public exchange before assigning local addresses. Included documents keep their exact `sourceUrl`, `documentId`, and source path hierarchy under the app-owned `/archive-content/` prefix. Omitted documents have no local route and remain in the plan's `withheld` list with their delivery status.
+
+Local paths use one trailing slash, NFC Unicode, and URL-encoded segments. A canonical path without its final slash is recorded as an alias. A caller may explicitly supply a verified old local path under `/posts/` for an included document. That alias is recorded with and without a trailing slash. Existing app roots remain reserved. Case, NFC and slash collisions across supplied locators or legacy paths fail the entire plan, even if the source host differs. A malformed alias also fails the plan.
+
+Each included document records one stable `question-<questionId>` fragment per distinct registered question. Its sorted occurrence IDs preserve repeated appearances. A later renderer must bind those IDs to the rendered exercise and run the deep-link browser checks. This planner does not create pages, redirects or clickable links, or authorize a publication.
+
+Run the route and inherited exchange/schema tests before integrating a rendered source:
+
+```sh
+node --test tests/archive-adapter.test.ts tests/learning-content-schema.test.ts tests/archive-route-map.test.ts
+```
+
+The source hierarchy and anchors have preceding reference observations in the fork's PR #59. A browser pass for this planner's future materialized pages, F-005/F-007 integration and full F-008 acceptance remain pending. To revert this stage, remove the route planner, its synthetic tests, its workflow and this section together.
