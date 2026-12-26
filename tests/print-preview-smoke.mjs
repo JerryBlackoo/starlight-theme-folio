@@ -69,6 +69,17 @@ async function assertPaper(page, answerVisible) {
   );
 }
 
+async function selectAnswerMode(page, mode) {
+  await page.emulateMedia({ media: "screen" });
+  const toggle = page.locator("#print-settings-open");
+  // The existing runtime opens the drawer on initialization. Clicking an
+  // already open toggle would close it instead of exposing the answer modes.
+  if ((await toggle.getAttribute("aria-expanded")) !== "true") await toggle.click();
+  const tab = page.locator(`#print-answer-tabs [data-answers='${mode}']`);
+  await tab.waitFor({ state: "visible" });
+  await tab.click();
+}
+
 try {
   const noScript = await fixturePage(false);
   const folded = noScript.locator("#article details[data-answer]").first();
@@ -76,11 +87,11 @@ try {
   assert.equal(await folded.isVisible(), true, "Screen preview retains its disclosure control.");
   await assertPaper(noScript, false);
   await noScript.context().close();
+  console.log("PASS: native folded print without JavaScript.");
 
   const page = await fixturePage(true);
   await page.locator("#print-root[data-print-shell-init='1']").waitFor();
-  await page.locator("#print-settings-open").click();
-  await page.locator("#print-answer-tabs [data-answers='closed']").click();
+  await selectAnswerMode(page, "closed");
   await page.locator("#article[data-print-answers='closed']").waitFor();
   await assertPaper(page, false);
   if (process.env.FOLIO_PRINT_SCREENSHOT) {
@@ -88,13 +99,16 @@ try {
     await page.screenshot({ path: process.env.FOLIO_PRINT_SCREENSHOT, fullPage: true });
   }
 
-  await page.emulateMedia({ media: "screen" });
-  const open = page.locator("#print-answer-tabs [data-answers='open']");
-  if (!(await open.isVisible())) await page.locator("#print-settings-open").click();
-  await open.click();
+  await selectAnswerMode(page, "open");
   await page.locator("#article details[data-answer][open]").waitFor();
   await assertPaper(page, true);
-  assert.equal(await page.getByText("The sum is five.", { exact: true }).isVisible(), true);
+  assert.equal(
+    await page
+      .locator("#article details[data-answer]")
+      .getByText("The sum is five.", { exact: true })
+      .isVisible(),
+    true
+  );
 
   const unavailable = await page.goto(new URL("/print/fixtures/archive/doc-math/", origin).href);
   assert.equal(unavailable?.status(), 404, "Public archive wire has no print permission.");
