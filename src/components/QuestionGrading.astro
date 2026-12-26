@@ -25,7 +25,11 @@ const kindLabel = {
   </p>
   <section class="folio-grading-summary" data-folio-grading-summary>
     <h2>Answer overview</h2>
-    <progress data-folio-checked-progress value={0} max={questions.length} aria-label="Checked responses"></progress>
+    <progress
+      data-folio-checked-progress
+      value={0}
+      max={questions.length}
+      aria-label="Checked responses"></progress>
     <p role="status" data-folio-progress-description>0 of {questions.length} checked</p>
     <nav aria-label="Question index">
       <ol>
@@ -163,15 +167,17 @@ const kindLabel = {
     if (!page || !summary || !progress || !description || summary.dataset.folioBound) return;
     summary.dataset.folioBound = "true";
 
-    const questions = new Map(createQuestionStudyFixture().map(question => [question.id, question]));
+    const questions = new Map(
+      createQuestionStudyFixture().map(question => [question.id, question])
+    );
     const statuses = new Map<string, QuestionProgressStatus>(
       Array.from(questions.keys(), id => [id, "unchecked"] as const)
     );
     const rows = new Map(
-      Array.from(summary.querySelectorAll<HTMLElement>("[data-folio-summary-question]"), row => [
-        row.dataset.folioSummaryQuestion,
-        row,
-      ] as const)
+      Array.from(
+        summary.querySelectorAll<HTMLElement>("[data-folio-summary-question]"),
+        row => [row.dataset.folioSummaryQuestion, row] as const
+      )
     );
     const updateProgress = (id: string, status: QuestionProgressStatus) => {
       statuses.set(id, status);

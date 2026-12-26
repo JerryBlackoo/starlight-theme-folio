@@ -43,15 +43,6 @@ jobs:
           npm pack --dry-run --workspace packages/starlight-theme-folio
           bun run build
 
-      - name: Print a scoped formatter patch for diagnosis
-        if: failure()
-        run: |
-          bunx prettier --write src/components/QuestionGrading.astro src/lib/question-progress.ts tests/question-progress.test.ts tests/e2e/question-progress.spec.ts
-          git diff -- src/components/QuestionGrading.astro src/lib/question-progress.ts tests/question-progress.test.ts tests/e2e/question-progress.spec.ts > "$RUNNER_TEMP/folio-question-progress-format.patch"
-          printf 'FOLIO_PROGRESS_FORMAT_PATCH='
-          base64 -w 0 "$RUNNER_TEMP/folio-question-progress-format.patch"
-          printf '\n'
-
   question-progress:
     runs-on: ubuntu-latest
     timeout-minutes: 20

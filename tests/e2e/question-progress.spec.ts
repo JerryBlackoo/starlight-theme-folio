@@ -41,17 +41,23 @@ test("@F023 the answer overview follows checks, review and reset", async ({ page
   await written.getByLabel("Your response").fill("A reader can look up the source.");
   await written.getByRole("button", { name: "Reveal source response" }).click();
   await expect(review.locator("[data-folio-summary-state]")).toHaveText("Needs review");
-  await expect(status).toHaveText("2 of 7 checked. 0 match, 1 differ, 1 need review, 0 self-assessed.");
+  await expect(status).toHaveText(
+    "2 of 7 checked. 0 match, 1 differ, 1 need review, 0 self-assessed."
+  );
   await written.getByRole("button", { name: "Understood", exact: true }).click();
   await expect(review.locator("[data-folio-summary-state]")).toHaveText("Self-assessed");
-  await expect(status).toHaveText("2 of 7 checked. 0 match, 1 differ, 0 need review, 1 self-assessed.");
+  await expect(status).toHaveText(
+    "2 of 7 checked. 0 match, 1 differ, 0 need review, 1 self-assessed."
+  );
   await overview.scrollIntoViewIfNeeded();
   await capture(page, testInfo, "F023.progress", "reviewed", { fullPage: false });
 
   await choice.getByRole("button", { name: "Try again" }).click();
   await expect(first.locator("[data-folio-summary-state]")).toHaveText("Not checked");
   await expect(answer).toBeEmpty();
-  await expect(status).toHaveText("1 of 7 checked. 0 match, 0 differ, 0 need review, 1 self-assessed.");
+  await expect(status).toHaveText(
+    "1 of 7 checked. 0 match, 0 differ, 0 need review, 1 self-assessed."
+  );
   await page.reload();
   await expect(page.locator("html")).toHaveAttribute("data-theme", palette(testInfo));
   await expect(status).toHaveText("0 of 7 checked");
