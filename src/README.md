@@ -32,3 +32,24 @@ Browser acceptance is **BLOCKED** in the initial cloud run: the managed preview 
 ## Rollback
 
 Revert the F-004 commit on `learning-site` as one unit and rerun the existing repository gates. No production data or deployment changes are involved. Build output, dependencies and generated Astro state remain ignored.
+
+## F-005 public exchange contract preparation
+
+The build-time consumer in `src/lib/archive-adapter.ts` accepts an exact, complete byte map for exchange version 0.1.0, supplied with an independently trusted manifest SHA-256, a dataset version, and the explicit public audience. A package cannot declare itself trusted. This is an offline boundary check, not source permission adjudication.
+
+The reader validates the seven table bytes, strict UTF-8 JSONL, unique identifiers, canonical URL syntax, cross-record references, exact resource-scoped rights, delivered blob hashes, and half-open byte spans. It rejects non-public packages, missing or unknown fields, an unsupported version, malformed or unreferenced bytes, omitted-body pointers, and derived occurrences without the required grants. Limits are 128 MiB aggregate input, 16 MiB per table, 1 MiB per row, 64 KiB for the manifest, 100,000 files and rows, and JSON nesting depth 32; oversized packages require a later bounded streaming design rather than weakened checks. Occurrence processing has a separate 256 MiB cumulative work budget: each distinct blob-and-byte-interval hash and each needed UTF-8 validation charge their byte length before processing. Identical byte spans reuse hash and successful text proofs within one owned package snapshot; every occurrence still checks its own claimed digest, source and rights. A binary proof does not establish UTF-8 validity. Callers may optionally supply a smaller, nonnegative integer `maxOccurrenceSpanWorkBytes` in the third argument of the validator for constrained consumers; the fixed upper bound cannot be increased. This operational consumer bound may reject packages that the producer's wire schema can otherwise describe. It does not change the wire schema, accept untrusted packages, or authorize source access.
+
+The returned projection contains only frozen public metadata and eligibility flags, not source body text, asset bytes, or an executable component. Treat all labels as text. An included blob is not automatically eligible for search or publication beyond its grants. The consumer does not open files, access a source URL, parse Markdown, render HTML or math, create an index, change a learning record, persist data, or activate a package. F-006 owns file staging and atomic activation; later rendering and search work retains its own permission and safety gates. Private personal-study data is outside this public entry point.
+
+Run the original synthetic unit and negative tests with the existing Node 24 dependency setup:
+
+```sh
+node --test tests/archive-adapter.test.ts
+bun run check
+bun run lint
+bun run format:check
+```
+
+The public tests construct original synthetic inputs with reserved `example.invalid` URLs. The producer-side reference contract and its original test package are independently replayed in a private cloud test environment; do not copy private producer files or real study materials to this public fork. The cross-repository replay and acceptance evidence must correspond to the exact producer version and consumer commit. No reference screenshot is asserted for this non-UI work. The F-004 dependency, independent acceptance, and all applicable visual/CI gates remain in force.
+
+Rollback: revert only this contract reader, its synthetic test file, and this documentation section. No imported data, stored content or previous application configuration is changed.
