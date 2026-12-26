@@ -2,9 +2,9 @@ name: CI
 
 on:
   push:
-    branches: [main, demo]
+    branches: [main, demo, learning-site]
   pull_request:
-    branches: [main, demo]
+    branches: [main, demo, learning-site]
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -46,6 +46,6 @@ jobs:
         working-directory: packages/starlight-theme-folio
         run: npm pack --dry-run
 
-      - name: Build demo site (demo branch)
+      - name: Build site when an application is present
         if: hashFiles('astro.config.mjs') != ''
         run: bunx astro build

@@ -10,6 +10,9 @@
     "packages/*"
   ],
   "scripts": {
+    "dev": "astro dev",
+    "build": "astro build",
+    "preview": "astro preview",
     "build:mindmap-runtime": "node scripts/build-mindmap-html-runtime.mjs",
     "check": "astro check",
     "i18n:write": "node scripts/i18n-check.mjs --write",
@@ -23,6 +26,9 @@
     "format:check": "prettier --check .",
     "format": "prettier --write .",
     "lint": "eslint ."
+  },
+  "dependencies": {
+    "starlight-theme-folio": "workspace:*"
   },
   "overrides": {
     "pagefind": "1.6.0"

@@ -4,6 +4,9 @@
   "workspaces": {
     "": {
       "name": "brushup",
+      "dependencies": {
+        "starlight-theme-folio": "workspace:*",
+      },
       "devDependencies": {
         "@astrojs/check": "^0.9.12",
         "@astrojs/markdown-remark": "^7.3.9",
