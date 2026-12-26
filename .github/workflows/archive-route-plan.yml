@@ -5,12 +5,16 @@ on:
     paths:
       - "src/lib/archive-route-map.ts"
       - "src/lib/archive-adapter.ts"
+      - "src/lib/archive-unicode15.ts"
+      - "tests/archive-unicode15.test.ts"
       - "tests/archive-route-map.test.ts"
       - ".github/workflows/archive-route-plan.yml"
   pull_request:
     paths:
       - "src/lib/archive-route-map.ts"
       - "src/lib/archive-adapter.ts"
+      - "src/lib/archive-unicode15.ts"
+      - "tests/archive-unicode15.test.ts"
       - "tests/archive-route-map.test.ts"
       - ".github/workflows/archive-route-plan.yml"
 
@@ -33,7 +37,7 @@ jobs:
       - name: Install fixed dependencies
         run: bun install --frozen-lockfile
       - name: Check archive routes and parent contracts
-        run: node --test tests/archive-adapter.test.ts tests/learning-content-schema.test.ts tests/archive-route-map.test.ts
+        run: node --test tests/archive-adapter.test.ts tests/learning-content-schema.test.ts tests/archive-unicode15.test.ts tests/archive-route-map.test.ts
       - name: Typecheck the route planner and tests
         run: >-
           node node_modules/typescript/bin/tsc --ignoreConfig --noEmit --strict

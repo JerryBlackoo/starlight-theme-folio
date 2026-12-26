@@ -1,5 +1,9 @@
 /** F-008: plan local addresses from a validated public package. */
-import { ArchiveContractError, validateArchiveExchange } from "./archive-adapter.ts";
+import {
+  ArchiveContractError,
+  isArchivePathPrintable,
+  validateArchiveExchange,
+} from "./archive-adapter.ts";
 import type { TrustedArchivePin } from "./archive-adapter.ts";
 
 export const ARCHIVE_ROUTE_PREFIX = "/archive-content";
@@ -17,17 +21,15 @@ function routePath(path: string): string {
   const parts = path.replace(/\/$/u, "").slice(1).split("/");
   const normalized = parts.map(part => {
     try {
-      const value = decodeURIComponent(part).normalize("NFC");
-      const compatibility = value.normalize("NFKC");
-      const hasControl = [...compatibility].some(character => {
-        const point = character.codePointAt(0)!;
-        return point < 32 || (point >= 127 && point <= 159);
-      });
+      const decoded = decodeURIComponent(part);
+      const value = decoded.normalize("NFC");
+      const compatibility = decoded.normalize("NFKC");
       if (
         compatibility === "." ||
         compatibility === ".." ||
         /[/\\%?#@;=&:]/u.test(compatibility) ||
-        hasControl
+        !isArchivePathPrintable(decoded) ||
+        !isArchivePathPrintable(compatibility)
       ) {
         throw new ArchiveContractError("route-segment");
       }

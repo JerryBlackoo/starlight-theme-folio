@@ -3,6 +3,7 @@
  */
 import { createHash } from "node:crypto";
 import { z } from "zod";
+import { isArchivePrintable } from "./archive-unicode15.ts";
 
 const VERSION = "0.1.0";
 const TABLES = [
@@ -67,7 +68,7 @@ const grant = z.enum([
 type Grant = z.infer<typeof grant>;
 const unique = <T extends z.ZodType<string>>(s: T) =>
   z.array(s).refine(a => new Set(a).size === a.length);
-const printable = (s: string) => Array.from(s).every(c => c === " " || !/[\p{C}\p{Z}]/u.test(c));
+const printable = isArchivePrintable;
 const title = sized(256)
   .refine(s => s.trim().length > 0 && printable(s))
   .nullable();
@@ -256,6 +257,8 @@ function checked<T>(schema: z.ZodType<T>, raw: Uint8Array, what: string): T {
   require(parsed.success, `shape-${what}`);
   return parsed.data;
 }
+
+export { printable as isArchivePathPrintable };
 
 /** Syntactic dialect only: these strings are not network permission. */
 function canonicalUrl(s: string): void {
