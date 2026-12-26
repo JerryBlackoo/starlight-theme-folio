@@ -7,7 +7,10 @@ import { dirname, join, relative } from "node:path";
 import { test, expect, capture } from "../e2e/helpers";
 import { LAYOUT_STYLE } from "../../scripts/visual-report.mjs";
 
-test.beforeEach(async ({ page }) => {
+const operationStarts = new Map<string, string>();
+
+test.beforeEach(async ({ page }, testInfo) => {
+  operationStarts.set(testInfo.testId, new Date().toISOString());
   const phase = process.env.FOLIO_REPORT_SCENARIO!;
   if (!["layout-defect", "interaction-defect"].includes(phase)) return;
   await page.addInitScript(
@@ -44,6 +47,8 @@ test.afterEach(async ({ page }, testInfo) => {
   const phase = process.env.FOLIO_REPORT_SCENARIO!;
   const root = process.env.FOLIO_REPORT_ROOT!;
   const status = testInfo.status;
+  const operationStartedAt = operationStarts.get(testInfo.testId);
+  if (!operationStartedAt) throw new Error("Missing actual operation start timestamp");
   if (phase === "interaction-defect") {
     // Preserve the original failed answer assertion, then capture its actual
     // closed state. No catch/relabel of that assertion or test.fail annotation.
@@ -148,6 +153,8 @@ test.afterEach(async ({ page }, testInfo) => {
     sourceCommit: metadata.sourceCommit,
     harnessCommit: process.env.FOLIO_HARNESS_COMMIT,
     testStatus: status,
+    operationStartedAt,
+    operationCompletedAt: new Date().toISOString(),
     contentAssertions:
       phase === "interaction-defect" && status === "failed" ? "answer-visibility-failed" : "passed",
     originalMetadataPath: relative(root, originalMetadataPath),

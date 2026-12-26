@@ -8,6 +8,7 @@ import {
   pixelDifference,
   comparable,
   classifyComparison,
+  validateCaptureInterval,
   validateRun,
   requireDetected,
   evidenceFile,
@@ -142,6 +143,34 @@ test("pixel classification rejects nonboolean compatibility", () => {
     );
   }
 });
+
+const actualInterval = () => ({
+  preparedAt: "2026-12-26T04:53:50.000Z",
+  resultStartedAt: "2026-12-26T04:53:53.716Z",
+  operationStartedAt: "2026-12-26T04:53:54.000Z",
+  capturedAt: "2026-12-26T04:53:55.297Z",
+  operationCompletedAt: "2026-12-26T04:53:55.400Z",
+  runnerCompletedAt: "2026-12-26T04:54:01.816Z",
+});
+test("capture timing uses explicit lifecycle endpoints, not a timeout-slot duration", () => {
+  const interval = actualInterval();
+  assert(Date.parse(interval.capturedAt) > Date.parse(interval.resultStartedAt) + 1507);
+  assert.deepEqual(validateCaptureInterval(interval), interval);
+});
+for (const [name, patch] of [
+  ["stale result", { resultStartedAt: "2026-12-26T04:53:49.000Z" }],
+  ["operation before result", { operationStartedAt: "2026-12-26T04:53:53.000Z" }],
+  ["capture before operation", { capturedAt: "2026-12-26T04:53:53.900Z" }],
+  ["capture after operation", { capturedAt: "2026-12-26T04:53:55.500Z" }],
+  ["operation after runner", { operationCompletedAt: "2026-12-26T04:54:02.000Z" }],
+  ["missing endpoint", { operationStartedAt: undefined }],
+  ["noncanonical timezone", { operationStartedAt: "2026-12-26T04:53:54+00:00" }],
+  ["invalid timestamp", { capturedAt: "invalid" }],
+]) {
+  test(`capture timing rejects ${name}`, () => {
+    assert.throws(() => validateCaptureInterval({ ...actualInterval(), ...patch }));
+  });
+}
 test("image dimension drift rejects even a transparent padded match", () =>
   assert.equal(
     classifyComparison({

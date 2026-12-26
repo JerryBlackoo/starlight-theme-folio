@@ -157,6 +157,36 @@ export function classifyComparison({
   return { status: reasons.length ? "FAIL" : "PASS", reasons };
 }
 
+export function validateCaptureInterval({
+  preparedAt,
+  resultStartedAt,
+  operationStartedAt,
+  capturedAt,
+  operationCompletedAt,
+  runnerCompletedAt,
+}) {
+  const interval = {
+    preparedAt,
+    resultStartedAt,
+    operationStartedAt,
+    capturedAt,
+    operationCompletedAt,
+    runnerCompletedAt,
+  };
+  let previous = -Infinity;
+  for (const [name, value] of Object.entries(interval)) {
+    assert.equal(typeof value, "string", `${name} must be an actual UTC timestamp`);
+    const time = Date.parse(value);
+    assert(
+      Number.isFinite(time) && new Date(time).toISOString() === value,
+      `${name} must be canonical UTC`
+    );
+    assert(time >= previous, `Capture lifecycle is out of order at ${name}`);
+    previous = time;
+  }
+  return interval;
+}
+
 function testsIn(suites) {
   return suites.flatMap(suite => [
     ...(suite.specs ?? []).flatMap(spec => spec.tests),
@@ -289,20 +319,24 @@ function frame(root, phase, test, plan) {
     assert(HASH.test(font.sha256));
     assert(Number.isInteger(font.bytes) && font.bytes > 0);
   }
-  const captured = Date.parse(meta.capturedAt),
-    started = Date.parse(result.startTime);
-  assert(
-    Number.isFinite(captured) &&
-      Number.isFinite(started) &&
-      captured >= started &&
-      captured <= Math.ceil(started + result.duration),
-    "Capture outside actual test interval"
-  );
+  // Playwright duration sums timeout slots; it is not a wall-clock end time.
+  // Bind explicit operation timestamps to the real phase/runner boundaries.
+  const marker = json(evidenceFile(root, `${phasePath(phase)}/phase.json`));
+  const runner = json(evidenceFile(root, `${phasePath(phase)}/runner.json`));
+  const interval = validateCaptureInterval({
+    preparedAt: marker.startedAt,
+    resultStartedAt: result.startTime,
+    operationStartedAt: analysis.operationStartedAt,
+    capturedAt: meta.capturedAt,
+    operationCompletedAt: analysis.operationCompletedAt,
+    runnerCompletedAt: runner.completedAt,
+  });
   return {
     phase,
     project: project.name,
     sourceCommit: source,
     capturedAt: meta.capturedAt,
+    interval,
     testStatus: result.status,
     assertionErrors: result.errors.map(e => e.message),
     fixtureHashes: meta.fixtureHashes,

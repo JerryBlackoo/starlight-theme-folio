@@ -38,7 +38,7 @@ When inputs differ, the tool does not calculate a pixel verdict. It reports hori
 
 `F043.layout` and `F043.interaction` separately record their fault, repair round, and three-stage evidence. Both demonstrations share the same synthetic reading page and F-042 real-operation chain. They retain the original `F042.capture` identifier and never present one image as a separate capture.
 
-The exclusive root contains the top-level `plan.json`, original F-042 stages and ledger under `clean/`, two faults under `probes/`, per-project differences and reports under `reports/`, and the final `report.json`. Every stage also records actual process exit status, execution order, and completion time.
+The exclusive root contains the top-level `plan.json`, original F-042 stages and ledger under `clean/`, two faults under `probes/`, per-project differences and reports under `reports/`, and the final `report.json`. Every stage also records actual process exit status, execution order, and completion time. Actual UTC timestamps in `beforeEach` and `afterEach` bound each capture, within the phase start and subprocess completion. The sum of Playwright timeout slots in `duration` is not used as a wall-clock endpoint, and no timing tolerance is added.
 
 Each comparison retains both originals, metadata, fonts/environment, component geometry, color/typography tokens, actual assertion outcomes and errors, screenshot hashes, consecutive-sample proof, and trace. SHA-256 records bind actual bytes of originals, attachments, samples, reports, and differences. Escaping paths, symlinks, empty files, old directories, and report overwrite are rejected. These hashes establish integrity, not signatures or reviewer approval.
 
