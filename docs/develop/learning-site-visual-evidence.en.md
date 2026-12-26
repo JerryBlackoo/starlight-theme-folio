@@ -12,11 +12,11 @@ The current matrix contains four desktop/mobile and light/dark projects. Green, 
 
 ## Stages and naming
 
-| Stage | Actual application source | Purpose |
-| --- | --- | --- |
-| `reference` | Full PR baseline commit SHA | Original synthetic reference, with no real-reference equivalence claim |
-| `before` | The same baseline SHA, with a restarted server and fresh browser contexts | Independently execute the pre-change actions; copied reference images cannot represent new captures |
-| `after` | Full PR candidate commit SHA | Repeat the same steps on candidate source |
+| Stage       | Actual application source                                                 | Purpose                                                                                             |
+| ----------- | ------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------- |
+| `reference` | Full PR baseline commit SHA                                               | Original synthetic reference, with no real-reference equivalence claim                              |
+| `before`    | The same baseline SHA, with a restarted server and fresh browser contexts | Independently execute the pre-change actions; copied reference images cannot represent new captures |
+| `after`     | Full PR candidate commit SHA                                              | Repeat the same steps on candidate source                                                           |
 
 The collector comes from the candidate commit; the page server works in the phase's source checkout. Tests read the actual `git rev-parse HEAD`, require clean tracked files, and separately record the harness SHA. Four synthetic input hashes in the plan come from committed objects read with `git show SHA:path`; capture-time file hashes must match each input.
 
@@ -49,6 +49,14 @@ bun run test:visual:unit
 The compiler requires exactly four projects per stage, all passing on the first attempt, with no skips, retries, unexpected results or global errors. It checks stage order and run times, source SHAs, committed input hashes, actual image and raw-sample hashes, attachment/original identity, stability proofs, steps, rights and redaction fields. Missing or empty files, escaping paths and symlinks fail. PNG signatures/dimensions and ZIP signatures are preliminary format checks, with no claim to fully decode images or validate every trace event.
 
 Success writes only `EVIDENCE_COMPLETE_REVIEW_PENDING`. The ledger inventories relative paths, sizes and SHA-256 hashes for images, metadata, traces, raw samples and reports, chaining the plan and three stage events. This chain detects changed record content; it is not a signature, reviewer approval or independent source of authenticity. Programmatically generated images and format stand-ins in unit tests exercise rejection logic only. Real browser evidence must come from an actual CI run.
+
+After extraction, check the ZIP digest against the GitHub artifact receipt. Pass the original runner evidence root shown in the report when replaying absolute attachment paths in a separate workspace.
+
+```bash
+node scripts/visual-capture-bundle.mjs verify "$EXTRACTED_BUNDLE" "$RUNNER_EVIDENCE_ROOT"
+```
+
+The verifier uses the recorded compilation time and compares the rebuilt ledger byte for byte. Original files stay intact. Paths outside the bundle, symlinks and remapped attachments from another capture phase fail verification. Review the original images as described below.
 
 ## Independent review and change ledger
 

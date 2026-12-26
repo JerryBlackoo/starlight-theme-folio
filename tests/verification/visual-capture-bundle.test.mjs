@@ -1,6 +1,14 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { mkdtempSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  mkdtempSync,
+  mkdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
 import { test } from "node:test";
@@ -13,6 +21,7 @@ import {
   prepareCapturePhase,
   PROJECTS,
   STEPS,
+  verifyCaptureBundle,
 } from "../../scripts/visual-capture-bundle.mjs";
 
 // These generated files test the validator, and are never browser acceptance evidence.
@@ -369,3 +378,50 @@ for (const [name, mutate, expected] of invalid) {
     assert.throws(() => readFileSync(join(root, "ledger.json")), /ENOENT/);
   });
 }
+
+test("verify a relocated bundle while keeping its ledger and report bytes", t => {
+  const originalRoot = bundle(t);
+  const ledger = compileCaptureBundle(originalRoot, finish);
+  const relocated = `${originalRoot}-downloaded`;
+  renameSync(originalRoot, relocated);
+  const ledgerPath = join(relocated, "ledger.json");
+  const ledgerBytes = readFileSync(ledgerPath);
+  const reportBytes = readFileSync(reportPath(relocated));
+  assert.throws(() => verifyCaptureBundle(relocated), /escaped bundle/);
+  assert.throws(
+    () => verifyCaptureBundle(relocated, { originalRoot: `${originalRoot}-wrong` }),
+    /escaped its original phase/
+  );
+  assert.deepEqual(verifyCaptureBundle(relocated, { originalRoot }), ledger);
+  assert.deepEqual(readFileSync(ledgerPath), ledgerBytes);
+  assert.deepEqual(readFileSync(reportPath(relocated)), reportBytes);
+});
+
+test("verify rejects a relocated attachment from another stage", t => {
+  const originalRoot = bundle(t);
+  compileCaptureBundle(originalRoot, finish);
+  const relocated = `${originalRoot}-downloaded`;
+  renameSync(originalRoot, relocated);
+  const ledgerPath = join(relocated, "ledger.json");
+  const ledgerBytes = readFileSync(ledgerPath);
+  editJSON(reportPath(relocated), report => {
+    firstResult(report).attachments[0].path = join(
+      originalRoot,
+      "before/tests/desktop-light/F042.capture-before.png"
+    );
+  });
+  assert.throws(
+    () => verifyCaptureBundle(relocated, { originalRoot }),
+    /escaped its original phase/
+  );
+  assert.deepEqual(readFileSync(ledgerPath), ledgerBytes);
+});
+
+test("verify rejects a modified recorded ledger even in its original location", t => {
+  const root = bundle(t);
+  compileCaptureBundle(root, finish);
+  editJSON(join(root, "ledger.json"), ledger => {
+    ledger.finalEventHash = "0".repeat(64);
+  });
+  assert.throws(() => verifyCaptureBundle(root), /Recorded ledger differs from replay/);
+});

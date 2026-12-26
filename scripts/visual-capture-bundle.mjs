@@ -9,7 +9,7 @@ import {
   realpathSync,
   writeFileSync,
 } from "node:fs";
-import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { dirname, isAbsolute, join, posix, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
 export const PHASES = ["reference", "before", "after"];
@@ -161,14 +161,20 @@ function testsIn(suites) {
   ]);
 }
 
-function attachment(root, result, name, contentType) {
+function attachment(root, result, name, contentType, phase, originalRoot) {
   const matches = result.attachments.filter(value => value.name === name);
   assert.equal(matches.length, 1, `Exactly one ${name} attachment is required`);
   assert.equal(matches[0].contentType, contentType, "Attachment content type must match");
-  return artifact(root, matches[0].path);
+  const path = matches[0].path;
+  if (originalRoot && typeof path === "string" && posix.isAbsolute(path)) {
+    const relativePath = posix.relative(originalRoot, path);
+    assert(relativePath.startsWith(`${phase}/`), "Attachment escaped its original phase");
+    return artifact(root, relativePath);
+  }
+  return artifact(root, path);
 }
 
-function validateCapture(root, test, phase, plan, lowerTime, upperTime) {
+function validateCapture(root, test, phase, plan, lowerTime, upperTime, originalRoot) {
   const project = PROJECTS.find(value => value.name === test.projectName);
   assert(project, "Unknown project");
   assert.equal(test.status, "expected", "Unexpected test outcome");
@@ -183,11 +189,32 @@ function validateCapture(root, test, phase, plan, lowerTime, upperTime) {
   assert(started >= lowerTime && started <= upperTime, "Test is outside this run");
   const sourceCommit = plan.phases.find(value => value.phase === phase).sourceCommit;
   const name = `${FEATURE}-${phase}`;
-  const screenshot = attachment(root, result, name, "image/png");
-  const metadataFile = attachment(root, result, `${name}-metadata`, "application/json");
-  const proofFile = attachment(root, result, `${name}-capture-proof`, "application/json");
-  const custodyFile = attachment(root, result, `${name}-custody`, "application/json");
-  const trace = attachment(root, result, "trace", "application/zip");
+  const screenshot = attachment(root, result, name, "image/png", phase, originalRoot);
+  const metadataFile = attachment(
+    root,
+    result,
+    `${name}-metadata`,
+    "application/json",
+    phase,
+    originalRoot
+  );
+  const proofFile = attachment(
+    root,
+    result,
+    `${name}-capture-proof`,
+    "application/json",
+    phase,
+    originalRoot
+  );
+  const custodyFile = attachment(
+    root,
+    result,
+    `${name}-custody`,
+    "application/json",
+    phase,
+    originalRoot
+  );
+  const trace = attachment(root, result, "trace", "application/zip", phase, originalRoot);
   assert(
     trace.data.length > 30 && trace.data.subarray(0, 4).equals(Buffer.from("PK\u0003\u0004")),
     "Trace ZIP header is required"
@@ -317,10 +344,9 @@ function validateCapture(root, test, phase, plan, lowerTime, upperTime) {
   };
 }
 
-export function compileCaptureBundle(directory, { now = new Date() } = {}) {
+function buildCaptureLedger(directory, now, originalRoot) {
   const root = resolve(directory);
   assert.equal(realpathSync(root), root, "Bundle root must not be a symlink");
-  assert(!existsSync(join(root, "ledger.json")), "A ledger cannot be overwritten");
   const planFile = artifact(root, "plan.json");
   const plan = json(planFile);
   assert.equal(plan.schemaVersion, 1);
@@ -380,7 +406,7 @@ export function compileCaptureBundle(directory, { now = new Date() } = {}) {
       "One passing test per project is required"
     );
     const captures = tests.map(test =>
-      validateCapture(root, test, phase, plan, start, Math.ceil(end))
+      validateCapture(root, test, phase, plan, start, Math.ceil(end), originalRoot)
     );
     const event = {
       phase,
@@ -411,8 +437,33 @@ export function compileCaptureBundle(directory, { now = new Date() } = {}) {
       "No visual diff threshold, F043 failure injection or F044 merge approval is provided",
     ],
   };
-  writeFileSync(join(root, "ledger.json"), serialize(ledger), { flag: "wx" });
   return ledger;
+}
+
+export function compileCaptureBundle(directory, { now = new Date() } = {}) {
+  assert(!existsSync(join(directory, "ledger.json")), "A ledger cannot be overwritten");
+  const ledger = buildCaptureLedger(directory, now);
+  writeFileSync(join(directory, "ledger.json"), serialize(ledger), { flag: "wx" });
+  return ledger;
+}
+
+export function verifyCaptureBundle(directory, { originalRoot } = {}) {
+  if (originalRoot !== undefined) {
+    assert(
+      typeof originalRoot === "string" && posix.isAbsolute(originalRoot),
+      "Original runner directory must be absolute"
+    );
+  }
+  const root = resolve(directory);
+  assert.equal(realpathSync(root), root, "Bundle root must not be a symlink");
+  const recordedFile = artifact(root, "ledger.json");
+  const recorded = json(recordedFile);
+  const rebuilt = buildCaptureLedger(root, new Date(timestamp(recorded.compiledAt)), originalRoot);
+  assert(
+    recordedFile.data.equals(Buffer.from(serialize(rebuilt))),
+    "Recorded ledger differs from replay"
+  );
+  return rebuilt;
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
@@ -427,7 +478,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   ] = process.argv.slice(2);
   assert(
     root,
-    "Usage: visual-capture-bundle.mjs init ROOT RUN_ID BASE_SHA HEAD_SHA BASE_DIR HEAD_DIR | run-phase ROOT PHASE SOURCE_DIR | compile ROOT"
+    "Usage: visual-capture-bundle.mjs init ROOT RUN_ID BASE_SHA HEAD_SHA BASE_DIR HEAD_DIR | run-phase ROOT PHASE SOURCE_DIR | compile ROOT | verify ROOT [ORIGINAL_ROOT]"
   );
   if (command === "init") {
     assert(baselineDirectory && candidateDirectory, "Both source checkouts are required");
@@ -477,6 +528,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
       }
     );
   } else if (command === "compile") compileCaptureBundle(root);
+  else if (command === "verify") verifyCaptureBundle(root, { originalRoot: runId });
   else throw new Error(`Unknown command: ${command}`);
   console.log(`F042 ${command}: ${resolve(root)}`);
 }
