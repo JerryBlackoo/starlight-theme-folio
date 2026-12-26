@@ -1,7 +1,7 @@
 /** F-010: offline link and asset audit for a pinned public archive snapshot. */
 import { ArchiveContractError, isArchivePathPrintable } from "./archive-adapter.ts";
 import type { TrustedArchivePin } from "./archive-adapter.ts";
-import { inspectArchiveRoutes } from "./archive-route-map.ts";
+import { inspectArchiveRoutes, inspectMarkdownArchiveRoutes } from "./archive-route-map.ts";
 
 interface Reference {
   readonly documentId: string;
@@ -60,7 +60,31 @@ export function auditArchiveLinks(
   if (!Array.isArray(references) || references.length > 100_000) {
     throw new ArchiveContractError("link-audit-reference-limit");
   }
-  const { catalog, plan } = inspectArchiveRoutes(input, pin, legacyAliases);
+  return auditReferences(inspectArchiveRoutes(input, pin, legacyAliases), references);
+}
+
+export function auditArchiveMarkdown(
+  input: ReadonlyMap<string, Uint8Array>,
+  pin: TrustedArchivePin,
+  legacyAliases: Parameters<typeof inspectArchiveRoutes>[2] = []
+) {
+  const { catalog, plan, markdown, references } = inspectMarkdownArchiveRoutes(
+    input,
+    pin,
+    legacyAliases
+  );
+  const report = auditReferences({ catalog, plan }, references);
+  return {
+    ...report,
+    markdown,
+    links: report.links.map((link, index) => ({ ...link, kind: references[index]!.kind })),
+  };
+}
+
+function auditReferences(
+  { catalog, plan }: ReturnType<typeof inspectArchiveRoutes>,
+  references: readonly Reference[]
+) {
   const routes = new Map(plan.routes.map(route => [route.documentId, route]));
   const documents = new Map<string, { included: boolean; base: URL | null }>();
   const origins = new Set<string>();

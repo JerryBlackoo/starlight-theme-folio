@@ -3,6 +3,7 @@
  */
 import { createHash } from "node:crypto";
 import { z } from "zod";
+import { scanArchiveMarkdown } from "./archive-markdown-references.ts";
 import { isArchivePrintable } from "./archive-unicode15.ts";
 
 const VERSION = "0.1.0";
@@ -306,6 +307,13 @@ export interface ArchiveValidationLimits {
   readonly maxOccurrenceSpanWorkBytes?: number;
 }
 
+type MarkdownDocumentState =
+  | ReturnType<typeof scanArchiveMarkdown>["state"]
+  | "omitted"
+  | "no-parse-grant"
+  | "unsupported-media"
+  | "byte-limit";
+
 function tableRows(raw: Uint8Array): Uint8Array[] {
   const rows: Uint8Array[] = [];
   let start = 0;
@@ -340,6 +348,23 @@ export function validateArchiveExchange(
   input: ReadonlyMap<string, Uint8Array>,
   pin: TrustedArchivePin,
   limits?: ArchiveValidationLimits
+) {
+  return inspectArchiveSnapshot(input, pin, limits, false).catalog;
+}
+
+/** @internal Only the offline link audit consumes these unrendered references. */
+export function inspectArchiveMarkdown(
+  input: ReadonlyMap<string, Uint8Array>,
+  pin: TrustedArchivePin
+) {
+  return inspectArchiveSnapshot(input, pin, undefined, true);
+}
+
+function inspectArchiveSnapshot(
+  input: ReadonlyMap<string, Uint8Array>,
+  pin: TrustedArchivePin,
+  limits: ArchiveValidationLimits | undefined,
+  scanMarkdown: boolean
 ) {
   const requestedSpanWork = limits?.maxOccurrenceSpanWorkBytes;
   const maxSpanWork =
@@ -578,5 +603,50 @@ export function validateArchiveExchange(
     questions: [...questions.values()],
     occurrences: [...occurrences.values()],
   };
-  return freeze(output);
+  const catalog = freeze(output);
+  const references: ({ readonly documentId: string } & ReturnType<
+    typeof scanArchiveMarkdown
+  >["references"][number])[] = [];
+  const markdown: {
+    documentId: string;
+    state: MarkdownDocumentState;
+    referenceCount: number;
+    rawHtmlNodes: number;
+  }[] = [];
+  if (scanMarkdown) {
+    let remainingBytes = 4 * 1024 ** 2;
+    const maxBodyBytes = 128 * 1024;
+    const maxReferences = 20_000;
+    for (const d of [...documents.values()].sort((a, b) =>
+      a.id < b.id ? -1 : a.id > b.id ? 1 : 0
+    )) {
+      const row = {
+        documentId: d.id,
+        state: "omitted" as MarkdownDocumentState,
+        referenceCount: 0,
+        rawHtmlNodes: 0,
+      };
+      if (d.delivery === "included" && d.blobSha256 !== null) {
+        const policy = link(rights, d.rightsId);
+        if (!policy.grants.includes("parse_body")) row.state = "no-parse-grant";
+        else if (d.mediaType !== "text/markdown") row.state = "unsupported-media";
+        else {
+          const body = get(`blobs/${d.blobSha256}`);
+          if (body.byteLength > maxBodyBytes || body.byteLength > remainingBytes) {
+            row.state = "byte-limit";
+          } else {
+            remainingBytes -= body.byteLength;
+            const result = scanArchiveMarkdown(body, maxReferences - references.length);
+            row.state = result.state;
+            row.rawHtmlNodes = result.rawHtmlNodes;
+            row.referenceCount = result.references.length;
+            for (const reference of result.references)
+              references.push({ documentId: d.id, ...reference });
+          }
+        }
+      }
+      markdown.push(row);
+    }
+  }
+  return { catalog, markdown: freeze(markdown), references: freeze(references) };
 }

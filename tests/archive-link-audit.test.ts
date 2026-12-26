@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { test } from "node:test";
-import { auditArchiveLinks } from "../src/lib/archive-link-audit.ts";
+import { auditArchiveLinks, auditArchiveMarkdown } from "../src/lib/archive-link-audit.ts";
+import { scanArchiveMarkdown } from "../src/lib/archive-markdown-references.ts";
 
 const host = "https://audit.example.invalid";
 const original = Buffer.from("Original synthetic body. One exercise.\n");
@@ -13,9 +14,22 @@ function fixture({
   assetCatalogPath = "/media/notes.txt",
   unauthorized = false,
   invalidAssetHost = false,
+  entryMarkdown,
+  grantEntryParse = true,
+}: {
+  assetCatalogPath?: string;
+  unauthorized?: boolean;
+  invalidAssetHost?: boolean;
+  entryMarkdown?: Uint8Array;
+  grantEntryParse?: boolean;
 } = {}) {
   const objects = [
-    { id: "doc-entry", path: "/posts/entry/", bytes: original, type: "text/plain" },
+    {
+      id: "doc-entry",
+      path: "/posts/entry/",
+      bytes: entryMarkdown ?? original,
+      type: entryMarkdown ? "text/markdown" : "text/plain",
+    },
     { id: "doc-lesson", path: "/posts/lesson/", bytes: original, type: "text/plain" },
     { id: "doc-omitted", path: "/posts/catalog-only/", bytes: null, type: null },
     { id: "asset-graphic", path: "/media/outline.svg", bytes: svg, type: "image/svg+xml" },
@@ -60,6 +74,7 @@ function fixture({
           ? ["redistribute_body"]
           : []),
         ...(row.id === "doc-lesson" ? ["parse_body", "publish_fulltext_index"] : []),
+        ...(row.id === "doc-entry" && entryMarkdown && grantEntryParse ? ["parse_body"] : []),
       ],
       evidenceId: "proof-audit-fixture",
     })),
@@ -285,4 +300,124 @@ test("requires a trusted exact public package and verified resource grants", () 
   const edited = new Map(files);
   edited.set("blobs/" + hash(svg), Buffer.from("changed"));
   assert.throws(() => auditArchiveLinks(edited, pin, []), /blob-hash/u);
+});
+
+test("audits standard Markdown links and images from a permitted public body", () => {
+  const entryMarkdown = Buffer.from(
+    [
+      "",
+      " ",
+      "---",
+      "marker: '[frontmatter-name](/frontmatter-private-marker)'",
+      "---",
+      "[lesson](../lesson/#question-q-audit)",
+      "![diagram][Outline]",
+      "<https://external.example.invalid/private-marker>",
+      "[held query][With Query]",
+      "",
+      "[Outline]: /media/outline.svg",
+      "[outline]: /media/wrong-duplicate.svg",
+      "[With Query]: ../lesson/?unpublished-query=1",
+      "",
+      "`[inline code](/inline-private-marker)`",
+      "",
+      "```md",
+      "[fenced code](/fenced-private-marker)",
+      "```",
+      "",
+      '<img src="/raw-html-private-marker">',
+    ].join("\n")
+  );
+  const { files, pin } = fixture({ entryMarkdown });
+  const report = auditArchiveMarkdown(files, pin);
+  assert.equal(report.manifestSha256, pin.manifestSha256);
+  assert.deepEqual(
+    report.markdown.map(({ documentId, state, referenceCount, rawHtmlNodes }) => [
+      documentId,
+      state,
+      referenceCount,
+      rawHtmlNodes,
+    ]),
+    [
+      ["doc-entry", "scanned", 4, 1],
+      ["doc-lesson", "unsupported-media", 0, 0],
+      ["doc-omitted", "omitted", 0, 0],
+    ]
+  );
+  assert.deepEqual(
+    report.links.map(({ kind, state }) => [kind, state]),
+    [
+      ["link", "planned-document"],
+      ["image", "svg-sanitization-pending"],
+      ["link", "external-review"],
+      ["link", "query-review"],
+    ]
+  );
+  assert.deepEqual(report.links[0], {
+    documentId: "doc-entry",
+    referenceIndex: 0,
+    kind: "link",
+    state: "planned-document",
+    plannedUrl: "/archive-content/posts/lesson/#question-q-audit",
+  });
+  for (const secret of [
+    "private-marker",
+    "unpublished-query",
+    "wrong-duplicate",
+    "frontmatter-name",
+  ]) {
+    assert.ok(!JSON.stringify(report).includes(secret));
+  }
+});
+
+test("does not scan included Markdown lacking the document's own parse grant", () => {
+  const entryMarkdown = Buffer.from("[known but withheld](/media/outline.svg)");
+  const { files, pin } = fixture({ entryMarkdown, grantEntryParse: false });
+  const report = auditArchiveMarkdown(files, pin);
+  assert.deepEqual(report.markdown[0], {
+    documentId: "doc-entry",
+    state: "no-parse-grant",
+    rawHtmlNodes: 0,
+    referenceCount: 0,
+  });
+  assert.deepEqual(report.links, []);
+  assert.throws(
+    () => auditArchiveMarkdown(files, { ...pin, manifestSha256: "0".repeat(64) }),
+    /manifest-pin/u
+  );
+  const edited = new Map(files);
+  edited.set("blobs/" + hash(entryMarkdown), Buffer.from("[unverified](/media/outline.svg)"));
+  assert.throws(() => auditArchiveMarkdown(edited, pin), /blob-hash/u);
+});
+
+test("reports bounded and invalid Markdown without partial link claims", () => {
+  const oversized = fixture({ entryMarkdown: Buffer.alloc(128 * 1024 + 1, 0x20) });
+  assert.equal(
+    auditArchiveMarkdown(oversized.files, oversized.pin).markdown[0]!.state,
+    "byte-limit"
+  );
+  const invalid = fixture({ entryMarkdown: Buffer.from([0xff, 0xfe]) });
+  assert.equal(auditArchiveMarkdown(invalid.files, invalid.pin).markdown[0]!.state, "utf8-review");
+  const openFrontmatter = fixture({ entryMarkdown: Buffer.from("---\n[unreviewed](/x)\n") });
+  const pending = auditArchiveMarkdown(openFrontmatter.files, openFrontmatter.pin);
+  assert.equal(pending.markdown[0]!.state, "frontmatter-review");
+  assert.deepEqual(pending.links, []);
+
+  assert.deepEqual(scanArchiveMarkdown(Buffer.from("[one](/x) [two](/y)"), 1), {
+    state: "reference-limit",
+    references: [],
+    rawHtmlNodes: 0,
+  });
+});
+
+test("audits the validated snapshot without consulting a caller getter", () => {
+  const entryMarkdown = Buffer.from("[link](../lesson/#question-q-audit)");
+  const { files, pin } = fixture({ entryMarkdown });
+  class UnstableMap extends Map<string, Uint8Array> {
+    override get(): never {
+      throw Error("must read the verified snapshot only");
+    }
+  }
+  const report = auditArchiveMarkdown(new UnstableMap(files), pin);
+  assert.equal(report.links[0]!.state, "planned-document");
 });

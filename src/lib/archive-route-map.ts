@@ -3,6 +3,7 @@ import {
   ArchiveContractError,
   isArchivePathPrintable,
   validateArchiveExchange,
+  inspectArchiveMarkdown,
 } from "./archive-adapter.ts";
 import type { TrustedArchivePin } from "./archive-adapter.ts";
 
@@ -63,6 +64,16 @@ export function inspectArchiveRoutes(
 ) {
   const catalog = validateArchiveExchange(input, pin);
   return { catalog, plan: routePlan(catalog, legacyAliases) };
+}
+
+/** @internal Bind the extracted references to the plan from their own snapshot. */
+export function inspectMarkdownArchiveRoutes(
+  input: ReadonlyMap<string, Uint8Array>,
+  pin: TrustedArchivePin,
+  legacyAliases: readonly LegacyAlias[] = []
+) {
+  const checks = inspectArchiveMarkdown(input, pin);
+  return { ...checks, plan: routePlan(checks.catalog, legacyAliases) };
 }
 
 function routePlan(
