@@ -572,6 +572,8 @@ export function validateArchiveExchange(
       resourceVersion: a.resourceVersion,
       delivery: a.delivery,
       bodyIncluded: a.delivery === "included",
+      mediaType: a.mediaType,
+      blobSha256: a.blobSha256,
     })),
     questions: [...questions.values()],
     occurrences: [...occurrences.values()],

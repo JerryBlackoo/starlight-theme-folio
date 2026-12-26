@@ -102,3 +102,17 @@ node --test tests/archive-adapter.test.ts tests/learning-content-schema.test.ts 
 ```
 
 The source hierarchy and anchors have preceding reference observations in the fork's PR #59. A browser pass for this planner's future materialized pages, F-005/F-007 integration and full F-008 acceptance remain pending. To revert this stage, remove the route planner, its synthetic tests, its workflow and this section together.
+
+## F-010 archive link and asset audit
+
+`auditArchiveLinks(files, pin, references, legacyAliases?)` reads the same complete pinned public snapshot as F-008, then returns a report for explicitly supplied references. Each reference identifies an included source document and its extracted link value. A relative value is resolved against that document's verified source URL. Only known included document routes and registered question anchors are returned as planned local URLs. Missing, ambiguous, omitted, malformed and unverified external links are reported by index with a review state. Query strings and unregistered fragments are held for review. The report excludes the original submitted link strings.
+
+The asset inventory records all catalog assets, including omitted, unlinked and unindexable items. It carries the source URL, source indexing status, delivery state, media type and verified blob digest when supplied under the public contract. An included SVG awaits sanitation and every other included asset awaits media validation. The local asset URL remains empty during this stage. A catalog URL is metadata and must not be used as a fallback for a blocked or omitted asset.
+
+This stage consumes supplied link records; it does not enumerate links from document bodies, fetch URLs, emit bytes, publish assets, create redirects, or change activation. Index positions let the caller reconcile results privately. External media permission, supported byte validation, sanitation and visual acceptance remain part of F-010. Tests use only original synthetic documents and reserved domains.
+
+```sh
+node --test tests/archive-adapter.test.ts tests/learning-content-schema.test.ts tests/archive-unicode15.test.ts tests/archive-route-map.test.ts tests/archive-link-audit.test.ts
+```
+
+Revert the audit and its tests, and restore the F-008 helper boundary and asset projection to remove this stage.

@@ -52,7 +52,23 @@ export function planArchiveRoutes(
   pin: TrustedArchivePin,
   legacyAliases: readonly LegacyAlias[] = []
 ) {
+  return inspectArchiveRoutes(input, pin, legacyAliases).plan;
+}
+
+/** Share one fully validated snapshot with offline consumers of route metadata. */
+export function inspectArchiveRoutes(
+  input: ReadonlyMap<string, Uint8Array>,
+  pin: TrustedArchivePin,
+  legacyAliases: readonly LegacyAlias[] = []
+) {
   const catalog = validateArchiveExchange(input, pin);
+  return { catalog, plan: routePlan(catalog, legacyAliases) };
+}
+
+function routePlan(
+  catalog: ReturnType<typeof validateArchiveExchange>,
+  legacyAliases: readonly LegacyAlias[]
+) {
   const routeOwners = new Set<string>();
   const routes = new Map<
     string,

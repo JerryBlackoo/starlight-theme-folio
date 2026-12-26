@@ -1,0 +1,144 @@
+/** F-010: offline link and asset audit for a pinned public archive snapshot. */
+import { ArchiveContractError, isArchivePathPrintable } from "./archive-adapter.ts";
+import type { TrustedArchivePin } from "./archive-adapter.ts";
+import { inspectArchiveRoutes } from "./archive-route-map.ts";
+
+interface Reference {
+  readonly documentId: string;
+  readonly href: string;
+}
+
+type AssetState = "omitted" | "media-validation-pending" | "svg-sanitization-pending";
+type Target =
+  | { kind: "document"; localPath: string | null; anchors: ReadonlySet<string> }
+  | { kind: "asset"; id: string; state: AssetState };
+
+function localCandidate(href: string, base?: URL): URL | null {
+  // WHATWG URL parsing trims some invalid inputs. Check the submitted value first.
+  const authority = /^https:\/\/([^/?#]+)/iu.exec(href)?.[1];
+  if (
+    href.length === 0 ||
+    href.length > 2048 ||
+    href.startsWith("//") ||
+    /[\\\s]/u.test(href) ||
+    /%(?![0-9a-f]{2})|%(?:2e|2f|5c|25|0[0-9a-f]|1[0-9a-f]|7f)/iu.test(href) ||
+    !isArchivePathPrintable(href) ||
+    (/^[a-z][a-z0-9+.-]*:/iu.test(href) &&
+      (!authority || !/^[!-~]+$/u.test(authority) || /[@%]/u.test(authority)))
+  )
+    return null;
+  try {
+    const result = new URL(href, base);
+    if (result.protocol !== "https:" || result.username || result.password) return null;
+    if (authority && authority.toLowerCase().replace(/:443$/u, "") !== result.host) return null;
+    return result;
+  } catch {
+    return null;
+  }
+}
+
+function sourceKey(url: URL): string {
+  const pathname = url.pathname.replace(/%[\da-f]{2}/giu, part => part.toUpperCase());
+  return url.origin + (pathname.replace(/\/$/u, "") || "/");
+}
+
+function assetState(asset: { bodyIncluded: boolean; mediaType: string | null }): AssetState {
+  if (!asset.bodyIncluded) return "omitted";
+  return asset.mediaType === "image/svg+xml"
+    ? "svg-sanitization-pending"
+    : "media-validation-pending";
+}
+
+export function auditArchiveLinks(
+  input: ReadonlyMap<string, Uint8Array>,
+  pin: TrustedArchivePin,
+  references: readonly Reference[],
+  legacyAliases: Parameters<typeof inspectArchiveRoutes>[2] = []
+) {
+  if (!Array.isArray(references) || references.length > 100_000) {
+    throw new ArchiveContractError("link-audit-reference-limit");
+  }
+  const { catalog, plan } = inspectArchiveRoutes(input, pin, legacyAliases);
+  const routes = new Map(plan.routes.map(route => [route.documentId, route]));
+  const documents = new Map<string, { included: boolean; base: URL | null }>();
+  const origins = new Set<string>();
+  const targets = new Map<string, Target | null>();
+
+  function register(sourceUrl: string, target: Target) {
+    const url = localCandidate(sourceUrl);
+    if (!url) return null;
+    origins.add(url.origin);
+    const key = sourceKey(url);
+    targets.set(key, targets.has(key) ? null : target);
+    return url;
+  }
+
+  for (const document of catalog.documents) {
+    const route = routes.get(document.id);
+    const base = register(document.sourceUrl, {
+      kind: "document",
+      localPath: route?.localPath ?? null,
+      anchors: new Set(route?.questionAnchors.map(entry => entry.anchor)),
+    });
+    documents.set(document.id, { included: document.bodyIncluded, base });
+  }
+
+  const assets = [...catalog.assets]
+    .sort((a, b) => (a.id < b.id ? -1 : 1))
+    .map(asset => {
+      const state = assetState(asset);
+      const url = register(asset.sourceUrl, { kind: "asset", id: asset.id, state });
+      return {
+        assetId: asset.id,
+        resourceVersion: asset.resourceVersion,
+        originalUrl: asset.sourceUrl,
+        sourceUrlStatus: url ? ("indexed" as const) : ("locator-review" as const),
+        localUrl: null,
+        blobSha256: asset.blobSha256,
+        mediaType: asset.mediaType,
+        delivery: asset.delivery,
+        state,
+      };
+    });
+
+  const links = Array.from(references, (reference, referenceIndex) => {
+    const source = documents.get(reference?.documentId);
+    const row = { referenceIndex, documentId: source ? reference.documentId : null };
+    if (!source?.included) return { ...row, state: "source-not-included" as const };
+    const target =
+      source.base &&
+      typeof reference.href === "string" &&
+      localCandidate(reference.href, source.base);
+    if (!target) return { ...row, state: "malformed-reference" as const };
+    if (reference.href.split("#", 1)[0]!.includes("?"))
+      return { ...row, state: "query-review" as const };
+    const result = targets.get(sourceKey(target));
+    if (result === undefined) {
+      return {
+        ...row,
+        state: origins.has(target.origin) ? ("missing" as const) : ("external-review" as const),
+      };
+    }
+    if (result === null) return { ...row, state: "ambiguous" as const };
+    if (result.kind === "asset") {
+      return { ...row, state: result.state, assetId: result.id };
+    }
+    if (!result.localPath) return { ...row, state: "target-not-included" as const };
+    const fragment = target.hash.slice(1);
+    if (fragment && !result.anchors.has(fragment)) {
+      return { ...row, state: "fragment-review" as const };
+    }
+    return {
+      ...row,
+      state: "planned-document" as const,
+      plannedUrl: result.localPath + (fragment ? "#" + fragment : ""),
+    };
+  });
+
+  return {
+    manifestSha256: plan.manifestSha256,
+    datasetVersion: plan.datasetVersion,
+    assets,
+    links,
+  };
+}

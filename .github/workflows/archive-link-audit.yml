@@ -1,0 +1,51 @@
+name: Offline archive link audit
+
+on:
+  push:
+    paths:
+      - "src/lib/archive-*.ts"
+      - "tests/archive-*.test.ts"
+      - ".github/workflows/archive-link-audit.yml"
+  pull_request:
+    paths:
+      - "src/lib/archive-*.ts"
+      - "tests/archive-*.test.ts"
+      - ".github/workflows/archive-link-audit.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  link-audit:
+    runs-on: ubuntu-latest
+    env:
+      ASTRO_TELEMETRY_DISABLED: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.4.4"
+      - name: Install fixed dependencies
+        run: bun install --frozen-lockfile
+      - name: Check archive assets and link decisions
+        run: >-
+          node --test tests/archive-adapter.test.ts tests/learning-content-schema.test.ts
+          tests/archive-unicode15.test.ts tests/archive-route-map.test.ts tests/archive-link-audit.test.ts
+      - name: Typecheck the audit and tests
+        run: >-
+          node node_modules/typescript/bin/tsc --ignoreConfig --noEmit --strict
+          --skipLibCheck --target ES2022 --module ESNext --moduleResolution Bundler
+          --allowImportingTsExtensions --types node,astro/client
+          src/lib/archive-link-audit.ts tests/archive-link-audit.test.ts
+      - name: Check formatting and documentation
+        run: |
+          bun run format:check
+          bun run lint
+          bun run check:docs
+      - name: Check and build the original application
+        run: |
+          bun run check
+          bun run build
