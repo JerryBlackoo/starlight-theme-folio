@@ -9,7 +9,7 @@
 ## 状态图例
 
 - `OBSERVED_UI`：仅观察到界面入口和控件。
-- `OBSERVED_INTERACTION`：执行了原站只读交互，并观察到预期状态。
+- `OBSERVED_INTERACTION`：执行了原站交互，并观察到预期状态；本轮仅改变云浏览器外观设置，结束时恢复原值，不提交学习记录。
 - `OBSERVED_EMPTY_FIXTURE`：仅观察空数据状态。
 - `OBSERVED_INTERACTION_EMPTY_FIXTURE`：只读交互，但仅覆盖空数据状态。
 - `LINK_OR_INDEX_ONLY`：仅有入口或公开网页索引证据，未实操对应功能。
@@ -26,16 +26,29 @@
 - `IDX-02` 分别核对 `/posts/`、`/tags/`、`/archives/`、`/categories/` 和 `/search/`。不同抓取版本的数量可能不一致，本地统计以当前数据清单为准。
 - `IDX-03` 对应 `/posts/graduate-entrance/english/word-atlas-guide/` 的学习入口链接。`IDX-04` 对应下表语音工作台路由的操作说明。两者均不能证明实机行为或提供资料复制许可。
 
+## 云端桌面交互证据
+
+2026-12-26 10:09—10:11（UTC+8）在独立云浏览器实测，视口为 1363 × 936 CSS px。以下为参考侧观察，不是 Fork 的实现验收；手机、平板及其他视口仍未测试。截图只保存在私有证据空间，公开表保留不透明编号和 SHA-256。稳定截图均为 344 × 751 px 的设置面板局部，不含题面或学习记录。
+
+| 证据 | 相对路由 | 操作与可见断言 | 截图 SHA-256 |
+| --- | --- | --- | --- |
+| `F001-CLOUD-01` | `/` | 点击绿色；选中态为真，根节点 `data-theme=green`。 | `aa48f7040b0644003c6d9c53f6f8256ab01cd0954325c7ebc797a3ccb8278322` |
+| `F001-CLOUD-02` | `/` | 点击米色；选中态为真，参考端根节点实际为 `data-theme=light`，不得当作 Fork 的 `cream` 契约证明。 | `222a38d72f07b60cc6d85b97120dee761c1833a950b4b7e48b6bf67d947cac96` |
+| `F001-CLOUD-03` | `/` | 点击深色并读取稳定界面；选中态为真，根节点 `data-theme=dark`。刷新后与点击文章进入 `/posts/` 后仍为深色。 | `acd4c5b86b133df0bb8645be1a4f2d693932f13fec090a2501d02e5b2eace71d` |
+| `F001-CLOUD-04` | `/posts/` | 恢复灰色；选中态为真，根节点 `data-theme=gray`。随后按 `Esc`，弹层不可见且焦点回到外观设置按钮。 | `d5fe288c563ce78aac3c985f07c927f4a58cd2000580fecb1ddf00cce119994c` |
+
+两次初始截图未作为有效视觉证据：灰色截取框偏移，深色截图在主题过渡期间变形。保留失败记录，重新测量弹层边界并查看稳定截图后才继续。等待不带尾斜杠的 `/posts` 一度超时，随后实际地址核实为 `/posts/`；这是测试预期修正，不是网站导航失败。其余三色的逐色刷新及切页、浮层互斥、触屏、全部断点和本地前后对照仍待执行。
+
 ## 首页、导航与检索
 
 | 功能与任务 | 路由或拟议测试环境 | 参考状态 | 证据 | 观察或待执行检查 | 后备方案 |
 | --- | --- | --- | --- | --- | --- |
 | [`F-011.home`](https://github.com/JerryBlackoo/starlight-theme-folio/issues/12) | `/` | `LINK_OR_INDEX_ONLY` | IDX-01 | 核对介绍、分类卡片和最近更新。逐一跳转，按数据版本核算文章、分类与题数。 | 用含重复题位的合成清单分别统计题目与出现次数。 |
-| [`F-012.header`](https://github.com/JerryBlackoo/starlight-theme-folio/issues/13) | `/` | `OBSERVED_UI` | F001-REF-01 + IDX-01 | 桌面曾见文章、分类、错题、搜索及归档入口。逐一点击页头文章、分类、错题与搜索，验证地址和焦点。 | 入口不显示时记录视口和菜单状态，单独核验目标路由。 |
+| [`F-012.header`](https://github.com/JerryBlackoo/starlight-theme-folio/issues/13) | `/` | `OBSERVED_INTERACTION` | F001-REF-01 + IDX-01 + F001-CLOUD-03 | 本轮点击桌面页头文章入口，实际进入 `/posts/`，深色保持。分类、错题、搜索的逐一点击及焦点仍待核实。 | 入口不显示时记录视口和菜单状态，单独核验目标路由。 |
 | [`F-012.footer`](https://github.com/JerryBlackoo/starlight-theme-folio/issues/13) | `/` | `LINK_OR_INDEX_ONLY` | IDX-01 | 从页脚进入标签、归档并返回。核对链接实际所在区域。 | 若布局变动，按设备记录新位置，保留此前索引记录。 |
 | [`F-012.drawer`](https://github.com/JerryBlackoo/starlight-theme-folio/issues/13) | `/` | `NOT_TESTED` | — | 手机展开菜单、切换路由，重新打开后用 `Esc` 关闭并检查焦点回到触发器。 | 缺真机时注明模拟视口，另测触屏。 |
 | [`F-013.tree`](https://github.com/JerryBlackoo/starlight-theme-folio/issues/14) | `/categories/` | `LINK_OR_INDEX_ONLY` | F001-REF-07 + IDX-02 | 从分类总览进入 `/categories/{scope}/{topic}/`，逐层核对面包屑、卡片和去重计数。 | 用深层、空类、多归属及未分类样例检查漏项。 |
-| [`F-014.posts`](https://github.com/JerryBlackoo/starlight-theme-folio/issues/15) | `/posts/` | `LINK_OR_INDEX_ONLY` | F001-REF-01 + IDX-02 | 翻页、刷新、返回。核对排序与重复项，实测每页条数。 | 以跨页合成数据覆盖同日和缺日期条目。 |
+| [`F-014.posts`](https://github.com/JerryBlackoo/starlight-theme-folio/issues/15) | `/posts/` | `OBSERVED_UI` | F001-REF-01 + IDX-02 + F001-CLOUD-03 | 本轮从桌面页头进入文章页，看到列表入口与侧栏。尚未测试翻页、刷新、返回、排序、重复项和每页条数。 | 以跨页合成数据覆盖同日和缺日期条目。 |
 | [`F-014.tags`](https://github.com/JerryBlackoo/starlight-theme-folio/issues/15) | `/tags/` | `LINK_OR_INDEX_ONLY` | IDX-02 | 点击一个标签，比较列表、计数和返回后的筛选状态。交叉筛选能力待核。 | 用重叠标签和空结果测试，未见交叉筛选则单列为拟新增。 |
 | [`F-014.archives`](https://github.com/JerryBlackoo/starlight-theme-folio/issues/15) | `/archives/` | `LINK_OR_INDEX_ONLY` | F001-REF-06 + IDX-02 | 打开日期分组并进入文章，核实有无日期过滤和分页。 | 在合成归档中单列无日期条目，未知规则留待复核。 |
 | [`F-030.shortcut`](https://github.com/JerryBlackoo/starlight-theme-folio/issues/31) | `/` | `LINK_OR_INDEX_ONLY` | IDX-01 | 检查 `Ctrl+K` 提示，按键后核实搜索焦点与关闭行为。 | 若浏览器接管快捷键，保留按键失败证据，另测点击入口。 |
@@ -48,8 +61,8 @@
 | 功能与任务 | 路由或拟议测试环境 | 参考状态 | 证据 | 观察或待执行检查 | 后备方案 |
 | --- | --- | --- | --- | --- | --- |
 | [`F-015.article`](https://github.com/JerryBlackoo/starlight-theme-folio/issues/16) | `/posts/{article}/` | `LINK_OR_INDEX_ONLY` | F001-REF-08 | 打开长文，按目录锚点跳转，折叠侧栏后检查滚动位置与遮挡。 | 用多级标题和长标题检查桌面三栏与窄屏抽屉。 |
-| [`F-016.popover`](https://github.com/JerryBlackoo/starlight-theme-folio/issues/17) | `/` | `OBSERVED_INTERACTION` | F001-REF-05 | 曾打开设置弹层，未修改选项。用键盘开关并检查浮层互斥与焦点。 | 在隔离浏览器中复测，保留用户设置。 |
-| [`F-016.theme`](https://github.com/JerryBlackoo/starlight-theme-folio/issues/17) | `/` | `LINK_OR_INDEX_ONLY` | IDX-01 | 依次切换灰、绿、米、深四色，核对即时显示、刷新和切页后的配色。 | 逐色记录缺失的状态，不用系统主题代替。 |
+| [`F-016.popover`](https://github.com/JerryBlackoo/starlight-theme-folio/issues/17) | `/`、`/posts/` | `OBSERVED_INTERACTION` | F001-REF-05 + F001-CLOUD-04 | 本轮点击打开设置，按 `Esc` 关闭后弹层不可见，焦点回到触发器。键盘打开与浮层互斥仍待测试。 | 在隔离浏览器中复测，保留用户设置。 |
+| [`F-016.theme`](https://github.com/JerryBlackoo/starlight-theme-folio/issues/17) | `/`、`/posts/` | `OBSERVED_INTERACTION` | IDX-01 + F001-CLOUD-01～04 | 本轮逐一切换四色并查看稳定局部图；深色刷新和切页保持，最后恢复灰色。米色内部值实际为 `light`。其余逐色持久化仍待测试。 | 逐色记录缺失的状态，不用系统主题代替。 |
 | [`F-016.layout`](https://github.com/JerryBlackoo/starlight-theme-folio/issues/17) | `/posts/{article}/` | `LINK_OR_INDEX_ONLY` | IDX-01 | 分别测试宽度、布局、顶部区域、表格三态、字体、字号和段距的改变、重载与重置。 | 用同一篇合成长文逐项截图，未测量的默认值保持未知。 |
 | [`F-009.math`](https://github.com/JerryBlackoo/starlight-theme-folio/issues/10) | `/posts/{article}/` | `NOT_TESTED` | — | 打开含公式、中文、矩阵和嵌套答案的文章，展开答案检查截断及原式保真。 | 在本地用合成公式比对原始 LaTeX 和 MathML。 |
 | [`F-010.assets`](https://github.com/JerryBlackoo/starlight-theme-folio/issues/11) | `/posts/{article}/` | `NOT_TESTED` | — | 打开图片、附件及内部链接，核对加载状态、路径和许可。 | 无许可时只测获准的来源链接，记录缺件。 |
@@ -109,7 +122,7 @@
 
 ## 证据保管
 
-本表仅引用不含原站地址的证据 ID。参考侧已人工查看首页导航与外观控件的局部浏览器实拍，但尚无独立保存、哈希锁定的图片文件，不能作为最终视觉门禁。绝对地址、参考截图和会话证据只能在合法且限权的私有渠道使用；公开仓库不得包含原站地址、私有题面、原始图片或密钥。公开视觉基线应使用合成数据或获授权且正确脱敏的截图。
+本表仅引用不含原站地址的证据 ID。历史 `F001-REF` 观察没有锁定图片；本轮四份 `F001-CLOUD` 稳定面板图已在私有空间保存并计算哈希，供独立人员查看。图片哈希不等于独立验收，也不补足本地修改前后截图。绝对地址、参考截图和会话证据只能在合法且限权的私有渠道使用；公开仓库不得包含原站地址、私有题面、原始图片或密钥。公开视觉基线应使用合成数据或获授权且正确脱敏的截图。
 
 ## 剩余门禁
 

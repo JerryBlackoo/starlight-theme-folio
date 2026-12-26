@@ -9,7 +9,7 @@ Repository baseline: `main@c344c50cd7b2c18b60886414b2be22f6b651b6b6`. Reference 
 ## Status legend
 
 - `OBSERVED_UI`: Visually observed an entry point or control only.
-- `OBSERVED_INTERACTION`: Performed a read-only interaction on the reference site and observed the expected state.
+- `OBSERVED_INTERACTION`: Performed a reference interaction and observed the expected state. This pass changed cloud-browser appearance settings only, restored the original value and submitted no learning records.
 - `OBSERVED_EMPTY_FIXTURE`: Observed only the empty-data state.
 - `OBSERVED_INTERACTION_EMPTY_FIXTURE`: Performed a read-only interaction but covered only the empty-data state.
 - `LINK_OR_INDEX_ONLY`: Evidence is limited to a visible link or public web index; the corresponding function was not exercised.
@@ -26,16 +26,29 @@ Each `feature_id` starts with its plan ID. For example, `F-012.header` links to 
 - `IDX-02` covers the separate indexes at `/posts/`, `/tags/`, `/archives/`, `/categories/` and `/search/`. Counts may differ between captures. Use the current manifest for local totals.
 - `IDX-03` uses the study link from `/posts/graduate-entrance/english/word-atlas-guide/`. `IDX-04` uses the speech workspace instructions at the route below. Neither confirms runtime behavior or permits copying materials.
 
+## Cloud desktop interaction evidence
+
+Actual observations ran on December 26, 2026 at 10:09–10:11 (UTC+8) in an independent cloud browser with a 1363 × 936 CSS px viewport. These are reference observations, not acceptance of the Fork implementation; phone, tablet and other viewports remain untested. Captures stay in private evidence storage; the public table contains opaque IDs and SHA-256 hashes. Each stable capture is a 344 × 751 px settings-panel crop without question text or learning records.
+
+| Evidence | Relative route | Action and visible assertion | Screenshot SHA-256 |
+| --- | --- | --- | --- |
+| `F001-CLOUD-01` | `/` | Click green; selection is true and root `data-theme=green`. | `aa48f7040b0644003c6d9c53f6f8256ab01cd0954325c7ebc797a3ccb8278322` |
+| `F001-CLOUD-02` | `/` | Click cream; selection is true and the reference root actually has `data-theme=light`. This does not verify the Fork's `cream` contract. | `222a38d72f07b60cc6d85b97120dee761c1833a950b4b7e48b6bf67d947cac96` |
+| `F001-CLOUD-03` | `/` | Click dark and inspect the stable view; selection is true and root `data-theme=dark`. Dark remains after reload and after clicking Posts to enter `/posts/`. | `acd4c5b86b133df0bb8645be1a4f2d693932f13fec090a2501d02e5b2eace71d` |
+| `F001-CLOUD-04` | `/posts/` | Restore gray; selection is true and root `data-theme=gray`. Pressing `Esc` then hides the dialog and returns focus to the appearance trigger. | `d5fe288c563ce78aac3c985f07c927f4a58cd2000580fecb1ddf00cce119994c` |
+
+Two initial images were rejected as visual evidence: the gray crop was offset, and the dark capture was distorted during the theme transition. Failure records were retained; panel bounds were measured and stable captures inspected before continuing. Waiting for `/posts` without a trailing slash timed out, after which the actual `/posts/` destination was verified. This corrected a test expectation, not a navigation failure. Reload and navigation for each other color, popover exclusion, touch, every breakpoint and local before/after comparisons remain untested.
+
 ## Home, navigation and search
 
 | Feature and issue | Route or proposed test setup | Reference status | Evidence | Observation or test to run | Fallback |
 | --- | --- | --- | --- | --- | --- |
 | [`F-011.home`](https://github.com/JerryBlackoo/starlight-theme-folio/issues/12) | `/` | `LINK_OR_INDEX_ONLY` | IDX-01 | Check the introduction, category cards and recent updates. Follow links and reconcile document, category and question counts against the dataset version. | Count questions and occurrences separately using a synthetic manifest with repeats. |
-| [`F-012.header`](https://github.com/JerryBlackoo/starlight-theme-folio/issues/13) | `/` | `OBSERVED_UI` | F001-REF-01 + IDX-01 | Desktop observations covered posts, categories, mistakes, search and archives. Follow the header links for posts, categories, mistakes and search. Check destination and focus. | If a link is hidden, record viewport and menu state and check its route separately. |
+| [`F-012.header`](https://github.com/JerryBlackoo/starlight-theme-folio/issues/13) | `/` | `OBSERVED_INTERACTION` | F001-REF-01 + IDX-01 + F001-CLOUD-03 | This pass clicked the desktop Posts header link, reached `/posts/` and preserved dark mode. Individual categories, mistakes and search clicks plus focus checks remain pending. | If a link is hidden, record viewport and menu state and check its route separately. |
 | [`F-012.footer`](https://github.com/JerryBlackoo/starlight-theme-folio/issues/13) | `/` | `LINK_OR_INDEX_ONLY` | IDX-01 | Open tags and archives from the footer and go back. Check where these links actually appear. | If layout changes, record the new position per device and retain the previous index observation. |
 | [`F-012.drawer`](https://github.com/JerryBlackoo/starlight-theme-folio/issues/13) | `/` | `NOT_TESTED` | — | Open the mobile menu, navigate, reopen and close with `Esc` and check focus returns to the trigger. | Label emulated viewports and leave physical touch tests pending. |
 | [`F-013.tree`](https://github.com/JerryBlackoo/starlight-theme-folio/issues/14) | `/categories/` | `LINK_OR_INDEX_ONLY` | F001-REF-07 + IDX-02 | Navigate from the category index to `/categories/{scope}/{topic}/`. Check breadcrumbs, cards and distinct counts at each level. | Check omissions with nested, empty, cross-listed and uncategorized fixtures. |
-| [`F-014.posts`](https://github.com/JerryBlackoo/starlight-theme-folio/issues/15) | `/posts/` | `LINK_OR_INDEX_ONLY` | F001-REF-01 + IDX-02 | Paginate, refresh and go back. Verify ordering, duplicates and actual page size. | Use synthetic pages with ties and undated entries. |
+| [`F-014.posts`](https://github.com/JerryBlackoo/starlight-theme-folio/issues/15) | `/posts/` | `OBSERVED_UI` | F001-REF-01 + IDX-02 + F001-CLOUD-03 | This pass entered Posts from the desktop header and observed the listing entry and sidebar. Pagination, reload, back navigation, ordering, duplicates and page size remain untested. | Use synthetic pages with ties and undated entries. |
 | [`F-014.tags`](https://github.com/JerryBlackoo/starlight-theme-folio/issues/15) | `/tags/` | `LINK_OR_INDEX_ONLY` | IDX-02 | Choose a tag. Check the list, count and filter after going back. Multi-tag filtering is unconfirmed. | Test overlapping tags and empty results. Track multi-tag filters as proposed if absent. |
 | [`F-014.archives`](https://github.com/JerryBlackoo/starlight-theme-folio/issues/15) | `/archives/` | `LINK_OR_INDEX_ONLY` | F001-REF-06 + IDX-02 | Inspect date groups, open an article and determine whether date filters and pagination exist. | Separate undated entries in synthetic archives and leave unknown rules open. |
 | [`F-030.shortcut`](https://github.com/JerryBlackoo/starlight-theme-folio/issues/31) | `/` | `LINK_OR_INDEX_ONLY` | IDX-01 | Check the `Ctrl+K` hint. Press the keys and verify search focus and dismissal. | If the browser intercepts the shortcut, retain the failure and test a pointer click separately. |
@@ -48,8 +61,8 @@ Each `feature_id` starts with its plan ID. For example, `F-012.header` links to 
 | Feature and issue | Route or proposed test setup | Reference status | Evidence | Observation or test to run | Fallback |
 | --- | --- | --- | --- | --- | --- |
 | [`F-015.article`](https://github.com/JerryBlackoo/starlight-theme-folio/issues/16) | `/posts/{article}/` | `LINK_OR_INDEX_ONLY` | F001-REF-08 | Open a long article, follow a table-of-contents anchor and check scroll position and overlap after collapsing the sidebar. | Test three columns and a narrow drawer using long nested headings. |
-| [`F-016.popover`](https://github.com/JerryBlackoo/starlight-theme-folio/issues/17) | `/` | `OBSERVED_INTERACTION` | F001-REF-05 | The settings popover was opened without changing options. Test keyboard toggling, mutual exclusion and focus. | Retest in an isolated browser to preserve user preferences. |
-| [`F-016.theme`](https://github.com/JerryBlackoo/starlight-theme-folio/issues/17) | `/` | `LINK_OR_INDEX_ONLY` | IDX-01 | Switch among gray, green, cream and dark. Check immediately, after reload and after navigation. | Record missing states per color without substituting the system setting. |
+| [`F-016.popover`](https://github.com/JerryBlackoo/starlight-theme-folio/issues/17) | `/`, `/posts/` | `OBSERVED_INTERACTION` | F001-REF-05 + F001-CLOUD-04 | This pass opened settings by click; `Esc` hid the dialog and returned focus to its trigger. Keyboard opening and mutual exclusion remain untested. | Retest in an isolated browser to preserve user preferences. |
+| [`F-016.theme`](https://github.com/JerryBlackoo/starlight-theme-folio/issues/17) | `/`, `/posts/` | `OBSERVED_INTERACTION` | IDX-01 + F001-CLOUD-01–04 | This pass switched all four colors and inspected stable crops. Dark persisted across reload and navigation, then gray was restored. Cream uses the internal value `light`. Other per-color persistence checks remain pending. | Record missing states per color without substituting the system setting. |
 | [`F-016.layout`](https://github.com/JerryBlackoo/starlight-theme-folio/issues/17) | `/posts/{article}/` | `LINK_OR_INDEX_ONLY` | IDX-01 | Test changes, reload and reset separately for width, layout, title area, table modes, fonts, size and paragraph spacing. | Capture each setting on one synthetic article. Leave unmeasured defaults unknown. |
 | [`F-009.math`](https://github.com/JerryBlackoo/starlight-theme-folio/issues/10) | `/posts/{article}/` | `NOT_TESTED` | — | Open mixed prose, formulas, matrices and nested answers. Expand answers and check clipping and expression fidelity. | Compare source LaTeX and MathML locally using synthetic formulas. |
 | [`F-010.assets`](https://github.com/JerryBlackoo/starlight-theme-folio/issues/11) | `/posts/{article}/` | `NOT_TESTED` | — | Follow images, attachments and internal links. Check load state, paths and rights. | When rights are missing, test only permitted source links and record gaps. |
@@ -109,7 +122,7 @@ Each `feature_id` starts with its plan ID. For example, `F-012.header` links to 
 
 ## Evidence custody
 
-This document cites only evidence IDs that do not include the reference origin. The navigation and appearance controls were visually inspected in cropped screenshots from the reference browser, but no independently persisted image with a locked hash is available yet, so these observations cannot satisfy the final visual gate. Absolute addresses, reference screenshots, and session evidence may be used only in lawful, access-restricted evidence channels; the public repository must not contain the reference origin, private question text, original images, or credentials. Public visual baselines must use synthetic data or authorized, properly redacted screenshots.
+This document cites only evidence IDs that do not include the reference origin. Historical `F001-REF` observations lack locked images; the four stable `F001-CLOUD` panel crops are now saved with hashes in private storage for independent inspection. Hashes do not constitute independent acceptance or replace local before/after captures. Absolute addresses, reference screenshots, and session evidence may be used only in lawful, access-restricted evidence channels; the public repository must not contain the reference origin, private question text, original images, or credentials. Public visual baselines must use synthetic data or authorized, properly redacted screenshots.
 
 ## Remaining gates
 
