@@ -47,7 +47,14 @@ jobs:
           NODE
       - name: Install fixed dependencies
         run: bun install --frozen-lockfile
+      - name: Prove a failing Node process cannot be hidden by tee
+        shell: bash
+        run: |
+          status=0
+          node -e 'process.exitCode = 7' | tee "$FOLIO_IMPORT_REPORT/pipeline-failure-control.log" || status=$?
+          test "$status" -eq 7
       - name: Public contract and actual filesystem regressions
+        shell: bash
         run: node --test --test-reporter=tap tests/archive-*.test.* | tee "$FOLIO_IMPORT_REPORT/tests.tap"
       - name: Repository format and lint gates
         run: |
@@ -124,7 +131,9 @@ jobs:
           fs.writeFileSync(path.join(out,'source.json'),JSON.stringify({schemaVersion:1,featureId:'F006.non-ui',sourceCommit:git(app,'rev-parse','HEAD'),sourceTree:git(app,'rev-parse','HEAD^{tree}'),harnessCommit,harnessHashes:hashes,adapterSha256:createHash('sha256').update(config).digest('hex'),runId:process.env.GITHUB_RUN_ID,runAttempt:process.env.GITHUB_RUN_ATTEMPT,scope:'Applicable unchanged synthetic pages; not imported-body rendering or external-reference equivalence',mergeAllowed:false,issueClosureAllowed:false},null,2)+'\n');
           NODE
       - name: Real desktop mobile light dark clicks input scroll refresh and original captures
-        run: ../harness/node_modules/.bin/playwright test --config "$FOLIO_IMPORT_REPORT/applicable-pages.config.mts"
+        run: |
+          node --check "$FOLIO_IMPORT_REPORT/applicable-pages.config.mts"
+          ../harness/node_modules/.bin/playwright test --config "$FOLIO_IMPORT_REPORT/applicable-pages.config.mts"
       - name: Preserve original captures traces and raw assertions
         if: always()
         uses: actions/upload-artifact@v4
