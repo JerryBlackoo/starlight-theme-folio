@@ -32,6 +32,14 @@ The output binds the immutable version observed during this build, with the vers
 
 Occurrences count separately while multiple appearances of one question still contribute one registered question. A document without registered questions is not proven to contain none. The contract has no trustworthy update timestamp, so recent updates remain unavailable; versions and document names are not converted into dates.
 
+## Category entries and in-page navigation
+
+The homepage displays root-category cards and an unclassified-document group from the same validated observation. Cards reach existing category details on this page. Child, parent and return links use native fragments with keyboard activation, target focus, browser history and mobile scrolling. They introduce neither client-side state nor unverified imported-document URLs.
+
+Each category distinguishes counts including children from directly assigned records. A document may contribute to multiple root cards, so their sum is not a global total; the totals above still use the deduplicated data model. Empty categories retain their names and actual zeroes. Unclassified documents remain in the global totals, and zero registered questions does not prove that their bodies contain none. A valid package with no categories or unclassified documents shows an empty state; a missing current observation remains unavailable.
+
+Astro text interpolation displays category labels without evaluation or raw HTML. Fragment addresses use only validated category IDs; no source URLs, removed historical IDs or invented document titles appear. Existing parser and aggregation work caps remain in force for large packages.
+
 ## Real learning entry
 
 The original reading-sample link reaches the existing `/fixtures/reading/` page and explicitly distinguishes that sample from the imported archive. Browser tests actually click it, check the destination heading and return home. Imported documents without accepted rendering and routes do not receive invented URLs from their IDs.
@@ -56,6 +64,8 @@ bun run build
 `homepage-ui.yml` runs these gates in independent cloud environments, then exercises all four real store states on desktop/mobile and light/dark configurations. It checks out fixed F-041 commit `5ddcf75ae142aec851d478121a8789b47d8fe6da` into the sibling `harness` directory and reuses its browser version, traffic boundary and consecutive original-capture mechanism. Candidate tests live in `tests/e2e/homepage.spec.ts`. Local replay therefore needs that explicit sibling harness rather than an unpinned replacement test directory.
 
 Captures retain the candidate commit, source digests, real fixture pin, original stabilization samples and traces, including palette choice, refresh and navigation states. Public artifacts contain only original synthetic material. The author inspects original images, followed by an independent agent; implementation is not self-acceptance.
+
+The category scenario actually activates root cards, two child levels, parents, an empty category and the unclassified entry. It checks direct/subtree counts, overlapping-document deduplication, target focus and history, with original operation captures in every desktop/mobile and light/dark project. The other three store states reject fabricated category entries.
 
 ## Reference and rollback boundaries
 
