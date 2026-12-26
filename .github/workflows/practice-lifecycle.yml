@@ -1,0 +1,229 @@
+name: Practice attempt lifecycle
+
+on:
+  pull_request:
+    paths:
+      - "src/lib/practice-*.ts"
+      - "src/pages/fixtures/practice/**"
+      - "tests/practice-attempt.test.ts"
+      - "tests/e2e/practice-lifecycle.spec.ts"
+      - ".github/workflows/practice-lifecycle.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      ASTRO_TELEMETRY_DISABLED: "1"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.4.4"
+      - name: Install fixed dependencies
+        run: bun install --frozen-lockfile
+      - name: Run the practice and original question contract tests
+        run: node --test tests/question-index.test.ts tests/question-study.test.ts tests/practice-attempt.test.ts
+      - name: Verify formatting, lint, types and documentation
+        run: |
+          bun run format:check
+          bun run lint
+          bun run check
+          bun run check:docs
+      - name: Verify package and application
+        run: |
+          npm pack --dry-run --workspace packages/starlight-theme-folio
+          bun run build
+      - name: Print a scoped formatter patch for diagnosis
+        if: failure()
+        run: |
+          bunx prettier --write src/lib/practice-attempt.ts src/lib/practice-runtime.ts 'src/pages/fixtures/practice/[exercise].astro' tests/practice-attempt.test.ts tests/e2e/practice-lifecycle.spec.ts
+          git diff -- src/lib/practice-attempt.ts src/lib/practice-runtime.ts 'src/pages/fixtures/practice/[exercise].astro' tests/practice-attempt.test.ts tests/e2e/practice-lifecycle.spec.ts > "$RUNNER_TEMP/folio-practice-format.patch"
+          printf 'FOLIO_PRACTICE_FORMAT_PATCH='
+          base64 -w 0 "$RUNNER_TEMP/folio-practice-format.patch"
+          printf '\n'
+
+  practice-lifecycle:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: application
+    env:
+      ASTRO_TELEMETRY_DISABLED: "1"
+      FOLIO_PRACTICE_REPORT: /tmp/folio-practice-lifecycle-${{ github.run_id }}-${{ github.run_attempt }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          path: application
+      - uses: actions/checkout@v4
+        with:
+          ref: a10bb9e1f51b51630aa53e7e11925d196312bc1e
+          path: before
+      - uses: actions/checkout@v4
+        with:
+          ref: 5ddcf75ae142aec851d478121a8789b47d8fe6da
+          path: harness
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.4.4"
+      - name: Build the fixed parent without a practice page
+        working-directory: before
+        run: |
+          bun install --frozen-lockfile
+          bun run build
+          test ! -e dist/fixtures/practice
+      - name: Build the original practice pages
+        run: |
+          bun install --frozen-lockfile
+          bun run build
+          test -f dist/fixtures/practice/even/index.html
+          test -f dist/fixtures/practice/citation/index.html
+      - name: Install the reviewed browser harness
+        working-directory: harness
+        run: |
+          bun install --frozen-lockfile
+          bunx playwright install --with-deps chromium
+      - name: Bind the exact builds and original test to evidence
+        run: |
+          mkdir "$FOLIO_PRACTICE_REPORT"
+          node --input-type=module <<'NODE'
+          import fs from "node:fs";
+          import path from "node:path";
+          import { pathToFileURL } from "node:url";
+          import { createHash } from "node:crypto";
+          import { execFileSync } from "node:child_process";
+
+          const app = process.cwd();
+          const root = process.env.GITHUB_WORKSPACE;
+          const harness = path.join(root, "harness");
+          const before = path.join(root, "before");
+          const out = process.env.FOLIO_PRACTICE_REPORT;
+          const git = (cwd, ...args) => execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
+          const sha = value => createHash("sha256").update(value).digest("hex");
+          const expectedHarness = "5ddcf75ae142aec851d478121a8789b47d8fe6da";
+          const expectedBefore = "a10bb9e1f51b51630aa53e7e11925d196312bc1e";
+          if (git(harness, "rev-parse", "HEAD") !== expectedHarness) throw Error("Wrong harness");
+          if (git(before, "rev-parse", "HEAD") !== expectedBefore) throw Error("Wrong parent");
+          const name = "tests/e2e/practice-lifecycle.spec.ts";
+          const original = fs.readFileSync(path.join(app, name));
+          fs.writeFileSync(path.join(harness, name), original);
+          if (!fs.readFileSync(path.join(harness, name)).equals(original)) {
+            throw Error("Browser test copy changed");
+          }
+          for (const [stage, cwd] of [["before", before], ["after", app]]) {
+            const folder = path.join(out, stage);
+            fs.mkdirSync(folder);
+            const config = [
+              "import base from " + JSON.stringify(pathToFileURL(path.join(harness, "playwright.config.ts")).href) + ";",
+              "export default {...base, testDir:" + JSON.stringify(path.join(harness, "tests/e2e")) + ",",
+              'testMatch:"practice-lifecycle.spec.ts", outputDir:' + JSON.stringify(path.join(folder, "tests")) + ",",
+              'reporter:[["list"],["json",{outputFile:' + JSON.stringify(path.join(folder, "results.json")) + '}]],',
+              "webServer:{...base.webServer,cwd:" + JSON.stringify(cwd) + "}};",
+            ].join("\n");
+            fs.writeFileSync(path.join(out, stage + ".config.mts"), config);
+            const fixtureInputs = [
+              "astro.config.mjs",
+              "src/lib/question-study.ts",
+              "src/lib/practice-attempt.ts",
+              "src/lib/practice-runtime.ts",
+              "src/pages/fixtures/practice/[exercise].astro",
+            ];
+            const hashes = Object.fromEntries(
+              fixtureInputs
+                .filter(file => fs.existsSync(path.join(cwd, file)))
+                .map(file => [file, sha(fs.readFileSync(path.join(cwd, file)))])
+            );
+            fs.writeFileSync(path.join(folder, "source.json"), JSON.stringify({
+              schemaVersion: 1,
+              featureId: "F019.practice",
+              stage,
+              sourceCommit: git(cwd, "rev-parse", "HEAD"),
+              sourceTree: git(cwd, "rev-parse", "HEAD^{tree}"),
+              harnessCommit: expectedHarness,
+              fixtureHashes: hashes,
+              testSha256: sha(original),
+              configSha256: sha(config),
+              runId: process.env.GITHUB_RUN_ID,
+              runAttempt: process.env.GITHUB_RUN_ATTEMPT,
+              reference: {
+                status: "not-captured",
+                reason: "No admitted reference-site capture for the practice lifecycle",
+              },
+              evidenceClass: "original-synthetic-fixture",
+              mergeAllowed: false,
+              issueClosureAllowed: false,
+            }, null, 2) + "\n");
+          }
+          NODE
+      - name: Capture the fixed parent before the feature
+        working-directory: before
+        env:
+          FOLIO_PRACTICE_STAGE: before
+        run: ../harness/node_modules/.bin/playwright test --config "$FOLIO_PRACTICE_REPORT/before.config.mts"
+      - name: Submit, redo and navigate across the original practice pages
+        env:
+          FOLIO_PRACTICE_STAGE: after
+        run: ../harness/node_modules/.bin/playwright test --config "$FOLIO_PRACTICE_REPORT/after.config.mts"
+      - name: Publish small contact sheets for independent inspection
+        if: success()
+        run: |
+          node --input-type=module <<'NODE'
+          import fs from "node:fs";
+          import path from "node:path";
+          import { createRequire } from "node:module";
+
+          const harness = path.join(process.env.GITHUB_WORKSPACE, "harness");
+          const require = createRequire(path.join(harness, "package.json"));
+          const { chromium } = require("@playwright/test");
+          const evidence = process.env.FOLIO_PRACTICE_REPORT;
+          const views = ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"];
+          const browser = await chromium.launch();
+          try {
+            const page = await browser.newPage({ viewport: { width: 570, height: 410 } });
+            for (const [stage, phase] of [["before", "before"], ["after", "answering"], ["after", "submitted"]]) {
+              const dir = path.join(evidence, stage, "tests");
+              const names = fs.readdirSync(dir, { recursive: true });
+              const images = names.filter(name => name.endsWith("/F019.practice-" + phase + ".png"));
+              const sources = views.map(view => {
+                const matches = images.filter(name => name.includes("-" + view + "/"));
+                if (matches.length !== 1) throw Error("Expected one original capture for " + view);
+                return fs.readFileSync(path.join(dir, matches[0])).toString("base64");
+              });
+              await page.setContent(
+                '<style>body{margin:0;display:grid;grid-template-columns:285px 285px;background:#d7dce5}' +
+                'img{width:285px;height:205px;object-fit:contain}</style>' +
+                sources.map(value => '<img src="data:image/png;base64,' + value + '">').join("")
+              );
+              await page.locator("img").evaluateAll(images => Promise.all(images.map(image => image.decode())));
+              const jpg = await page.screenshot({ type: "jpeg", quality: 67 });
+              fs.writeFileSync(path.join(evidence, phase + "-review.jpg"), jpg);
+              const chunks = jpg.toString("base64").match(/.{1,8000}/gu);
+              for (const [index, chunk] of chunks.entries()) {
+                console.log("FOLIO_PRACTICE_CONTACT_" + phase.toUpperCase() + "_" + index + "=" + chunk);
+              }
+            }
+          } finally {
+            await browser.close();
+          }
+          NODE
+      - name: Preserve screenshots, traces and exact capture receipts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: folio-practice-lifecycle-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ env.FOLIO_PRACTICE_REPORT }}
+          if-no-files-found: error
+          retention-days: 14

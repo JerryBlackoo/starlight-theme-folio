@@ -1,0 +1,154 @@
+---
+import StarlightPage from "@astrojs/starlight/components/StarlightPage.astro";
+import { PRACTICE_RESPONSE_LIMIT } from "../../../lib/practice-attempt";
+import { createQuestionStudyFixture } from "../../../lib/question-study";
+import type { QuestionStudyRecord } from "../../../lib/question-study";
+
+export function getStaticPaths() {
+  const records = createQuestionStudyFixture().filter(record =>
+    ["fixture-study-even", "fixture-study-citation"].includes(record.id)
+  );
+  return records.map(question => ({
+    params: { exercise: question.id.replace(/^fixture-study-/u, "") },
+    props: { question },
+  }));
+}
+
+interface Props {
+  question: QuestionStudyRecord;
+}
+
+const { question } = Astro.props;
+const title = question.options.length ? "Practice with a choice" : "Practice with a written response";
+const root = import.meta.env.BASE_URL.replace(/\/$/u, "");
+const next = question.options.length ? "citation" : "even";
+---
+
+<StarlightPage
+  frontmatter={{
+    title,
+    description: "Submit or redo a response to an original practice question.",
+    pagefind: false,
+    prev: false,
+    next: false,
+    head: [{ tag: "meta", attrs: { name: "robots", content: "noindex, nofollow" } }],
+  }}
+>
+  <section class="folio-practice not-content" data-folio-practice={question.id}>
+    <form>
+      <fieldset disabled>
+        <legend>{question.prompt}</legend>
+        {
+          question.options.length ? (
+            <div class="folio-practice-choices">
+              {question.options.map(option => (
+                <label>
+                  <input type="radio" name="response" value={option.id} />
+                  {option.text}
+                </label>
+              ))}
+            </div>
+          ) : (
+            <label class="folio-practice-written">
+              Your response
+              <textarea rows="4" maxlength={PRACTICE_RESPONSE_LIMIT}></textarea>
+            </label>
+          )
+        }
+      </fieldset>
+      <div class="folio-practice-actions">
+        <button type="submit" data-folio-submit disabled>Submit response</button>
+        <button type="button" data-folio-redo hidden>Redo</button>
+      </div>
+    </form>
+    <p role="status" data-folio-attempt-status></p>
+    <section data-folio-practice-review hidden>
+      <h2>Source answer</h2>
+      <p data-folio-source-answer></p>
+    </section>
+    <a href={`${root}/fixtures/practice/${next}/`}>
+      {next === "citation" ? "Try a written response" : "Try a choice"}
+    </a>
+  </section>
+</StarlightPage>
+
+<script>
+  import "../../../lib/practice-runtime";
+</script>
+
+<style>
+  .folio-practice {
+    max-inline-size: 40rem;
+    border: 1px solid var(--sl-color-hairline);
+    border-radius: 0.75rem;
+    padding: clamp(1rem, 4vw, 1.5rem);
+    display: grid;
+    gap: 1rem;
+  }
+
+  .folio-practice :is(p, h2, button, label) {
+    margin: 0 !important;
+  }
+
+  fieldset {
+    min-inline-size: 0;
+    padding: 0;
+    border: 0;
+  }
+
+  legend {
+    font-weight: 650;
+    margin-block-end: 0.75rem;
+  }
+
+  .folio-practice-choices,
+  .folio-practice-written {
+    display: grid;
+    gap: 0.75rem;
+  }
+
+  .folio-practice-choices label {
+    display: flex;
+    gap: 0.6rem;
+    border: 1px solid var(--sl-color-hairline);
+    border-radius: 0.4rem;
+    padding: 0.55rem 0.75rem;
+  }
+
+  textarea {
+    resize: vertical;
+    inline-size: 100%;
+    background: var(--sl-color-bg);
+    color: var(--sl-color-text);
+    border: 1px solid var(--sl-color-hairline);
+    border-radius: 0.4rem;
+    padding: 0.6rem;
+    font: inherit;
+  }
+
+  .folio-practice-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.6rem;
+    margin-block-start: 1rem;
+  }
+
+  button {
+    border: 1px solid var(--sl-color-accent);
+    border-radius: 0.4rem;
+    color: var(--sl-color-text-accent);
+    background: var(--sl-color-bg);
+    padding: 0.5rem 0.75rem;
+    font: inherit;
+  }
+
+  button:disabled {
+    opacity: 0.6;
+  }
+
+  [data-folio-practice-review] {
+    padding: 0.75rem;
+    background: var(--sl-color-bg-sidebar);
+    border-inline-start: 2px solid var(--sl-color-accent);
+  }
+</style>
