@@ -32,6 +32,17 @@ jobs:
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: "1.4.4"
+      - name: Preserve exact candidate identity before build
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/article-catalog"
+          {
+            echo "candidate=$(git -C application rev-parse HEAD)"
+            echo "tree=$(git -C application rev-parse 'HEAD^{tree}')"
+            echo "harness=$(git -C harness rev-parse HEAD)"
+            echo "fixture=original-public-synthetic"
+            echo "viewport=desktop-light"
+          } > "$RUNNER_TEMP/article-catalog/source.txt"
       - name: Build actual original application
         working-directory: application
         env:
@@ -61,13 +72,6 @@ jobs:
             webServer: { ...base.webServer!, cwd: path.resolve("../application") },
           };
           CONFIG
-          {
-            echo "candidate=$(git -C application rev-parse HEAD)"
-            echo "tree=$(git -C application rev-parse 'HEAD^{tree}')"
-            echo "harness=$(git -C harness rev-parse HEAD)"
-            echo "fixture=original-public-synthetic"
-            echo "viewport=desktop-light"
-          } > "$RUNNER_TEMP/article-catalog/source.txt"
       - name: Open built pages and take representative screenshots
         working-directory: harness
         run: bunx playwright test --config article-catalog.config.mts --project desktop-light
