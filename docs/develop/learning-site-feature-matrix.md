@@ -53,11 +53,19 @@
 | 页脚与聚合页 | 点击页脚标签、归档并到达相应索引；标签链接当时为 484 个，归档含年份与无日期分组 | 标签详情、多标签过滤、文章打开、分页及返回；动态计数不作为本地固定阈值 |
 | 搜索 | 中文、无匹配、清空、继续加载和分类切换均操作；清空恢复输入框焦点；10→20 项无重复且初始顺序保留 | IME 合成、真实响应倒序、移动端和历史恢复；分类空结果不能证明每个结果的归属 |
 | 搜索快捷键 | 首页 `Ctrl+K` 到达搜索页 | 后续活动元素仍为 `BODY`，没有证明输入框获焦 |
-| 错题与备份入口 | 当前配置的空错题页、按文章视图、空错题集、菜单和数据设置入口可见 | 未创建学习记录或导出、恢复、清理；菜单按 Esc 后即时样本仍可见，稳定性复测见下方记录 |
+| 错题与备份入口 | 当前配置的空错题页、按文章视图、空错题集、菜单和数据设置入口可见 | 未创建学习记录或导出、恢复、清理；菜单按 Esc 后即时样本仍可见，尚未完成稳定性复测 |
 
 失败与修正记录均保留：分类导航初次采样早于 URL 变化，随后等待实际路由再断言；一个分类筛选定位器因可访问名称中缺空格而未匹配，修正前没有点击。菜单和快捷键的焦点/隐藏缺口仍开放，不能以导航成功代替。最终返回首页并保留灰色；没有导出文章正文、题面、学习记录或备份。
 
-本轮复测 `F001-CLOUD-06` 于 2026-12-26 11:43—11:45（UTC+8）在独立云浏览器完成。浏览器实际视口为 1363 × 936 CSS px、DPR 1、灰色主题。等待分类控件就绪后，从首页按 `Ctrl+K` 到达 `/search/`，页面就绪且存在输入框，活动元素为 `BODY`。在搜索页再次按键，活动元素仍为 `BODY`。
+#### 外观与阅读设置复测：`F001-CLOUD-06`
+
+2026-12-26，在独立云浏览器中打开实际标签页 `/tags/2027考研/`；视口 1353 × 930 CSS px，初始主题为灰色。准确步骤：点击页头右上方「外观与阅读设置（当前主题：灰色）」；展开后核对背景色、页面布局、顶部区域、表格显示、字体、字号、段落间距及答案默认显示等可见控件；点击「绿色」；观察页面背景变为浅绿色且触发器标签更新为「当前主题：绿色」；刷新页面，触发器仍显示绿色；再次展开并点击「恢复默认」，观察灰色选项恢复选中、触发器显示灰色。未操作其余控件，亦未提交或读取学习记录。
+
+稳定截图指纹：SHA-256 `02514b89af9477890e0b8a143583ba0867825d0e0079a558092f2efb7664f5d3`（PNG，130631 bytes；设置面板与页面外观截图）。原图只留在私有证据空间。该图仅记录这次设置交互，不构成完整页面视觉基线或本地实现对照；其它控件没有实测。
+
+#### 搜索与备份键盘复测
+
+本轮复测 `F001-CLOUD-KBD-01` 于 2026-12-26 11:43—11:45（UTC+8）在独立云浏览器完成。浏览器实际视口为 1363 × 936 CSS px、DPR 1、灰色主题。等待分类控件就绪后，从首页按 `Ctrl+K` 到达 `/search/`，页面就绪且存在输入框，活动元素为 `BODY`。在搜索页再次按键，活动元素仍为 `BODY`。
 
 在 `/mistakes/collections` 打开备份菜单后，`aria-expanded=true` 且导出按钮可见。按 `Esc` 后等待按钮隐藏超时，触发器仍聚焦，导出按钮仍可见。再次点击触发器，菜单关闭，`aria-expanded=false`。截图调用超时，本轮图片为 0 张。阅读设置的键盘操作在按键发送前中止。复测只读当前会话界面。私有记录 SHA-256 为 `b28f6ddc5679d66714818cf13944d6046a7b26eb4f677e869de618b8de7dd23c`。
 
@@ -73,7 +81,7 @@
 | [`F-014.posts`](https://github.com/JerryBlackoo/starlight-theme-folio/issues/15) | `/posts/` | `OBSERVED_UI` | F001-REF-01 + IDX-02 + F001-CLOUD-03 | 本轮从桌面页头进入文章页，看到列表入口与侧栏。尚未测试翻页、刷新、返回、排序、重复项和每页条数。 | 以跨页合成数据覆盖同日和缺日期条目。 |
 | [`F-014.tags`](https://github.com/JerryBlackoo/starlight-theme-folio/issues/15) | `/tags/` | `OBSERVED_DOM_NO_CAPTURE` | IDX-02 + F001-CLOUD-05 | 进入标签索引并观察到 484 个标签链接；这是当时 DOM 数量。标签详情、计数正确性、多标签筛选和返回状态未测。 | 用重叠标签和空结果测试，未见交叉筛选则单列为拟新增。 |
 | [`F-014.archives`](https://github.com/JerryBlackoo/starlight-theme-folio/issues/15) | `/archives/` | `OBSERVED_DOM_NO_CAPTURE` | F001-REF-06 + IDX-02 + F001-CLOUD-05 | 进入归档，观察到 2026、2025、2024、2020 与未标注日期分组。打开文章、日期过滤及分页未测。 | 在合成归档中单列无日期条目，未知规则留待复核。 |
-| [`F-030.shortcut`](https://github.com/JerryBlackoo/starlight-theme-folio/issues/31) | `/`、`/search/` | `OBSERVED_PARTIAL` | IDX-01 + F001-CLOUD-05 + F001-CLOUD-06 | 首页和搜索页的就绪后复测都记录到 `BODY` 焦点。输入框存在。输入框聚焦、退出和移动端验收待办。 | 若浏览器接管快捷键，保留按键失败证据，另测点击入口。 |
+| [`F-030.shortcut`](https://github.com/JerryBlackoo/starlight-theme-folio/issues/31) | `/`、`/search/` | `OBSERVED_PARTIAL` | IDX-01 + F001-CLOUD-05 + F001-CLOUD-KBD-01 | 首页和搜索页的就绪后复测都记录到 `BODY` 焦点。输入框存在。输入框聚焦、退出和移动端验收待办。 | 若浏览器接管快捷键，保留按键失败证据，另测点击入口。 |
 | [`F-030.query`](https://github.com/JerryBlackoo/starlight-theme-folio/issues/31) | `/search/?q={query}` | `OBSERVED_INTERACTION` | F001-REF-02 + F001-CLOUD-05 | 中文查询、合成无匹配词和清空均实际操作；清空后输入为空、URL 无查询，焦点为搜索框。连续替换仅验证最终状态，没有测试 IME 合成、响应倒序或历史返回。 | 用延迟倒序的两个合成查询检查旧结果覆盖。 |
 | [`F-030.filter`](https://github.com/JerryBlackoo/starlight-theme-folio/issues/31) | `/search/` | `OBSERVED_DOM_NO_CAPTURE` | F001-REF-02 + IDX-02 + F001-CLOUD-05 | 加载更多使实际结果项从 10 增至 20，链接唯一且原顺序保留；切换分类后观察选中与空结果，再恢复。空结果不能证明分类归属正确；手机与返回待测。 | 用多页合成索引核对重复和权限边界。 |
 | [`F-031.question`](https://github.com/JerryBlackoo/starlight-theme-folio/issues/32) | 本地合成题目索引 | `NOT_TESTED` | — | 从题目检索入口按题干、年份或公式文本搜索，核对题位锚点和多个来源。 | 只验证文本或已定义的规范化匹配，数学等价另行核验。 |
@@ -85,7 +93,7 @@
 | [`F-015.article`](https://github.com/JerryBlackoo/starlight-theme-folio/issues/16) | `/posts/{article}/` | `LINK_OR_INDEX_ONLY` | F001-REF-08 | 打开长文，按目录锚点跳转，折叠侧栏后检查滚动位置与遮挡。 | 用多级标题和长标题检查桌面三栏与窄屏抽屉。 |
 | [`F-016.popover`](https://github.com/JerryBlackoo/starlight-theme-folio/issues/17) | `/`、`/posts/` | `OBSERVED_INTERACTION` | F001-REF-05 + F001-CLOUD-04 | 本轮点击打开设置，按 `Esc` 关闭后弹层不可见，焦点回到触发器。键盘打开与浮层互斥仍待测试。 | 在隔离浏览器中复测，保留用户设置。 |
 | [`F-016.theme`](https://github.com/JerryBlackoo/starlight-theme-folio/issues/17) | `/`、`/posts/` | `OBSERVED_INTERACTION` | IDX-01 + F001-CLOUD-01～04 | 本轮逐一切换四色并查看稳定局部图；深色刷新和切页保持，最后恢复灰色。米色内部值实际为 `light`。其余逐色持久化仍待测试。 | 逐色记录缺失的状态，不用系统主题代替。 |
-| [`F-016.layout`](https://github.com/JerryBlackoo/starlight-theme-folio/issues/17) | `/posts/{article}/` | `LINK_OR_INDEX_ONLY` | IDX-01 | 分别测试宽度、布局、顶部区域、表格三态、字体、字号和段距的改变、重载与重置。 | 用同一篇合成长文逐项截图，未测量的默认值保持未知。 |
+| [`F-016.layout`](https://github.com/JerryBlackoo/starlight-theme-folio/issues/17) | `/posts/{article}/` | `OBSERVED_UI` | IDX-01 + F001-CLOUD-06 | 实际展开设置面板并观察到布局、顶部区域、表格三态、字体、字号、段距及答案默认状态控件；仅测试绿色切换、刷新保持与恢复默认。其他设置的改变、刷新和重置行为未测。 | 用同一篇合成长文逐项截图，未测量的默认值保持未知。 |
 | [`F-009.math`](https://github.com/JerryBlackoo/starlight-theme-folio/issues/10) | `/posts/{article}/` | `NOT_TESTED` | — | 打开含公式、中文、矩阵和嵌套答案的文章，展开答案检查截断及原式保真。 | 在本地用合成公式比对原始 LaTeX 和 MathML。 |
 | [`F-010.assets`](https://github.com/JerryBlackoo/starlight-theme-folio/issues/11) | `/posts/{article}/` | `NOT_TESTED` | — | 打开图片、附件及内部链接，核对加载状态、路径和许可。 | 无许可时只测获准的来源链接，记录缺件。 |
 | [`F-032.print`](https://github.com/JerryBlackoo/starlight-theme-folio/issues/33) | `/posts/{article}/` | `NOT_TESTED` | — | 进入打印预览，核对五个模式下分页、答案附录、长表格与公式，检查普通页 `Ctrl+P`。 | 仅导出合成试卷，受限内容不打印。 |
@@ -108,7 +116,7 @@
 | [`F-028.notes`](https://github.com/JerryBlackoo/starlight-theme-folio/issues/29) | `/posts/{article}/` | `NOT_TESTED` | — | 编辑笔记、收藏与标记，刷新、跨来源查看、确认删除并检查公开索引。 | 只操作可丢弃的合成记录。 |
 | [`F-024.storage`](https://github.com/JerryBlackoo/starlight-theme-folio/issues/25) | 浏览器隔离配置 | `NOT_TESTED` | — | 写入合成作答后重启浏览器，检查升级、配额不足与存储不可用。 | 在独立浏览器配置中模拟失败，不改个人资料。 |
 | [`F-025.transaction`](https://github.com/JerryBlackoo/starlight-theme-folio/issues/26) | 双标签页合成试卷 | `NOT_TESTED` | — | 双击提交，在两个标签页重试并中断事务，核对作答和错题记录的原子性。 | 在隔离数据库中重放同一作答编号。 |
-| [`F-029.backup`](https://github.com/JerryBlackoo/starlight-theme-folio/issues/30) | 两个隔离配置 | `OBSERVED_DOM_NO_CAPTURE` | F001-CLOUD-05 + F001-CLOUD-06 | 此前已观察到导出、恢复和清理入口。菜单按 `Esc` 后等待隐藏超时，单击触发器关闭通过。适用的文件操作、安全校验和视觉取证待办。 | 用损坏与不兼容备份验证回滚，不覆盖真实记录。 |
+| [`F-029.backup`](https://github.com/JerryBlackoo/starlight-theme-folio/issues/30) | 两个隔离配置 | `OBSERVED_DOM_NO_CAPTURE` | F001-CLOUD-05 + F001-CLOUD-KBD-01 | 此前已观察到导出、恢复和清理入口。菜单按 `Esc` 后等待隐藏超时，单击触发器关闭通过。适用的文件操作、安全校验和视觉取证待办。 | 用损坏与不兼容备份验证回滚，不覆盖真实记录。 |
 
 ### 背词计划首次使用
 
