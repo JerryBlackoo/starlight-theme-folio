@@ -11,6 +11,7 @@ const destinations = [
     heading: after ? "Your study desk is ready" : "Learning Site Fixture",
   },
   { href: "/fixtures/reading/", label: "Reading sample", heading: "Reading sample" },
+  { href: "/posts/", label: "Articles", heading: "Articles" },
   { href: "/categories/", label: "Categories", heading: "Categories" },
   { href: "/tags/", label: "Tags", heading: "Tags" },
   { href: "/archives/", label: "Archives", heading: "Archives" },

@@ -1,0 +1,80 @@
+name: Learning article catalog
+
+on:
+  pull_request:
+    paths:
+      - "src/pages/posts/**"
+      - "src/content/docs/fixtures/catalog-*"
+      - "src/config/learning-navigation.mjs"
+      - "tests/browser/article-catalog.spec.mjs"
+      - ".github/workflows/article-catalog.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          path: application
+      - uses: actions/checkout@v4
+        with:
+          ref: 5ddcf75ae142aec851d478121a8789b47d8fe6da
+          path: harness
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.4.4"
+      - name: Build actual original application
+        working-directory: application
+        env:
+          FOLIO_ARTICLE_FIXTURE_PAGINATION: "1"
+        run: |
+          bun install --frozen-lockfile
+          bun run build
+      - name: Install existing pinned browser harness
+        working-directory: harness
+        run: |
+          bun install --frozen-lockfile
+          bunx playwright install --with-deps chromium
+      - name: Prepare one desktop browser scenario and source receipt
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/article-catalog"
+          cp application/tests/browser/article-catalog.spec.mjs harness/tests/e2e/article-catalog.spec.mjs
+          cat > harness/article-catalog.config.mts <<'CONFIG'
+          import base from "./playwright.config";
+          import path from "node:path";
+          const out = path.join(process.env.RUNNER_TEMP!, "article-catalog");
+          export default {
+            ...base,
+            testMatch: "article-catalog.spec.mjs",
+            outputDir: path.join(out, "tests"),
+            reporter: [["list"], ["json", { outputFile: path.join(out, "results.json") }]],
+            webServer: { ...base.webServer!, cwd: path.resolve("../application") },
+          };
+          CONFIG
+          {
+            echo "candidate=$(git -C application rev-parse HEAD)"
+            echo "tree=$(git -C application rev-parse 'HEAD^{tree}')"
+            echo "harness=$(git -C harness rev-parse HEAD)"
+            echo "fixture=original-public-synthetic"
+            echo "viewport=desktop-light"
+          } > "$RUNNER_TEMP/article-catalog/source.txt"
+      - name: Open built pages and take representative screenshots
+        working-directory: harness
+        run: bunx playwright test --config article-catalog.config.mts --project desktop-light
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: folio-article-catalog-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/article-catalog
+          if-no-files-found: error
+          retention-days: 14
