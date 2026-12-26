@@ -18,6 +18,7 @@ jobs:
     timeout-minutes: 15
     env:
       FOLIO_BACKUP_SCREENSHOT: /tmp/folio-learning-backup-synthetic.png
+      FOLIO_BACKUP_OVERLAP_SCREENSHOT: /tmp/folio-learning-backup-conflict.png
     steps:
       - uses: actions/checkout@v4
         with:
@@ -39,8 +40,18 @@ jobs:
           git rev-parse HEAD > "$RUNNER_TEMP/folio-backup-source.txt"
           git rev-parse HEAD^{tree} >> "$RUNNER_TEMP/folio-backup-source.txt"
           bun install --frozen-lockfile
+          bunx prettier --check src/lib/learning/storage.ts tests/browser/learning-backup-smoke.mjs .github/workflows/learning-backup.yml
           node node_modules/typescript/bin/tsc --ignoreConfig --noEmit --target ES2022 --module ESNext --moduleResolution bundler --strict --skipLibCheck --lib ES2022,DOM src/lib/learning/storage.ts
           bun run build
+      - name: Print the scoped format diff when verification fails
+        if: failure()
+        working-directory: candidate
+        run: |
+          bunx prettier --write src/lib/learning/storage.ts tests/browser/learning-backup-smoke.mjs .github/workflows/learning-backup.yml
+          git diff -- src/lib/learning/storage.ts tests/browser/learning-backup-smoke.mjs .github/workflows/learning-backup.yml > "$RUNNER_TEMP/folio-backup-format.patch"
+          printf 'FOLIO_BACKUP_FORMAT_PATCH='
+          base64 -w 0 "$RUNNER_TEMP/folio-backup-format.patch"
+          printf '\n'
       - name: Install existing frozen browser harness
         working-directory: harness
         run: |
@@ -69,6 +80,7 @@ jobs:
           name: folio-learning-backup-synthetic
           path: |
             ${{ env.FOLIO_BACKUP_SCREENSHOT }}
+            ${{ env.FOLIO_BACKUP_OVERLAP_SCREENSHOT }}
             ${{ runner.temp }}/folio-backup-source.txt
           if-no-files-found: error
           retention-days: 7

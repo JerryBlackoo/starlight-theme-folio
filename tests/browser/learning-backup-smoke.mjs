@@ -180,6 +180,61 @@ try {
     "Restore failed or conflicts changed. No records were imported."
   );
   assert.deepEqual(await readRecords(target), { ...expected, notes: [concurrentlyChanged] });
+  const separateCorrect = {
+    ...attempt,
+    attemptId: "backup-separate-correct-attempt",
+    result: "correct",
+    submittedAt: 300,
+  };
+  const noteFromOtherQuestion = { ...note, questionId: "backup-disjoint-note" };
+  const correctHistory = {
+    schemaVersion: 1,
+    attempts: [separateCorrect],
+    mistakes: [],
+    notes: [],
+  };
+  await choose(target, { ...correctHistory, notes: [noteFromOtherQuestion] });
+  await expect(controls(target).status).toContainText("Preview: 1 new, 0 matching, 1 conflicting");
+  await expect(controls(target).restore).toBeDisabled();
+  if (process.env.FOLIO_BACKUP_OVERLAP_SCREENSHOT) {
+    await target.screenshot({ path: process.env.FOLIO_BACKUP_OVERLAP_SCREENSHOT });
+    const review = await target.screenshot({ type: "jpeg", quality: 62 });
+    const chunks = review.toString("base64").match(/.{1,8000}/gu);
+    for (const [index, chunk] of chunks.entries()) {
+      console.log("FOLIO_BACKUP_CONFLICT_" + index + "=" + chunk);
+    }
+  }
+  assert.deepEqual(await readRecords(target), { ...expected, notes: [concurrentlyChanged] });
+
+  const correctDestination = await createPage();
+  await choose(correctDestination, correctHistory);
+  await controls(correctDestination).restore.click();
+  await expect(controls(correctDestination).status).toContainText("Restored 1 record");
+  assert.deepEqual(await readRecords(correctDestination), correctHistory);
+  await choose(correctDestination, exported);
+  await expect(controls(correctDestination).status).toContainText(
+    "Preview: 1 new, 0 matching, 2 conflicting"
+  );
+  await expect(controls(correctDestination).restore).toBeDisabled();
+  assert.deepEqual(await readRecords(correctDestination), correctHistory);
+
+  // Ungraded history has no associated mistake state and can still be merged.
+  const ungraded = {
+    ...attempt,
+    attemptId: "backup-ungraded-attempt",
+    result: "ungraded",
+    submittedAt: 400,
+  };
+  await choose(target, { schemaVersion: 1, attempts: [ungraded], mistakes: [], notes: [] });
+  await expect(controls(target).status).toContainText("Preview: 1 new, 0 matching, 0 conflicting");
+  await controls(target).restore.click();
+  await expect(controls(target).status).toContainText("Restored 1 record");
+  assert.deepEqual(await readRecords(target), {
+    ...expected,
+    attempts: [attempt, ungraded],
+    notes: [concurrentlyChanged],
+  });
+  console.log("PASS: separate graded histories conflict in both directions; ungraded merge remains valid");
   console.log(
     "PASS: actual UI local JSON export, fresh-version restore, reload, repeat, invalid schema, preview conflict and atomic stale-preview refusal; no external transfer"
   );
