@@ -1,0 +1,34 @@
+# 由 scripts/i18n-check.mjs --write 生成，不要手改。
+source: zh
+en: docs/develop/learning-site-home-data.en.md
+sections:
+  s0:
+    zh: "e3b0c44298fc1c14"
+    en: "e3b0c44298fc1c14"
+  s1:
+    zh: "5c1d06138b1b3ea8"
+    en: "8d4ed4daa81384e7"
+  s2:
+    zh: "b7c8a67c48fefcfa"
+    en: "c4a10350c7c2cd58"
+  s3:
+    zh: "0a675868100826ab"
+    en: "82d511ffdb8d2490"
+  s4:
+    zh: "83391fce61ef1bd7"
+    en: "b9f640093381e7fd"
+  s5:
+    zh: "8b8f3e9613e8cae5"
+    en: "53ae6141fbdc0db4"
+  s6:
+    zh: "d4130e826b38fed5"
+    en: "ecfaa7067c3d638c"
+  s7:
+    zh: "ad5eccdde4297935"
+    en: "3248efc31d8b448a"
+  s8:
+    zh: "3a4b961c10dc8184"
+    en: "45e52fed14044f26"
+  s9:
+    zh: "ccb0c1bff88e0a2f"
+    en: "f03878af92f951af"
