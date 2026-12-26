@@ -41,7 +41,7 @@ F-009 将 F-006 实际观察到的公开当前版本接入既有 Astro 与 Folio
 ```bash
 node --test tests/archive-*.test.* tests/learning-content-schema.test.ts
 bun test tests/render-current-archive.test.ts
-node node_modules/typescript/bin/tsc --ignoreConfig --noEmit --target ES2022 --module ESNext --moduleResolution bundler --allowImportingTsExtensions --allowJs --strict --skipLibCheck --types node src/lib/archive-renderer.ts src/lib/archive-render-fixture.ts tests/render-current-archive.test.ts
+node node_modules/typescript/bin/tsc --ignoreConfig --noEmit --target ES2022 --module ESNext --moduleResolution bundler --allowImportingTsExtensions --allowJs --strict --skipLibCheck --types node packages/starlight-theme-folio/types.d.ts src/lib/archive-renderer.ts src/lib/archive-render-fixture.ts tests/render-current-archive.test.ts
 bun run check
 bun run check:docs
 bun run build

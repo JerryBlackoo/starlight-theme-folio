@@ -30,6 +30,13 @@ export type RenderPart = Readonly<
   | { kind: "plain"; text: string }
 >;
 type Metadata = ReturnType<typeof projectArchiveDocumentMetadata>;
+type ValidatedDocumentRow = Readonly<{
+  id: string;
+  rightsId: string;
+  mediaType: string | null;
+  blobSha256: string | null;
+}>;
+type ValidatedRightsRow = Readonly<{ id: string; grants: readonly string[] }>;
 export type ArchiveRenderedDocument = Readonly<{
   id: string;
   title: string | null;
@@ -175,15 +182,18 @@ export async function renderCurrentArchive({ storeDirectory }: { storeDirectory:
   const { catalog, pin } = snapshot;
   const files = snapshot.files!;
   require(catalog.documents.length <= LIMITS.documents, "DOCUMENT_LIMIT");
-  const rows = (name: string) =>
+  // These exact owned JSONL bytes have already passed the full F005 schema.
+  const rows = <T>(name: string): T[] =>
     files
       .get(`${name}.jsonl`)!
       .toString("utf8")
       .split("\n")
       .filter(Boolean)
-      .map((line: string) => JSON.parse(line));
-  const rawDocuments = new Map(rows("documents").map(row => [row.id, row]));
-  const rights = new Map(rows("rights").map(row => [row.id, row]));
+      .map((line: string) => JSON.parse(line) as T);
+  const rawDocuments = new Map(
+    rows<ValidatedDocumentRow>("documents").map(row => [row.id, row] as const)
+  );
+  const rights = new Map(rows<ValidatedRightsRow>("rights").map(row => [row.id, row] as const));
   const documents: ArchiveRenderedDocument[] = [];
   let totalBodyBytes = 0;
   const fixedPin = Object.freeze({ ...pin }) as TrustedArchivePin;
@@ -222,7 +232,8 @@ export async function renderCurrentArchive({ storeDirectory }: { storeDirectory:
       documents.push(unavailable("question-structure-required"));
       continue;
     }
-    require(["text/plain", "text/markdown"].includes(row.mediaType), "CONTENT_PROFILE");
+    require(row.mediaType === "text/plain" || row.mediaType === "text/markdown", "CONTENT_PROFILE");
+    require(row.blobSha256 !== null, "BODY_IDENTITY");
     const raw = files.get(`blobs/${row.blobSha256}`)!;
     totalBodyBytes += raw.length;
     require(raw.length <= LIMITS.bodyBytes &&

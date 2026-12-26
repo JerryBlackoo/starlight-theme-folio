@@ -31,13 +31,13 @@ if (before) {
     );
     await page.goto(mathPath);
     await choosePalette(page, palette(testInfo));
-    const document = page.locator('[data-folio-archive-document="doc-math"]');
-    const body = document.locator("[data-folio-archive-body]");
+    const archiveDocument = page.locator('[data-folio-archive-document="doc-math"]');
+    const body = archiveDocument.locator("[data-folio-archive-body]");
     await expect(
       page.getByRole("heading", { name: "Arithmetic and matrix notes", exact: true })
     ).toBeVisible();
-    await expect(document).toContainText(receipt.pin.manifestSha256);
-    await expect(document).toContainText(
+    await expect(archiveDocument).toContainText(receipt.pin.manifestSha256);
+    await expect(archiveDocument).toContainText(
       "0f8769a3e8e61c4680b662c01f00cd8311d08f2a0aa827438e45799fb9ee5dfd"
     );
     await expect(body.locator("math")).toHaveCount(6);
@@ -90,7 +90,9 @@ if (before) {
       .poll(() => page.evaluate(() => ({ x: scrollX, y: scrollY })))
       .toEqual({ x: 0, y: 0 });
     await capture(page, testInfo, "F009.render", "reloaded");
-    await document.getByRole("link", { name: "Plain observation note", exact: true }).click();
+    await archiveDocument
+      .getByRole("link", { name: "Plain observation note", exact: true })
+      .click();
     await expect(page).toHaveURL(/\/fixtures\/archive\/doc-note\/$/u);
     await expect(page.locator("[data-folio-archive-body]")).toContainText(
       "$x^2$ and **two asterisks**"

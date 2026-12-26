@@ -41,7 +41,7 @@ One call handles at most 64 documents, at most 2 MiB per body and 8 MiB in total
 ```bash
 node --test tests/archive-*.test.* tests/learning-content-schema.test.ts
 bun test tests/render-current-archive.test.ts
-node node_modules/typescript/bin/tsc --ignoreConfig --noEmit --target ES2022 --module ESNext --moduleResolution bundler --allowImportingTsExtensions --allowJs --strict --skipLibCheck --types node src/lib/archive-renderer.ts src/lib/archive-render-fixture.ts tests/render-current-archive.test.ts
+node node_modules/typescript/bin/tsc --ignoreConfig --noEmit --target ES2022 --module ESNext --moduleResolution bundler --allowImportingTsExtensions --allowJs --strict --skipLibCheck --types node packages/starlight-theme-folio/types.d.ts src/lib/archive-renderer.ts src/lib/archive-render-fixture.ts tests/render-current-archive.test.ts
 bun run check
 bun run check:docs
 bun run build

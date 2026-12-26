@@ -35,10 +35,9 @@ async function withStore(
   }
 }
 async function activate(storeDirectory: string, inputDirectory: string, fixture: Package) {
-  assert.equal(
-    (await activateArchive({ storeDirectory, inputDirectory, pin: fixture.pin })).status,
-    "ACTIVATED"
-  );
+  const result = await activateArchive({ storeDirectory, inputDirectory, pin: fixture.pin });
+  assert.ok(result);
+  assert.equal(result.status, "ACTIVATED");
 }
 function replaceMathBody(source: string) {
   const fixture = archiveRenderFixture();

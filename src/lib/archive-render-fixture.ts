@@ -23,7 +23,7 @@ async function prepare() {
       await fs.writeFile(target, bytes, { mode: 0o600 });
     }
     const activation = await activateArchive({ inputDirectory, storeDirectory, pin });
-    if (activation.status !== "ACTIVATED")
+    if (!activation || activation.status !== "ACTIVATED")
       throw new Error("Original render fixture was not activated");
     const before = await fs.readFile(path.join(storeDirectory, "current.json"));
     const result = await renderCurrentArchive({ storeDirectory });
