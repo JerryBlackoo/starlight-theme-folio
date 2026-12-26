@@ -1,0 +1,346 @@
+---
+import { recitationRates, recitationSamples } from "../lib/recitation-fixture";
+---
+
+<section
+  class="folio-recite not-content"
+  data-folio-recite
+  aria-label="主观题逐句带背"
+  data-folio-local-voice="unavailable"
+>
+  <p>仅有自创论述示例。设备有本地中文语音才允许朗读，其他情况仍可手动跟读。</p>
+  <div role="group" aria-label="论述示例" class="folio-recite-buttons">
+    {
+      recitationSamples.map((sample, index) => (
+        <button type="button" data-folio-recite-topic={sample.id} aria-pressed={index === 0}>
+          {sample.title}
+        </button>
+      ))
+    }
+  </div>
+  <div class="folio-recite-card" aria-labelledby="folio-recite-sentence">
+    <small data-folio-recite-position>第 1 / 3 句</small>
+    <p id="folio-recite-sentence" data-folio-recite-sentence>{recitationSamples[0].sentences[0]}</p>
+    <progress data-folio-recite-meter value="1" max="3" aria-label="当前句子进度"></progress>
+    <div class="folio-recite-buttons">
+      <button type="button" data-folio-recite-prev disabled>上一句</button>
+      <button type="button" data-folio-recite-next>下一句</button>
+    </div>
+  </div>
+  <div role="group" aria-label="朗读速度" class="folio-recite-buttons">
+    {
+      recitationRates.map(rate => (
+        <button type="button" data-folio-recite-rate={rate} aria-pressed={rate === 1}>
+          {rate} 倍速
+        </button>
+      ))
+    }
+  </div>
+  <div class="folio-recite-buttons">
+    <button type="button" data-folio-recite-play disabled>播放本机语音</button>
+    <button type="button" data-folio-recite-pause disabled>暂停</button>
+    <button type="button" data-folio-recite-stop disabled>停止</button>
+  </div>
+  <p data-folio-recite-status role="status" aria-live="polite">
+    检查本地语音能力；可直接手动跟读。
+  </p>
+  <small>仅保存示例句子位置与速度；返回页面不会自动播放。无云端语音或音频下载。</small>
+</section>
+
+<script>
+  import {
+    chooseLocalChineseVoice,
+    currentRecitation,
+    defaultRecitationState,
+    moveRecitation,
+    restoreRecitation,
+    type RecitationId,
+    type RecitationRate,
+  } from "../lib/recitation-fixture";
+  const storageKey = "folio-recitation-fixture-v1";
+  const mounted = new WeakSet<HTMLElement>();
+
+  function setupRecitation() {
+    for (const root of document.querySelectorAll<HTMLElement>("[data-folio-recite]")) {
+      if (mounted.has(root)) continue;
+      const topics = [...root.querySelectorAll<HTMLButtonElement>("[data-folio-recite-topic]")];
+      const rates = [...root.querySelectorAll<HTMLButtonElement>("[data-folio-recite-rate]")];
+      const sentence = root.querySelector<HTMLElement>("[data-folio-recite-sentence]");
+      const position = root.querySelector<HTMLElement>("[data-folio-recite-position]");
+      const meter = root.querySelector<HTMLProgressElement>("[data-folio-recite-meter]");
+      const status = root.querySelector<HTMLElement>("[data-folio-recite-status]");
+      const previous = root.querySelector<HTMLButtonElement>("[data-folio-recite-prev]");
+      const next = root.querySelector<HTMLButtonElement>("[data-folio-recite-next]");
+      const play = root.querySelector<HTMLButtonElement>("[data-folio-recite-play]");
+      const pause = root.querySelector<HTMLButtonElement>("[data-folio-recite-pause]");
+      const stop = root.querySelector<HTMLButtonElement>("[data-folio-recite-stop]");
+      if (
+        !sentence ||
+        !position ||
+        !meter ||
+        !status ||
+        !previous ||
+        !next ||
+        !play ||
+        !pause ||
+        !stop
+      )
+        continue;
+      mounted.add(root);
+
+      let state = defaultRecitationState();
+      try {
+        state = restoreRecitation(localStorage.getItem(storageKey));
+      } catch {
+        /* session only */
+      }
+      const synth =
+        typeof window.speechSynthesis !== "undefined" &&
+        typeof window.SpeechSynthesisUtterance !== "undefined"
+          ? window.speechSynthesis
+          : null;
+      let active: SpeechSynthesisUtterance | null = null;
+      let paused = false;
+      let message = "";
+      let disposed = false;
+
+      const localVoice = () => {
+        try {
+          return synth ? chooseLocalChineseVoice(synth.getVoices()) : undefined;
+        } catch {
+          return undefined;
+        }
+      };
+      const save = () => {
+        try {
+          localStorage.setItem(storageKey, JSON.stringify(state));
+        } catch {
+          /* no persistent storage */
+        }
+      };
+      const render = () => {
+        if (disposed) return;
+        const sample = currentRecitation(state);
+        const voice = localVoice();
+        root.dataset.folioLocalVoice = voice ? "ready" : "unavailable";
+        sentence.textContent = sample.sentences[state.index];
+        position.textContent = `第 ${state.index + 1} / ${sample.sentences.length} 句`;
+        meter.max = sample.sentences.length;
+        meter.value = state.index + 1;
+        previous.disabled = state.index === 0;
+        next.disabled = state.index >= sample.sentences.length - 1;
+        topics.forEach(button =>
+          button.setAttribute("aria-pressed", String(button.dataset.folioReciteTopic === state.id))
+        );
+        rates.forEach(button =>
+          button.setAttribute(
+            "aria-pressed",
+            String(Number(button.dataset.folioReciteRate) === state.rate)
+          )
+        );
+        play.disabled = !voice || (!!active && !paused);
+        play.textContent = paused ? "继续本机语音" : "播放本机语音";
+        pause.disabled = !active || paused;
+        stop.disabled = !active;
+        status.textContent =
+          message ||
+          (voice
+            ? "检测到本地中文语音，可按需播放本句。"
+            : "本设备未提供合适的本地中文语音；手动逐句跟读仍可用。");
+      };
+      const cancelOwned = () => {
+        // Never stop other speech unless this component owns a pending/active utterance.
+        const mine = active;
+        active = null;
+        paused = false;
+        if (mine && synth) {
+          try {
+            synth.cancel();
+          } catch {
+            /* remain stopped */
+          }
+        }
+      };
+      const resetPlayback = () => {
+        cancelOwned();
+        message = "";
+        save();
+        render();
+      };
+      const start = () => {
+        const voice = localVoice();
+        if (!synth || !voice || disposed) {
+          message = "";
+          render();
+          return;
+        }
+        if (active && paused) {
+          try {
+            synth.resume();
+            paused = false;
+            message = "已请求继续本机朗读。";
+          } catch {
+            cancelOwned();
+            message = "本机语音暂不可用，请手动跟读。";
+          }
+          render();
+          return;
+        }
+        if (synth.speaking || synth.pending || synth.paused) {
+          message = "本机语音正在使用，请稍后再试。";
+          render();
+          return;
+        }
+        let utterance: SpeechSynthesisUtterance;
+        try {
+          utterance = new SpeechSynthesisUtterance(currentRecitation(state).sentences[state.index]);
+        } catch {
+          message = "本机语音不可用，请手动跟读。";
+          render();
+          return;
+        }
+        utterance.voice = voice; // explicit localService + Chinese; never use the remote/default voice
+        utterance.lang = voice.lang;
+        utterance.rate = state.rate;
+        active = utterance;
+        message = "已请求本机朗读本句。";
+        utterance.onstart = () => {
+          if (active !== utterance || disposed) return;
+          message = "设备报告开始朗读。";
+          render();
+        };
+        utterance.onend = () => {
+          if (active !== utterance || disposed) return;
+          active = null;
+          paused = false;
+          message = "本句朗读结束，可以重播或切换下一句。";
+          render();
+        };
+        utterance.onerror = () => {
+          if (active !== utterance || disposed) return;
+          active = null;
+          paused = false;
+          message = "本机语音未能播放，手动跟读仍可用。";
+          render();
+        };
+        try {
+          synth.speak(utterance);
+        } catch {
+          cancelOwned();
+          message = "本机语音不可用，请手动跟读。";
+        }
+        render();
+      };
+      play.addEventListener("click", start);
+      pause.addEventListener("click", () => {
+        if (!active || !synth || paused) return;
+        try {
+          synth.pause();
+          paused = true;
+          message = "已请求暂停本机朗读。";
+        } catch {
+          cancelOwned();
+          message = "本机语音不可用，请手动跟读。";
+        }
+        render();
+      });
+      stop.addEventListener("click", () => {
+        cancelOwned();
+        message = "本次朗读已停止。";
+        render();
+      });
+      previous.addEventListener("click", () => {
+        state = moveRecitation(state, -1);
+        resetPlayback();
+      });
+      next.addEventListener("click", () => {
+        state = moveRecitation(state, 1);
+        resetPlayback();
+      });
+      topics.forEach(button =>
+        button.addEventListener("click", () => {
+          state = { ...state, id: button.dataset.folioReciteTopic as RecitationId, index: 0 };
+          resetPlayback();
+        })
+      );
+      rates.forEach(button =>
+        button.addEventListener("click", () => {
+          state = { ...state, rate: Number(button.dataset.folioReciteRate) as RecitationRate };
+          resetPlayback();
+        })
+      );
+      const voicesChanged = () => render();
+      synth?.addEventListener("voiceschanged", voicesChanged);
+      const cleanup = () => {
+        if (disposed) return;
+        cancelOwned();
+        disposed = true;
+        synth?.removeEventListener("voiceschanged", voicesChanged);
+        window.removeEventListener("pagehide", onPageHide);
+        window.removeEventListener("pageshow", render);
+        document.removeEventListener("astro:before-swap", cleanup);
+      };
+      const onPageHide = (event: PageTransitionEvent) => {
+        if (event.persisted) {
+          cancelOwned();
+          message = "";
+        } else cleanup();
+      };
+      window.addEventListener("pagehide", onPageHide);
+      window.addEventListener("pageshow", render);
+      document.addEventListener("astro:before-swap", cleanup, { once: true });
+      render();
+    }
+  }
+  setupRecitation();
+  document.addEventListener("astro:page-load", setupRecitation);
+</script>
+
+<style>
+  .folio-recite {
+    display: grid;
+    gap: 1rem;
+    max-width: 45rem;
+  }
+  .folio-recite p,
+  .folio-recite button {
+    margin: 0 !important;
+  }
+  .folio-recite-buttons {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+  }
+  .folio-recite button {
+    padding: 0.55rem 0.8rem;
+    border-radius: 0.4rem;
+    background: var(--sl-color-bg);
+    color: var(--sl-color-text);
+    border: 1px solid var(--folio-border, var(--sl-color-gray-5));
+  }
+  .folio-recite button[aria-pressed="true"] {
+    outline: 1px solid var(--sl-color-accent);
+    background: var(--sl-color-accent-low);
+  }
+  .folio-recite button:disabled {
+    opacity: 0.5;
+  }
+  .folio-recite button:not(:disabled) {
+    cursor: pointer;
+  }
+  .folio-recite-card {
+    display: grid;
+    gap: 0.9rem;
+    border: 1px solid var(--folio-border, var(--sl-color-gray-5));
+    border-radius: 0.7rem;
+    padding: 1rem;
+    background: var(--folio-surface, var(--sl-color-bg));
+  }
+  .folio-recite-card p {
+    font-size: 1.2rem;
+    line-height: 1.8;
+  }
+  .folio-recite-card progress {
+    width: 100%;
+  }
+</style>
