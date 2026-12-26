@@ -1,0 +1,136 @@
+---
+import { questionBankRoute } from "../lib/question-search";
+---
+
+<section class="folio-question-search not-content" data-folio-question-search aria-label="题目检索">
+  <p>检索题干、学科、练习年份或原始公式。仅使用自创示例；年份不是实际考试归属。</p>
+  <form data-folio-question-form role="search">
+    <label for="folio-question-query">题目关键词 / Question search</label>
+    <div class="folio-question-form-row">
+      <input
+        id="folio-question-query"
+        name="q"
+        type="search"
+        placeholder="例如：函数、2027、x^2 - 1"
+        maxlength="256"
+      />
+      <button type="submit">检索</button>
+    </div>
+  </form>
+  <p data-folio-question-status role="status" aria-live="polite">请输入关键词或公式。</p>
+  <ul data-folio-question-results></ul>
+  <p>
+    <a href={questionBankRoute}>浏览全部自创题目</a>。 <a href="/search/">文章检索</a> 仍由 Pagefind 提供。
+  </p>
+  <small>公式仅作字面规范化检索，不判断代数等价。</small>
+</section>
+
+<script>
+  import { searchQuestionIndex } from "../lib/question-search";
+  import { questionFixtureIndex } from "../lib/question-search-fixture";
+
+  const initialized = new WeakSet<HTMLElement>();
+
+  function setupQuestionSearch() {
+    for (const root of document.querySelectorAll<HTMLElement>("[data-folio-question-search]")) {
+      if (initialized.has(root)) continue;
+      const form = root.querySelector<HTMLFormElement>("[data-folio-question-form]");
+      const input = root.querySelector<HTMLInputElement>("input[name=q]");
+      const status = root.querySelector<HTMLElement>("[data-folio-question-status]");
+      const list = root.querySelector<HTMLUListElement>("[data-folio-question-results]");
+      if (!form || !input || !status || !list) continue;
+      initialized.add(root);
+      const render = () => {
+        const query = input.value;
+        const results = searchQuestionIndex(questionFixtureIndex, query);
+        list.replaceChildren();
+        status.textContent = query.trim()
+          ? results.length
+            ? `找到 ${results.length} 个题目来源。`
+            : "没有匹配的题目。"
+          : "请输入关键词或公式。";
+        for (const entry of results.slice(0, 40)) {
+          const row = document.createElement("li");
+          const link = document.createElement("a");
+          link.href = entry.href;
+          link.textContent = entry.prompt;
+          const meta = document.createElement("small");
+          meta.textContent = [entry.subject, entry.year, entry.questionType]
+            .filter(Boolean)
+            .join(" / ");
+          row.append(link, meta);
+          list.append(row);
+        }
+      };
+      form.addEventListener("submit", event => {
+        event.preventDefault();
+        render();
+      });
+      input.addEventListener("input", render);
+      const initial = new URLSearchParams(location.search).get("q");
+      if (initial) input.value = initial.slice(0, 256);
+      render();
+    }
+  }
+
+  setupQuestionSearch();
+  document.addEventListener("astro:page-load", setupQuestionSearch);
+</script>
+
+<style>
+  .folio-question-search {
+    display: grid;
+    gap: 1rem;
+    max-width: 48rem;
+    padding: 1rem;
+    border: 1px solid var(--folio-border, var(--sl-color-gray-5));
+    border-radius: 0.75rem;
+    background: var(--folio-surface, var(--sl-color-bg));
+  }
+  .folio-question-search p,
+  .folio-question-search ul,
+  .folio-question-search label {
+    margin: 0 !important;
+  }
+  .folio-question-search form {
+    display: grid;
+    gap: 0.4rem;
+  }
+  .folio-question-form-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+  }
+  .folio-question-form-row input {
+    min-width: 10rem;
+    flex: 1;
+    border: 1px solid var(--folio-border, var(--sl-color-gray-5));
+    padding: 0.7rem 0.8rem;
+    border-radius: 0.5rem;
+    color: var(--sl-color-text);
+    background: var(--sl-color-bg);
+  }
+  .folio-question-form-row button {
+    margin: 0 !important;
+    padding: 0.55rem 0.9rem;
+    border-radius: 0.5rem;
+    border: 1px solid var(--sl-color-accent);
+    color: var(--sl-color-accent-high);
+    background: transparent;
+    cursor: pointer;
+  }
+  .folio-question-search ul {
+    list-style: none;
+    padding: 0;
+  }
+  .folio-question-search :global(li) {
+    display: grid;
+    gap: 0.25rem;
+    padding-block: 0.75rem;
+    border-top: 1px solid var(--folio-border, var(--sl-color-gray-5));
+    overflow-wrap: anywhere;
+  }
+  .folio-question-search small {
+    color: var(--folio-muted, var(--sl-color-gray-2));
+  }
+</style>
