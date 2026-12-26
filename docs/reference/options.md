@@ -21,7 +21,7 @@
 | `mindmap` | `boolean \| FolioMindmapOptions` | `false` | 按需注入基于 `FullscreenShell` 的 `/mindmap` 纯 SVG 思维导图全屏工作台；[查看示例](#水印与思维导图) |
 | `fonts` | `FontsUserConfig` | 黑体 + 西文等宽 | 独立中/西文字体注册（按需切片 CDN 或本地 woff2）；[查看示例](#字体) |
 | `nav` | `FolioNavItem[]` | `[]` | 顶栏主导航（支持多语言 `translations`）；[查看示例](#导航与页脚) |
-| `footer` | `FolioFooterOptions` | 见下 | 2×2 页脚（导航、版权、社交、延迟 Umami 统计与相关推荐）；[查看示例](#导航与页脚) |
+| `footer` | `FolioFooterOptions` | 见下 | 2×2 页脚（导航、版权、社交、入页单次 Umami 计数与相关推荐）；[查看示例](#导航与页脚) |
 | `langPref` | `boolean` | `false` | 仅按用户显式语言选择持久化重定向；[查看示例](#语言偏好) |
 | `markdown` | `FolioMarkdownOptions` | 全开 | Markdown 扩展插件开关；[查看示例](#markdown-扩展) |
 | `build` | `FolioBuildOptions` | 见下 | OG 分享图、data-store 外置与 SVGO 优化；[查看示例](#构建增强) |
@@ -332,7 +332,7 @@ export default defineConfig({
 
 ## 字体
 
-中文与西文通过严格 `unicode-range` 码位隔离实现完全独立切换：切换西文不会改变汉字与中文标点，切换中文也不会影响拉丁字符。默认 `{ cjk: "hei", latin: "mono" }` 由显式默认字段决定（不依赖数组下标），首屏零外部字体请求；中文 WebFont（`wen-kai`、`zhi-song`、`xi-hei`、`maple-cn`）采用按需加载的 `cn-font-split` 切片样式表（`font-display: swap`），仅在用户选中时拉取并在加载失败时落回各自的回退栈与输出控制台告警。
+中文与西文通过严格 `unicode-range` 码位隔离实现完全独立切换：切换西文不会改变汉字与中文标点，切换中文也不会影响拉丁字符。内置默认值为 `{ cjk: "hei", latin: "mono" }`，首屏零外部字体请求。非空自定义数组会替换对应组的内置列表；先采用该列表中存在的 `default` ID，否则依次回退到该组内置默认 ID、列表第一项。中文 WebFont（`wen-kai`、`zhi-song`、`xi-hei`、`maple-cn`）采用按需加载的 `cn-font-split` 切片样式表（`font-display: swap`），仅在用户选中时拉取并在加载失败时落回各自的回退栈与输出控制台告警。
 
 | 组 | `id` | 默认来源（按面板顺序） |
 | --- | --- | --- |
@@ -393,7 +393,7 @@ export default defineConfig({
 
 | `footer` 键 | 类型 | 默认值 | 说明 |
 | --- | --- | --- | --- |
-| `copyright` | `string` | — | 自定义完整版权文案（内联自动年份同步） |
+| `copyright` | `string` | — | 按原样显示的完整版权文案；其中的年份由调用方维护 |
 | `brand` | `{ label: string; href?: string }` | — | 未填 `copyright` 时渲染版权图标 + 动态年份 + 品牌 |
 | `poweredBy` | `boolean \| { label: string; href?: string }` | `false` | 可选在版权区后追加 “Powered by …” 归属链接 |
 | `links` | `FolioFooterLink[]` | `[]` | 左上导航链接，可选 `icon` 与 `translations` |
@@ -453,7 +453,7 @@ export default defineConfig({
 
 ## 语言偏好
 
-`langPref: true` 时，仅当用户通过语言选择器显式切换过语言（写入 `localStorage["folio-lang"]`）且当前路径前缀不一致时执行跳转；首次访问绝不依据 IP 或 `Accept-Language` 自动跳转。
+`langPref: true` 时，仅当用户通过语言选择器显式选择过受支持的非空 locale 前缀（写入 `localStorage["folio-lang"]`），并访问站点根入口（含 `base` 根路径与根 `index.html`）时跳转到该语言首页，保留 Query 与 Hash。文章深层链接和已有语言前缀不触发此重定向；首次访问绝不依据 IP 或 `Accept-Language` 自动跳转。
 
 [返回顶层选项表](#顶层选项)
 
@@ -549,7 +549,7 @@ export default defineConfig({
 | `llms` | `boolean \| FolioLlmsOptions` | `false` | 构建后生成 `dist/llms.txt`、`dist/llms-full.txt` 与 `dist/llms/{category}.txt` |
 | `mcp` | `boolean \| FolioMcpOptions` | `false` | 开启 Agent 菜单 MCP 入口（`docHref` 默认 `/use-mcp`），并在配置 `outDir` 时生成 `catalog.js` / `bodies.js`（部署见 [`../user/mcp-deployment.md`](../user/mcp-deployment.md)） |
 | `author` | `{ name?, email?, url?, github? }` | `{}` | 受限正文政策提示与 `llms.txt` 使用的作者联系信息 |
-| `restrictedPolicy` | `string` | — | 自定义 `copyable: false && printable: false` 受限正文声明 |
+| `restrictedPolicy` | `string` | — | 自定义 `copyable: false` 且 `printable` 不是 `true`（包括未填写）时的受限正文声明 |
 | `restrictedPolicySummary` | `string[]` | — | `llms.txt` 顶部内容使用政策要点列表 |
 
 [返回顶层选项表](#顶层选项)

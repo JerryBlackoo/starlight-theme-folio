@@ -21,7 +21,7 @@ English | [中文](options.md)
 | `mindmap` | `boolean \| FolioMindmapOptions` | `false` | Opt-in standalone `/mindmap` pure-SVG MindMap workbench built on `FullscreenShell`; [example](#watermark-and-mindmap) |
 | `fonts` | `FontsUserConfig` | Heiti + Latin mono | Independent CJK/Latin registry (sliced CDN or local woff2); [example](#fonts) |
 | `nav` | `FolioNavItem[]` | `[]` | Top-bar links with per-locale `translations`; [example](#navigation-and-footer) |
-| `footer` | `FolioFooterOptions` | see below | 2×2 footer (links, copyright, socials, deferred Umami stats, related posts); [example](#navigation-and-footer) |
+| `footer` | `FolioFooterOptions` | see below | 2×2 footer (links, copyright, socials, single-shot Umami counters on entry, related posts); [example](#navigation-and-footer) |
 | `langPref` | `boolean` | `false` | Redirects only after an explicit user language selection; [example](#language-preference) |
 | `markdown` | `FolioMarkdownOptions` | all on | Switches for Markdown remark/rehype extensions; [example](#markdown-extensions) |
 | `build` | `FolioBuildOptions` | see below | OG cards, data-store externalizer, and SVGO pass; [example](#build-enhancements) |
@@ -332,7 +332,7 @@ export default defineConfig({
 
 ## Fonts
 
-CJK and Latin choices are isolated by strict `unicode-range` descriptors: switching Latin never alters CJK glyphs or CJK punctuation, and switching CJK never changes Latin characters. The default `{ cjk: "hei", latin: "mono" }` is resolved via explicit default fields (never by array index) and makes zero external font requests; built-in CJK WebFonts (`wen-kai`, `zhi-song`, `xi-hei`, `maple-cn`) inject on-demand `cn-font-split` sliced CSS (`font-display: swap`) only when selected, falling back to each family's fallback stack and logging a console warning if loading fails.
+CJK and Latin choices are isolated by strict `unicode-range` descriptors: switching Latin never alters CJK glyphs or CJK punctuation, and switching CJK never changes Latin characters. The built-in default `{ cjk: "hei", latin: "mono" }` makes zero external font requests. A non-empty custom array replaces its group's built-in list. Resolution first uses an explicitly requested `default` ID present in that list, then the group's built-in default ID if present, then the first listed entry; built-in CJK WebFonts (`wen-kai`, `zhi-song`, `xi-hei`, `maple-cn`) inject on-demand `cn-font-split` sliced CSS (`font-display: swap`) only when selected, falling back to each family's fallback stack and logging a console warning if loading fails.
 
 | Group | `id` | Default source (panel order) |
 | --- | --- | --- |
@@ -393,7 +393,7 @@ export default defineConfig({
 
 | `footer` key | Type | Default | Purpose |
 | --- | --- | --- | --- |
-| `copyright` | `string` | — | Explicit copyright notice string (with dynamic year sync) |
+| `copyright` | `string` | — | Literal copyright notice string; the caller maintains any year in its text |
 | `brand` | `{ label: string; href?: string }` | — | Renders copyright icon + dynamic year + brand when `copyright` is omitted |
 | `poweredBy` | `boolean \| { label: string; href?: string }` | `false` | Optionally appends a "Powered by …" attribution link after the copyright notice |
 | `links` | `FolioFooterLink[]` | `[]` | Top-left navigation links with optional `icon` and `translations` |
@@ -453,7 +453,7 @@ export default defineConfig({
 
 ## Language preference
 
-With `langPref: true`, redirection occurs only when the visitor previously chose a language via the switcher (`localStorage["folio-lang"]`) and lands on a mismatched locale prefix. First visits never redirect by IP or `Accept-Language`.
+With `langPref: true`, redirection occurs only when the visitor previously chose a supported non-empty locale prefix via the switcher (`localStorage["folio-lang"]`) and visits the site root entry, including the `base` root and root `index.html`. It redirects to that locale's home page while preserving the query and fragment. Article deep links and existing locale-prefixed paths do not trigger this redirect. First visits never redirect by IP or `Accept-Language`.
 
 [Back to top-level table](#top-level-options)
 
@@ -549,7 +549,7 @@ export default defineConfig({
 | `llms` | `boolean \| FolioLlmsOptions` | `false` | Build-time generation of `dist/llms.txt`, `dist/llms-full.txt`, and `dist/llms/{category}.txt` |
 | `mcp` | `boolean \| FolioMcpOptions` | `false` | Opt-in Agent tab MCP link (`docHref` default `/use-mcp`) and `catalog.js` / `bodies.js` emission when `outDir` is set (see [`../user/mcp-deployment.en.md`](../user/mcp-deployment.en.md)) |
 | `author` | `{ name?, email?, url?, github? }` | `{}` | Author contact metadata for restricted notices and `llms.txt` |
-| `restrictedPolicy` | `string` | — | Custom policy notice for `copyable: false && printable: false` pages |
+| `restrictedPolicy` | `string` | — | Custom policy notice when `copyable: false` and `printable` is not `true` (including omitted) |
 | `restrictedPolicySummary` | `string[]` | — | Top-level policy bullet list for `llms.txt` exports |
 
 [Back to top-level table](#top-level-options)
