@@ -71,7 +71,7 @@
 
 ## 首页、导航与检索
 
-`F001-CLOUD-TAG-01` 于 2026-12-26 14:04（UTC+8）在独立云端 Chrome 完成，灰色主题，文档视口 1353 × 936 CSS px。从 `/tags/` 点击“线性代数”，首次采样仍停在索引。稳定后到达 `/tags/%E7%BA%BF%E6%80%A7%E4%BB%A3%E6%95%B0/`。标题对应所选标签，主内容区有 32 个互异文章链接，刷新后仍为 32；此样本未观察到分页控件。浏览器后退恢复 `/tags/` 的 484 条链接和点击前的 2 px 滚动位置。稳定时标签未获得焦点。保留索引、详情、刷新、返回初次取样和返回稳定五张私有截图。仅核对这一个标签的页面计数，实际文章标签关系、其他标签、多标签筛选、分页及移动端仍待核验。
+`F001-CLOUD-TAG-01` 于 2026-12-26 14:04（UTC+8）在独立云端 Chrome 完成，灰色主题，文档视口 1353 × 936 CSS px。从 `/tags/` 点击“线性代数”，首次采样仍停在索引。稳定后到达 `/tags/%E7%BA%BF%E6%80%A7%E4%BB%A3%E6%95%B0/`。标题对应所选标签，主内容区有 32 个互异文章链接，刷新后仍为 32；此样本未观察到分页控件。浏览器后退恢复 `/tags/` 的 484 条链接和路由切换前采样的 2 px 滚动位置。稳定时标签未获得焦点。保留索引、详情、刷新、返回初次取样和返回稳定五张私有截图。仅核对这一个标签的页面计数，实际文章标签关系、其他标签、多标签筛选、分页及移动端仍待核验。
 
 | 功能与任务 | 路由或拟议测试环境 | 参考状态 | 证据 | 观察或待执行检查 | 后备方案 |
 | --- | --- | --- | --- | --- | --- |
@@ -81,7 +81,7 @@
 | [`F-012.drawer`](https://github.com/JerryBlackoo/starlight-theme-folio/issues/13) | `/` | `NOT_TESTED` | — | 手机展开菜单、切换路由，重新打开后用 `Esc` 关闭并检查焦点回到触发器。 | 缺真机时注明模拟视口，另测触屏。 |
 | [`F-013.tree`](https://github.com/JerryBlackoo/starlight-theme-folio/issues/14) | `/categories/` | `OBSERVED_DOM_NO_CAPTURE` | F001-REF-07 + IDX-02 + F001-CLOUD-05 | 从总览进入 `/categories/graduate-entrance/`，等待 URL 稳定后核对标题及分类路径导航。初次过早采样保留；更深层级、展开和去重计数未测。 | 用深层、空类、多归属及未分类样例检查漏项。 |
 | [`F-014.posts`](https://github.com/JerryBlackoo/starlight-theme-folio/issues/15) | `/posts/` | `OBSERVED_UI` | F001-REF-01 + IDX-02 + F001-CLOUD-03 | 本轮从桌面页头进入文章页，看到列表入口与侧栏。尚未测试翻页、刷新、返回、排序、重复项和每页条数。 | 以跨页合成数据覆盖同日和缺日期条目。 |
-| [`F-014.tags`](https://github.com/JerryBlackoo/starlight-theme-folio/issues/15) | `/tags/` | `OBSERVED_PARTIAL` | IDX-02 + F001-CLOUD-05 + F001-CLOUD-TAG-01 | 实测“线性代数”标签进入详情、刷新及历史返回。索引链接显示 32，详情有 32 个不同文章链接，刷新后相同。返回恢复 484 链接与点击前滚动位置，标签未获得焦点。 | 用合成标签复查分页、计数、历史返回焦点、多标签筛选及窄屏。 |
+| [`F-014.tags`](https://github.com/JerryBlackoo/starlight-theme-folio/issues/15) | `/tags/` | `OBSERVED_PARTIAL` | IDX-02 + F001-CLOUD-05 + F001-CLOUD-TAG-01 | 实测“线性代数”标签进入详情、刷新及历史返回。索引链接显示 32，详情有 32 个不同文章链接，刷新后相同。返回恢复 484 链接与路由切换前采样的滚动位置，标签未获得焦点。 | 用合成标签复查分页、计数、历史返回焦点、多标签筛选及窄屏。 |
 | [`F-014.archives`](https://github.com/JerryBlackoo/starlight-theme-folio/issues/15) | `/archives/` | `OBSERVED_DOM_NO_CAPTURE` | F001-REF-06 + IDX-02 + F001-CLOUD-05 | 进入归档，观察到 2026、2025、2024、2020 与未标注日期分组。打开文章、日期过滤及分页未测。 | 在合成归档中单列无日期条目，未知规则留待复核。 |
 | [`F-030.shortcut`](https://github.com/JerryBlackoo/starlight-theme-folio/issues/31) | `/`、`/search/` | `OBSERVED_PARTIAL` | IDX-01 + F001-CLOUD-05 + F001-CLOUD-KBD-01 | 首页和搜索页的就绪后复测都记录到 `BODY` 焦点。输入框存在。输入框聚焦、退出和移动端验收待办。 | 若浏览器接管快捷键，保留按键失败证据，另测点击入口。 |
 | [`F-030.query`](https://github.com/JerryBlackoo/starlight-theme-folio/issues/31) | `/search/?q={query}` | `OBSERVED_INTERACTION` | F001-REF-02 + F001-CLOUD-05 | 中文查询、合成无匹配词和清空均实际操作；清空后输入为空、URL 无查询，焦点为搜索框。连续替换仅验证最终状态，没有测试 IME 合成、响应倒序或历史返回。 | 用延迟倒序的两个合成查询检查旧结果覆盖。 |
