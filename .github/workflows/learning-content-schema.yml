@@ -1,0 +1,59 @@
+name: Learning content schema
+
+on:
+  push:
+    paths:
+      - "src/content.config.ts"
+      - "src/lib/learning-content-schema.ts"
+      - "src/lib/archive-adapter.ts"
+      - "tests/learning-content-schema.test.ts"
+      - "tests/archive-adapter.test.ts"
+      - ".github/workflows/learning-content-schema.yml"
+  pull_request:
+    paths:
+      - "src/content.config.ts"
+      - "src/lib/learning-content-schema.ts"
+      - "src/lib/archive-adapter.ts"
+      - "tests/learning-content-schema.test.ts"
+      - "tests/archive-adapter.test.ts"
+      - ".github/workflows/learning-content-schema.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  schema:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.4.4"
+      - name: Install fixed dependencies
+        run: bun install --frozen-lockfile
+      - name: Check source contract and application schema
+        run: node --test tests/archive-adapter.test.ts tests/learning-content-schema.test.ts
+      - name: Typecheck application and tests explicitly
+        run: >-
+          node node_modules/typescript/bin/tsc --ignoreConfig --noEmit --strict
+          --skipLibCheck --target ES2022 --module ESNext --moduleResolution Bundler
+          --allowImportingTsExtensions --types node,astro/client
+          src/content.config.ts src/lib/learning-content-schema.ts
+          tests/learning-content-schema.test.ts
+      - name: Repository static gates
+        run: |
+          bun run format:check
+          bun run lint
+          bun run check
+          bun run check:docs
+      - name: Verify package and original application build
+        run: |
+          npm pack --dry-run --workspace starlight-theme-folio
+          bun run build

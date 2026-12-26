@@ -53,3 +53,32 @@ bun run format:check
 The public tests construct original synthetic inputs with reserved `example.invalid` URLs. The producer-side reference contract and its original test package are independently replayed in a private cloud test environment; do not copy private producer files or real study materials to this public fork. The cross-repository replay and acceptance evidence must correspond to the exact producer version and consumer commit. No reference screenshot is asserted for this non-UI work. The F-004 dependency, independent acceptance, and all applicable visual/CI gates remain in force.
 
 Rollback: revert only this contract reader, its synthetic test file, and this documentation section. No imported data, stored content or previous application configuration is changed.
+
+## F-007 application content schema
+
+The root application's `src/content.config.ts` now composes the existing Starlight `docsSchema` and Folio `folioSchema` through `src/lib/learning-content-schema.ts`. The publishable theme schema and all its defaults remain unchanged. Original local pages have the same parsed fields and defaults as before; they acquire no invented source, author, date, category or count.
+
+Imported front matter uses a complete optional group. If one of these five fields is present, all five must be present:
+
+| Field | Meaning |
+| --- | --- |
+| `sourceId` | The original document ID in the validated exchange package. |
+| `sourceUrl` | The exact HTTPS source locator, without credentials, query or fragment; it is not fetched. |
+| `datasetVersion` | The independently pinned dataset version. |
+| `categoryPath` | Every assigned root-to-leaf path, represented as an array of arrays of stable category IDs. Multiple memberships remain separate. An empty outer array means no assigned categories in that snapshot. |
+| `questionCount` | The number of distinct registered question IDs with an occurrence in this document in this dataset, or `null` when unavailable or ineligible. It is not the original document's total question count. Zero means no registered question identities, not an assertion that the source contains no questions. |
+
+All imported entries must explicitly set `pagefind: false`. A front matter field is not publication or search permission, and this change does not connect imported records to a search index. The later renderer and search work must independently satisfy their own source and permission gates. Manual local pages keep Starlight's original `pagefind` behavior.
+
+`projectArchiveDocumentMetadata(files, pin, documentId)` reruns the original F-005 validator against the complete owned input bytes and an independently obtained pin before mapping an included document. It rejects omitted or absent documents and returns only frozen metadata, never body bytes, assets, an executable component, or invented front matter. It preserves all assigned paths, counts repeated occurrences of one question only once, and uses `null` for the count when the document has no verified full-text eligibility. This application consumer limits one document to 64 assigned paths and 64 levels per path; larger valid wire packages are rejected for explicit follow-up rather than silently truncated. F-006 staging does not automatically activate an Astro collection through this helper.
+
+The original synthetic tests compare the composed schema with the actual previous schema, exercise the original wire validator, and cover complete and partial metadata, public/private and hash/version boundaries, multiple categories, duplicate occurrences, unknown counts, and both category limits. Run:
+
+```sh
+node --test tests/archive-adapter.test.ts tests/learning-content-schema.test.ts
+node node_modules/typescript/bin/tsc --ignoreConfig --noEmit --strict --skipLibCheck --target ES2022 --module ESNext --moduleResolution Bundler --allowImportingTsExtensions --types node,astro/client src/content.config.ts src/lib/learning-content-schema.ts tests/learning-content-schema.test.ts
+```
+
+The explicit TypeScript invocation is necessary because the inherited root `tsconfig.json` includes theme files, not application files or these tests. TypeScript 6 requires `--ignoreConfig` when files are supplied directly. The dedicated workflow also runs the unchanged repository gates, package dry-run and original application build. This is non-UI work: no new reference screenshots, browser sessions, source downloads, study records, deployment or full Issue acceptance are claimed. F-005 and the original browser/visual prerequisites remain open.
+
+Rollback: restore the previous `src/content.config.ts` and remove this schema helper, its tests, its dedicated workflow and this documentation section together. There is no stored-data migration or change to theme-package defaults.
