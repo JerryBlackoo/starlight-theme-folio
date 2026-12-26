@@ -1,0 +1,16 @@
+# 由 scripts/i18n-check.mjs --write 生成，不要手改。
+source: zh
+en: docs/private-fixture-preview.en.md
+sections:
+  s0:
+    zh: "f07932b3bba55ba6"
+    en: "34bb86bd0b81cbd4"
+  s1:
+    zh: "40518e555db814a4"
+    en: "56b789448d5598b9"
+  s2:
+    zh: "9ed208de74944f8c"
+    en: "407b5ba8c16fb207"
+  s3:
+    zh: "371cf89b3b0aa1cf"
+    en: "6f11af1d7618a1e3"

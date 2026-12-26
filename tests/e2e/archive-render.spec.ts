@@ -169,7 +169,12 @@ if (before) {
     const indexedUrls = indexRecords
       .map(row => new URL(row.url, "http://127.0.0.1:4173").pathname)
       .sort();
-    expect(indexedUrls).toEqual(["/fixtures/reading/"]);
+    // Exact combined original public fixture routes. Withheld archive pages remain absent.
+    expect(indexedUrls).toEqual([
+      "/fixtures/catalog-dated/",
+      "/fixtures/catalog-undated/",
+      "/fixtures/reading/",
+    ]);
     const indexedPayload = JSON.stringify(indexRecords)
       .replace(/<[^>]*>/gu, "")
       .replace(/\\[nrt]/gu, " ")

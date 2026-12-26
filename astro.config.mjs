@@ -34,8 +34,8 @@ export default defineConfig({
           mindmap: true,
           categories: {
             tree: [{ path: "fixtures", name: "Synthetic samples" }],
-            // The app reserves /posts/ for its paginated aggregate, not document content.
-            skipTopLevel: ["posts"],
+            // Keep application-owned article and mistake views outside document categories.
+            skipTopLevel: ["posts", "mistakes"],
             onUncategorized: "error",
           },
           nav: learningHeaderLinks,

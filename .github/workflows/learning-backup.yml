@@ -18,6 +18,7 @@ jobs:
     timeout-minutes: 15
     env:
       FOLIO_BACKUP_SCREENSHOT: /tmp/folio-learning-backup-synthetic.png
+      FOLIO_BACKUP_OVERLAP_SCREENSHOT: /tmp/folio-learning-backup-conflict.png
     steps:
       - uses: actions/checkout@v4
         with:
@@ -39,6 +40,11 @@ jobs:
           git rev-parse HEAD > "$RUNNER_TEMP/folio-backup-source.txt"
           git rev-parse HEAD^{tree} >> "$RUNNER_TEMP/folio-backup-source.txt"
           bun install --frozen-lockfile
+          bun run format:check
+          bun run lint
+          bun run check
+          bun run check:docs
+          npm pack --dry-run --workspace packages/starlight-theme-folio
           node node_modules/typescript/bin/tsc --ignoreConfig --noEmit --target ES2022 --module ESNext --moduleResolution bundler --strict --skipLibCheck --lib ES2022,DOM src/lib/learning/storage.ts
           bun run build
       - name: Install existing frozen browser harness
@@ -69,6 +75,7 @@ jobs:
           name: folio-learning-backup-synthetic
           path: |
             ${{ env.FOLIO_BACKUP_SCREENSHOT }}
+            ${{ env.FOLIO_BACKUP_OVERLAP_SCREENSHOT }}
             ${{ runner.temp }}/folio-backup-source.txt
           if-no-files-found: error
           retention-days: 7

@@ -24,6 +24,8 @@ These linked pages contain **original synthetic study samples**. The archive sou
 ## Study and reference
 
 - [Personal note](/fixtures/learning-note/) — save a sample note and learning marks in this browser.
+- [Wrongbook](/mistakes/) — browser-local mistake states and exact source links.
+- [Local backup](/fixtures/learning-backup/) — explicit local export and reviewed restore.
 - [Vocabulary workstation](/fixtures/word-atlas/) — original vocabulary and local training controls.
 - [Recitation player](/fixtures/recitation/) — original sentences, saved position, and local-device voice capability or manual fallback.
 - [Visual study](/fixtures/visual-study/) — original diagrams and accessible fallback.

@@ -1,0 +1,233 @@
+<section class="not-content folio-wrongbook" data-folio-wrongbook>
+  <h2>Local mistake records</h2>
+  <p>
+    Review recorded states from this browser. A source link is available only for an exact known
+    source occurrence.
+  </p>
+  <div class="folio-wrongbook-counts">
+    <span>All: <strong data-wrongbook-total>—</strong></span>
+    <span>Open: <strong data-wrongbook-open>—</strong></span>
+    <span>Resolved: <strong data-wrongbook-resolved>—</strong></span>
+  </div>
+  <div class="folio-wrongbook-filters" role="group" aria-label="Filter by recorded state">
+    <button type="button" data-wrongbook-filter="all" aria-pressed="true">All</button>
+    <button type="button" data-wrongbook-filter="open" aria-pressed="false">Open</button>
+    <button type="button" data-wrongbook-filter="resolved" aria-pressed="false">Resolved</button>
+  </div>
+  <label class="folio-wrongbook-search"
+    >Search question ID or known source <input data-wrongbook-search type="search" /></label
+  >
+  <p data-wrongbook-status role="status" aria-live="polite">Reading local records…</p>
+  <ul data-wrongbook-list class="folio-wrongbook-list"></ul>
+</section>
+
+<script>
+  import { openLearningStorage } from "../lib/learning/storage";
+  import type { MistakeRecord } from "../lib/learning/storage";
+  import { findWrongbookFixtureSource } from "../lib/learning/wrongbook-fixture";
+
+  const mounted = new WeakSet<HTMLElement>();
+  type Source = NonNullable<ReturnType<typeof findWrongbookFixtureSource>>;
+  interface Row {
+    record: MistakeRecord;
+    source?: Source;
+  }
+
+  async function mount(root: HTMLElement) {
+    if (mounted.has(root)) return;
+    mounted.add(root);
+    const total = root.querySelector<HTMLElement>("[data-wrongbook-total]");
+    const open = root.querySelector<HTMLElement>("[data-wrongbook-open]");
+    const resolved = root.querySelector<HTMLElement>("[data-wrongbook-resolved]");
+    const search = root.querySelector<HTMLInputElement>("[data-wrongbook-search]");
+    const status = root.querySelector<HTMLElement>("[data-wrongbook-status]");
+    const list = root.querySelector<HTMLUListElement>("[data-wrongbook-list]");
+    const buttons = Array.from(root.querySelectorAll<HTMLButtonElement>("[data-wrongbook-filter]"));
+    if (!total || !open || !resolved || !search || !status || !list) return;
+    let records: Row[] = [];
+    let filter = "all";
+    const listeners = new AbortController();
+    const options = { signal: listeners.signal };
+    const element = (tag: "li" | "div" | "p" | "span", text?: string) => {
+      const node = document.createElement(tag);
+      if (text !== undefined) node.textContent = text;
+      return node;
+    };
+    function render() {
+      const query = search?.value.trim().toLowerCase() ?? "";
+      const visible = records.filter(
+        ({ record, source }) =>
+          (filter === "all" || record.state === filter) &&
+          [record.questionId, record.contentRevision, source?.prompt ?? ""]
+            .join(" ")
+            .toLowerCase()
+            .includes(query)
+      );
+      const limited = visible.slice(0, 100);
+      const fragment = document.createDocumentFragment();
+      for (const { record, source } of limited) {
+        const card = element("li");
+        card.className = "folio-wrongbook-card";
+        card.dataset.wrongbookRow = "";
+        const title = element("div", source?.prompt ?? record.questionId);
+        title.className = "folio-wrongbook-title";
+        const state = element("span", record.state === "open" ? "Open" : "Resolved");
+        state.className = "folio-wrongbook-state";
+        const identity = element("p", record.questionId + " / " + record.contentRevision);
+        identity.className = "folio-wrongbook-identity";
+        card.append(title, state, identity);
+        if (source) {
+          const link = document.createElement("a");
+          // Only the exact authored local fixture pointer; never a stored URL.
+          link.href = source.href;
+          link.textContent = "Open source question";
+          card.append(link);
+        } else {
+          card.append(element("p", "Source location unavailable for this occurrence."));
+        }
+        fragment.append(card);
+      }
+      list?.replaceChildren(fragment);
+      if (status) {
+        status.textContent = visible.length
+          ? "Showing " + limited.length + " of " + visible.length + " matching records."
+          : records.length
+            ? "No matching mistakes."
+            : "No local mistake records yet.";
+      }
+    }
+    let store;
+    try {
+      store = await openLearningStorage();
+      const mistakes = await store.listMistakes();
+      // Only an exact attempt ID and matching source-bound identity can
+      // justify a link. Do not read or display the stored answer response.
+      for (const record of mistakes) {
+        const attempt = await store.getAttempt(record.latestAttemptId);
+        const source =
+          attempt &&
+          attempt.questionId === record.questionId &&
+          attempt.contentRevision === record.contentRevision
+            ? findWrongbookFixtureSource(
+                record.questionId,
+                record.contentRevision,
+                attempt.occurrenceId
+              )
+            : undefined;
+        records.push({ record, source });
+      }
+      store.close();
+      if (!root.isConnected) return;
+      records.sort((a, b) => b.record.updatedAt - a.record.updatedAt);
+      total.textContent = String(records.length);
+      open.textContent = String(records.filter(row => row.record.state === "open").length);
+      resolved.textContent = String(records.filter(row => row.record.state === "resolved").length);
+      render();
+    } catch {
+      store?.close();
+      status.textContent = "Local mistake records are unavailable.";
+      return;
+    }
+    buttons.forEach(button =>
+      button.addEventListener(
+        "click",
+        () => {
+          filter = button.dataset.wrongbookFilter ?? "all";
+          buttons.forEach(item => item.setAttribute("aria-pressed", String(item === button)));
+          render();
+        },
+        options
+      )
+    );
+    search.addEventListener("input", render, options);
+    document.addEventListener("astro:before-swap", () => listeners.abort(), { once: true });
+  }
+
+  function mountAll() {
+    document
+      .querySelectorAll<HTMLElement>("[data-folio-wrongbook]")
+      .forEach(root => void mount(root));
+  }
+  mountAll();
+  document.addEventListener("astro:page-load", mountAll);
+</script>
+
+<style>
+  .folio-wrongbook {
+    display: grid;
+    gap: 0.8rem;
+  }
+  .folio-wrongbook h2,
+  .folio-wrongbook p,
+  .folio-wrongbook button,
+  .folio-wrongbook label,
+  .folio-wrongbook ul {
+    margin: 0 !important;
+  }
+  .folio-wrongbook-counts {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 1rem;
+    align-items: center;
+    padding: 0.8rem;
+    border: 1px solid var(--sl-color-gray-5);
+    border-radius: 0.6rem;
+    background: var(--sl-color-gray-6);
+  }
+  .folio-wrongbook-filters {
+    display: flex;
+    gap: 0.5rem;
+    flex-wrap: wrap;
+  }
+  .folio-wrongbook-filters button {
+    padding: 0.45rem 0.75rem;
+    border: 1px solid var(--sl-color-gray-4);
+    border-radius: 0.4rem;
+    font: inherit;
+    background: var(--sl-color-bg);
+    color: var(--sl-color-text);
+  }
+  .folio-wrongbook-filters button[aria-pressed="true"] {
+    border-color: var(--sl-color-accent);
+    background: var(--sl-color-accent-low);
+  }
+  .folio-wrongbook-search input {
+    display: block;
+    box-sizing: border-box;
+    width: 100%;
+    padding: 0.45rem;
+    border: 1px solid var(--sl-color-gray-4);
+    border-radius: 0.4rem;
+    color: var(--sl-color-text);
+    background: var(--sl-color-bg);
+    font: inherit;
+  }
+  .folio-wrongbook-list {
+    padding: 0;
+    list-style: none;
+    display: grid;
+    gap: 0.75rem;
+  }
+  .folio-wrongbook-card {
+    display: grid;
+    gap: 0.4rem;
+    border: 1px solid var(--sl-color-gray-5);
+    border-radius: 0.6rem;
+    background: var(--sl-color-gray-6);
+    padding: 0.8rem;
+    overflow-wrap: anywhere;
+  }
+  .folio-wrongbook-title {
+    font-weight: 600;
+  }
+  .folio-wrongbook-state {
+    width: fit-content;
+    padding: 0.15rem 0.45rem;
+    border: 1px solid var(--sl-color-gray-4);
+    border-radius: 1rem;
+  }
+  .folio-wrongbook-identity {
+    color: var(--sl-color-gray-2);
+    font-size: 0.9rem;
+  }
+</style>

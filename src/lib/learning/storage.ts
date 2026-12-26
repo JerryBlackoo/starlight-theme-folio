@@ -315,12 +315,38 @@ function planBackupMerge(current: LearningBackup, incoming: LearningBackup) {
     return insert;
   }
   const exact = <T>(a: T, b: T) => JSON.stringify(a) === JSON.stringify(b);
-  return {
-    summary,
-    attempts: compare(current.attempts, incoming.attempts, row => row.attemptId, sameAttempt),
-    mistakes: compare(current.mistakes, incoming.mistakes, revisionKey, exact),
-    notes: compare(current.notes, incoming.notes, revisionKey, exact),
-  };
+  const attempts = compare(current.attempts, incoming.attempts, row => row.attemptId, sameAttempt);
+  const mistakes = compare(current.mistakes, incoming.mistakes, revisionKey, exact);
+  const notes = compare(current.notes, incoming.notes, revisionKey, exact);
+
+  // A graded attempt and its mistake state describe one history. Adding a
+  // separate graded history under the same revision could require changing
+  // an existing mistake, which a merge-only restore cannot do.
+  const sourceAttemptIds = new Set(incoming.attempts.map(row => row.attemptId));
+  const localGradedRevisions = new Set(
+    current.attempts
+      .filter(row => row.result !== "ungraded" && !sourceAttemptIds.has(row.attemptId))
+      .map(revisionKey)
+  );
+  const localMistakes = new Map(current.mistakes.map(row => [revisionKey(row), row]));
+  const incomingMistakes = new Set(incoming.mistakes.map(revisionKey));
+  const attemptConflicts = attempts.filter(row => {
+    if (row.result === "ungraded") return false;
+    const key = revisionKey(row);
+    const localMistake = localMistakes.get(key);
+    if (localGradedRevisions.has(key)) return true;
+    // A restore cannot advance the pointer on an existing mistake. It also
+    // cannot add an incorrect attempt with no mistake in either snapshot.
+    return localMistake
+      ? row.submittedAt >= localMistake.updatedAt
+      : row.result === "incorrect" && !incomingMistakes.has(key);
+  });
+  const conflicts =
+    attemptConflicts.length +
+    mistakes.filter(row => localGradedRevisions.has(revisionKey(row))).length;
+  summary.newRecords -= conflicts;
+  summary.conflictingRecords += conflicts;
+  return { summary, attempts, mistakes, notes };
 }
 
 export class LearningStorage {

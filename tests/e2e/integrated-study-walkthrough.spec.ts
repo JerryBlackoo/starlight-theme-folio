@@ -20,6 +20,8 @@ test("Integrated study desk, practice, stable search and local note", async ({ p
     ["Article catalog", "/posts/"],
     ["Question search", "/fixtures/question-search/"],
     ["Personal note", "/fixtures/learning-note/"],
+    ["Wrongbook", "/mistakes/"],
+    ["Local backup", "/fixtures/learning-backup/"],
     ["Vocabulary workstation", "/fixtures/word-atlas/"],
     ["Recitation player", "/fixtures/recitation/"],
     ["Visual study", "/fixtures/visual-study/"],

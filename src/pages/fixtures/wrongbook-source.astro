@@ -1,0 +1,28 @@
+---
+import StarlightPage from "@astrojs/starlight/components/StarlightPage.astro";
+import { wrongbookFixtureSources } from "../../lib/learning/wrongbook-fixture";
+---
+
+<StarlightPage
+  frontmatter={{
+    title: "Original review fixture questions",
+    description: "Two original arithmetic questions with exact source anchors.",
+    pagefind: false,
+    prev: false,
+    next: false,
+    head: [{ tag: "meta", attrs: { name: "robots", content: "noindex, nofollow" } }],
+  }}
+>
+  {
+    wrongbookFixtureSources.map(source => (
+      <section>
+        <h2 id={source.href.split("#")[1]}>{source.prompt}</h2>
+        <details data-answer>
+          <summary>Answer</summary>
+          <p>{source.sourceAnswer}</p>
+        </details>
+      </section>
+    ))
+  }
+  <a href="/mistakes/">Back to mistakes</a>
+</StarlightPage>
