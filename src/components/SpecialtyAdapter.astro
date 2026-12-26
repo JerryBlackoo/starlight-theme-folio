@@ -1,0 +1,62 @@
+---
+import { resolveInteractiveAdapter } from "../lib/interactive-adapters";
+
+interface Props {
+  descriptor: unknown;
+}
+
+const result = resolveInteractiveAdapter(Astro.props.descriptor);
+const localBase = import.meta.env.BASE_URL.replace(/\/$/, "");
+---
+
+<section class="folio-specialty-adapter not-content" data-folio-specialty={result.status}>
+  {
+    result.status === "local" ? (
+      <>
+        <p>
+          <strong>已支持</strong>：使用现有本地原创示例。
+        </p>
+        <a class="folio-specialty-link" href={localBase + result.route}>
+          打开本地专项示例
+        </a>
+      </>
+    ) : result.status === "reference-only" ? (
+      <>
+        <p>
+          <strong>暂未适配</strong>：数构实验室属于原站专项交互，当前不执行其程序。
+        </p>
+        <p>
+          原站相对路由：<code>{result.locator}</code>
+        </p>
+        <small>只保留公开来源定位，不自动访问或嵌入原站。</small>
+      </>
+    ) : (
+      <>
+        <p>
+          <strong>不支持</strong>：该声明未登记或格式不符合约定。
+        </p>
+        <small>不执行未知组件，不生成外部链接；请暂用合法的普通 Markdown 内容。</small>
+      </>
+    )
+  }
+</section>
+
+<style>
+  .folio-specialty-adapter {
+    display: grid;
+    gap: 0.65rem;
+    padding: 0.9rem 1rem;
+    border: 1px solid var(--folio-border, var(--sl-color-gray-5));
+    border-radius: 0.6rem;
+    background: var(--folio-surface, var(--sl-color-bg));
+  }
+  .folio-specialty-adapter p,
+  .folio-specialty-adapter small,
+  .folio-specialty-adapter a {
+    margin: 0 !important;
+  }
+  .folio-specialty-link {
+    justify-self: start;
+    color: var(--sl-color-text-accent);
+  }
+</style>
