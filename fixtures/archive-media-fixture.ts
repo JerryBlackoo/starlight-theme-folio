@@ -14,9 +14,11 @@ const pngMedia = "image/png";
 
 export async function fixture({
   svgSource = vector,
+  heldSvgSource = svgSource,
   pngBytes,
 }: {
   svgSource?: Uint8Array;
+  heldSvgSource?: Uint8Array;
   pngBytes?: Uint8Array;
 } = {}) {
   const png =
@@ -30,7 +32,7 @@ export async function fixture({
   const inputs = [
     ["asset-svg", svgSource, svgMedia, true],
     ["asset-svg-copy", svgSource, svgMedia, true],
-    ["asset-unreleased", svgSource, svgMedia, true],
+    ["asset-unreleased", heldSvgSource, svgMedia, true],
     ["asset-denied", svgSource, svgMedia, false],
     ["asset-png", png, pngMedia, true],
   ] as const;
@@ -99,6 +101,8 @@ export async function fixture({
   const vectorAudit = await auditArchiveSvgAssets(files, pin);
   const pngAudit = await auditArchivePngAssets(files, pin);
   const svgProof = vectorAudit.assets.find(asset => asset.assetId === "asset-svg");
+  const heldProof = vectorAudit.assets.find(asset => asset.assetId === "asset-unreleased");
+  assert.equal(heldProof?.state, "sanitized-svg");
   const pngProof = pngAudit.assets.find(asset => asset.assetId === "asset-png");
   assert.equal(svgProof?.state, "sanitized-svg");
   assert.equal(pngProof?.state, "normalized-png");
@@ -109,12 +113,13 @@ export async function fixture({
 
   const approvalFor = (assetId: string, normalizedOverride?: string): ArchiveDerivativeApproval => {
     const isPng = assetId === "asset-png";
+    const isHeld = assetId === "asset-unreleased";
+    const proof = isPng ? pngProof : isHeld ? heldProof : svgProof;
     return {
       assetId,
       resourceVersion: "v2",
-      originalSha256: hash(isPng ? png : svgSource),
-      normalizedSha256:
-        normalizedOverride ?? (isPng ? pngProof.normalizedSha256 : svgProof.normalizedSha256),
+      originalSha256: hash(isPng ? png : isHeld ? heldSvgSource : svgSource),
+      normalizedSha256: normalizedOverride ?? proof.normalizedSha256,
       evidenceId: "proof-approved-synthetic-release",
       profile: isPng ? "normalized-png-v1" : "static-svg-v1",
       redistributeDerivative: true,
@@ -126,5 +131,5 @@ export async function fixture({
       packageManifestSha256: manifestSha256,
       assets: approved,
     });
-  return { files, pin, approvalFor, releaseBytes };
+  return { files, pin, approvalFor, releaseBytes, heldProof };
 }

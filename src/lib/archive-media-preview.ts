@@ -11,6 +11,11 @@ const diagram = Buffer.from(
     "</svg>"
 );
 
+const heldDiagram = Buffer.from(
+  '<svg height="120" width="240" xmlns="http://www.w3.org/2000/svg">' +
+    '<rect fill="#dc2626" height="46" width="92" x="19" y="22"></rect></svg>'
+);
+
 async function createPreview() {
   const width = 240;
   const height = 120;
@@ -27,9 +32,10 @@ async function createPreview() {
   const pngBytes = await sharp(raw, { raw: { width, height, channels: 3 } })
     .png()
     .toBuffer();
-  const { files, pin, approvalFor, releaseBytes } = await fixture({
+  const { files, pin, approvalFor, releaseBytes, heldProof } = await fixture({
     pngBytes,
     svgSource: diagram,
+    heldSvgSource: heldDiagram,
   });
   const approvedIds = ["asset-png", "asset-svg"] as const;
   const receipt = releaseBytes(approvedIds.map(id => approvalFor(id)));
@@ -47,7 +53,12 @@ async function createPreview() {
     };
   });
   const withheld = byId.get("asset-unreleased");
-  if (withheld?.localUrl !== null || withheld.state !== "not-approved") {
+  if (
+    withheld?.localUrl !== null ||
+    withheld.state !== "not-approved" ||
+    heldProof.normalizedSha256 !== hash(heldDiagram) ||
+    release.files.some(file => file.sha256 === heldProof.normalizedSha256)
+  ) {
     throw new Error("Unapproved fixture media must stay held");
   }
   return { images, files: release.files, held: withheld.state };

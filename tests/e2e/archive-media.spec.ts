@@ -55,17 +55,27 @@ if (before) {
     const held = region.locator('[data-folio-media-held="not-approved"]');
     await expect(held).toHaveText("Release approval required");
     await expect(held.locator("a, img")).toHaveCount(0);
-    const absent = await page.request.get("/archive-media/" + "0".repeat(64) + ".png");
+    const heldSource =
+      '<svg height="120" width="240" xmlns="http://www.w3.org/2000/svg">' +
+      '<rect fill="#dc2626" height="46" width="92" x="19" y="22"></rect></svg>';
+    const withheldPath = "/archive-media/" + hash(Buffer.from(heldSource)) + ".svg";
+    const absent = await page.request.get(withheldPath);
     expect(absent.status()).toBe(404);
     expect(
       await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)
     ).toBeLessThanOrEqual(1);
     await capture(page, testInfo, "F010.media", "ready");
 
-    await region.getByRole("link", { name: "Open approved PNG" }).click();
-    await expect(page).toHaveURL(/\/archive-media\/[a-f0-9]{64}\.png$/u);
-    await page.goBack();
-    await expect(page).toHaveURL(/\/fixtures\/archive-media\/preview\/$/u);
+    for (const format of ["PNG", "SVG"]) {
+      const link = region.getByRole("link", { name: "Open approved " + format });
+      const href = await link.getAttribute("href");
+      expect(href).toMatch(/^\/archive-media\/[a-f0-9]{64}\.(?:png|svg)$/u);
+      const destination = new URL(href!, page.url()).href;
+      await link.click();
+      await expect(page).toHaveURL(destination);
+      await page.goBack();
+      await expect(page).toHaveURL(/\/fixtures\/archive-media\/preview\/$/u);
+    }
     await page.reload();
     await expect(page.locator("html")).toHaveAttribute("data-theme", palette(testInfo));
     await expect(held).toHaveText("Release approval required");
