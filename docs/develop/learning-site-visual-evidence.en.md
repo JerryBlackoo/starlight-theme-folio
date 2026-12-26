@@ -6,7 +6,7 @@ English | [中文](learning-site-visual-evidence.md)
 
 This facility implements the synthetic-page demonstration in F-042 T-042. It reuses the [F-041 browser facility](learning-site-browser-tests.en.md) and runs the same collector against actual baseline and candidate checkouts to produce reference, before and after captures. The reference is explicitly `synthetic-baseline`, using original synthetic prose and theme assets covered by the repository license register.
 
-This infrastructure does not change the theme or synthetic pages. The real reference captures in F-001, the rights boundary in F-003 and other prerequisites remain outstanding. Unavailable access, missing images and failed actions must remain explicit; this workflow accepts no external reference URL and offers no access or rights bypass. Existing real-reference observations, private captures and learning records must remain outside this artifact.
+This infrastructure does not change the theme or synthetic pages. The real reference investigation in F-001 and the complete visual/interaction baseline and rights boundary in F-003 remain outstanding. Unavailable access, missing images and failed actions must remain explicit; this workflow accepts no external reference URL and offers no access or rights bypass. Existing real-reference observations, private captures and learning records must remain outside this artifact.
 
 The current matrix contains four desktop/mobile and light/dark projects. Green, cream, other browsers and the full feature matrix remain future scope. F-043 visual differences and failure injection, and F-044 independent merge gates, remain separate. The Issue stays open until independent acceptance and prerequisite completion are recorded.
 
