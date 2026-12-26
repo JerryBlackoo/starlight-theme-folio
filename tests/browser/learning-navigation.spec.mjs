@@ -31,6 +31,49 @@ async function noHorizontalOverflow(page) {
   ).toBeLessThanOrEqual(1);
 }
 
+async function visibleHeaderFits(page, info, step) {
+  const geometry = await page.locator("[data-folio-header-root]").evaluate(header => {
+    const clip = header.querySelector(".title-wrapper").getBoundingClientRect();
+    const links = [...header.querySelectorAll(".folio-site-nav a")]
+      .filter(link => link.getClientRects().length > 0)
+      .map(link => {
+        const rect = link.getBoundingClientRect();
+        return { label: link.textContent.trim(), left: rect.left, right: rect.right };
+      });
+    const controls = [
+      ...header.querySelectorAll(
+        "[data-answers-toggle], .folio-search-link, [data-folio-theme-trigger]"
+      ),
+    ]
+      .filter(control => control.getClientRects().length > 0)
+      .map(control => {
+        const rect = control.getBoundingClientRect();
+        return { label: control.getAttribute("aria-label"), left: rect.left, right: rect.right };
+      });
+    return {
+      clipLeft: clip.left,
+      clipRight: clip.right,
+      width: window.innerWidth,
+      links,
+      controls,
+    };
+  });
+  await info.attach(step, {
+    body: Buffer.from(JSON.stringify(geometry, null, 2)),
+    contentType: "application/json",
+  });
+  expect(
+    geometry.links.filter(
+      link => link.left < geometry.clipLeft - 1 || link.right > geometry.clipRight + 1
+    ),
+    "Visible navigation labels must fit inside the real clipping container"
+  ).toEqual([]);
+  expect(
+    geometry.controls.filter(control => control.left < -1 || control.right > geometry.width + 1),
+    "Visible reading controls must fit inside the viewport"
+  ).toEqual([]);
+}
+
 test("@F012.navigation actual destinations, current state and history", async ({ page }, info) => {
   test.setTimeout(60_000);
   await page.goto("/");
@@ -62,6 +105,23 @@ test("@F012.navigation actual destinations, current state and history", async ({
     await page.keyboard.press("Enter");
     await expect(toggle(page)).toHaveAttribute("aria-expanded", "true");
     await page.keyboard.press("Escape");
+  }
+
+  if (!mobile(page)) {
+    for (const label of headerLabels) {
+      const destination = destinations.find(item => item.label === label);
+      await page.goto("/");
+      await page.locator(".folio-site-nav").getByRole("link", { name: label, exact: true }).click();
+      await expect(page).toHaveURL(url => url.pathname === destination.href);
+      await expect(
+        page.getByRole("heading", { name: destination.heading, exact: true })
+      ).toBeVisible();
+      await expect(
+        page.locator(".folio-site-nav").getByRole("link", { name: label, exact: true })
+      ).toHaveAttribute("aria-current", "page");
+      if (label === "Tags" || label === "Archives")
+        await capture(page, info, `F012.${phase}`, `header-${label.toLowerCase()}`);
+    }
   }
 
   for (const destination of expected.slice(1)) {
@@ -178,5 +238,23 @@ test("@F012.navigation widths around the real shell breakpoints", async ({ page 
       expect(geometry.every(item => item.inside && item.width > 0)).toBe(true);
     }
     await capture(page, info, `F012.${phase}`, `width-${width}`, { fullPage: false });
+
+    // Reading adds the answer controls and compact TOC that are absent on Home.
+    await page.goto("/fixtures/reading/");
+    await expect(page.locator("[data-answers-toggle]")).toBeVisible();
+    await noHorizontalOverflow(page);
+    await capture(page, info, `F012.${phase}`, `reading-width-${width}`, { fullPage: false });
+    await visibleHeaderFits(page, info, `reading-header-geometry-${width}`);
+    if (width === 800 || width === 1151) {
+      await page.mouse.wheel(0, 600);
+      const summary = page.locator("#starlight__on-this-page--mobile");
+      await expect(summary).toBeVisible();
+      await summary.click();
+      await expect(page.locator("#starlight__mobile-toc")).toHaveAttribute("open", "");
+      await capture(page, info, `F012.${phase}`, `reading-toc-width-${width}`, { fullPage: false });
+      await page.keyboard.press("Escape");
+      await expect(page.locator("#starlight__mobile-toc")).not.toHaveAttribute("open", /.*/);
+      await expect(summary).toBeFocused();
+    }
   }
 });
