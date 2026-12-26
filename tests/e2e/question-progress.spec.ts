@@ -29,6 +29,7 @@ test("@F023 the answer overview follows checks, review and reset", async ({ page
   await first.getByRole("link", { name: "Question 1", exact: true }).click();
   await expect(page).toHaveURL(/#fixture-study-even$/u);
   const choice = page.locator("#fixture-study-even");
+  await expect(choice).toBeInViewport();
   await choice.getByRole("radio", { name: "A. 3", exact: true }).check();
   await choice.getByRole("button", { name: "Check source answer" }).click();
   await expect(first.locator("[data-folio-summary-state]")).toHaveText("Differs from source");
@@ -44,6 +45,8 @@ test("@F023 the answer overview follows checks, review and reset", async ({ page
   await expect(status).toHaveText(
     "2 of 7 checked. 0 match, 1 differ, 1 need review, 0 self-assessed."
   );
+  await written.getByRole("button", { name: "Needs review", exact: true }).click();
+  await expect(review.locator("[data-folio-summary-state]")).toHaveText("Needs review");
   await written.getByRole("button", { name: "Understood", exact: true }).click();
   await expect(review.locator("[data-folio-summary-state]")).toHaveText("Self-assessed");
   await expect(status).toHaveText(

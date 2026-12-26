@@ -180,6 +180,7 @@ const kindLabel = {
       )
     );
     const updateProgress = (id: string, status: QuestionProgressStatus) => {
+      if (statuses.get(id) === status) return;
       statuses.set(id, status);
       const row = rows.get(id);
       const label = row?.querySelector<HTMLElement>("[data-folio-summary-state]");
