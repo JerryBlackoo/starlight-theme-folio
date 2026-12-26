@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { test } from "node:test";
+import sharp from "sharp";
+import { auditArchivePngAssets } from "../src/lib/archive-adapter.ts";
 import { auditArchiveLinks, auditArchiveMarkdown } from "../src/lib/archive-link-audit.ts";
 import { scanArchiveMarkdown } from "../src/lib/archive-markdown-references.ts";
 
@@ -16,12 +18,14 @@ function fixture({
   invalidAssetHost = false,
   entryMarkdown,
   grantEntryParse = true,
+  pngAssets = [],
 }: {
   assetCatalogPath?: string;
   unauthorized?: boolean;
   invalidAssetHost?: boolean;
   entryMarkdown?: Uint8Array;
   grantEntryParse?: boolean;
+  pngAssets?: readonly { id: string; bytes: Uint8Array; parse: boolean }[];
 } = {}) {
   const objects = [
     {
@@ -42,8 +46,17 @@ function fixture({
       type: "text/plain",
     },
   ];
+  const pngParsers = new Set(pngAssets.filter(asset => asset.parse).map(asset => asset.id));
   const files = new Map<string, Uint8Array>();
-  const resources = objects.map(item => {
+  const resources = [
+    ...objects,
+    ...pngAssets.map(asset => ({
+      id: asset.id,
+      bytes: asset.bytes,
+      type: "image/png",
+      path: "/media/" + asset.id + ".png",
+    })),
+  ].map(item => {
     const sourceUrl =
       (invalidAssetHost && item.id === "asset-graphic" ? "https://127.1" : host) + item.path;
     const rightsId = "right-" + item.id;
@@ -75,6 +88,7 @@ function fixture({
           : []),
         ...(row.id === "doc-lesson" ? ["parse_body", "publish_fulltext_index"] : []),
         ...(row.id === "doc-entry" && entryMarkdown && grantEntryParse ? ["parse_body"] : []),
+        ...(pngParsers.has(row.id) ? ["parse_body"] : []),
       ],
       evidenceId: "proof-audit-fixture",
     })),
@@ -431,4 +445,105 @@ test("excludes frontmatter consistently with CommonMark line endings", () => {
       rawHtmlNodes: 0,
     });
   }
+});
+
+async function originalPng() {
+  return sharp({
+    create: { width: 2, height: 3, channels: 4, background: { r: 8, g: 131, b: 84, alpha: 0.5 } },
+  })
+    .withMetadata({ orientation: 1, exif: { IFD0: { Artist: "Synthetic private metadata" } } })
+    .png()
+    .toBuffer();
+}
+
+test("decodes and normalizes only the permitted static PNG, retaining no original image or metadata", async () => {
+  const png = await originalPng();
+  const { files, pin } = fixture({
+    pngAssets: [
+      { id: "asset-allowed-png", bytes: png, parse: true },
+      { id: "asset-without-parse", bytes: png, parse: false },
+    ],
+  });
+  const proof = await auditArchivePngAssets(files, pin);
+  const sameProof = await auditArchivePngAssets(files, pin);
+  assert.deepEqual(proof, sameProof);
+  const expected = await sharp(png)
+    .autoOrient()
+    .toColourspace("srgb")
+    .png({ compressionLevel: 6, palette: false })
+    .toBuffer();
+  const normalized = await sharp(expected).metadata();
+  assert.equal(normalized.exif, undefined);
+  assert.deepEqual(
+    proof.assets.map(asset => [asset.assetId, asset.state]),
+    [
+      ["asset-allowed-png", "normalized-png"],
+      ["asset-graphic", "svg-review"],
+      ["asset-omitted", "omitted"],
+      ["asset-recording", "unsupported-media"],
+      ["asset-unlinked", "unsupported-media"],
+      ["asset-without-parse", "no-parse-grant"],
+    ]
+  );
+  assert.deepEqual(proof.assets[0], {
+    assetId: "asset-allowed-png",
+    originalUrl: host + "/media/asset-allowed-png.png",
+    originalSha256: hash(png),
+    mediaType: "image/png",
+    delivery: "included",
+    localUrl: null,
+    state: "normalized-png",
+    width: 2,
+    height: 3,
+    normalizedBytes: expected.length,
+    normalizedSha256: hash(expected),
+  });
+  assert.notEqual(hash(png), hash(expected));
+  assert.ok(proof.assets.every(asset => asset.localUrl === null && !("bytes" in asset)));
+  assert.ok(!JSON.stringify(proof).includes("Synthetic private metadata"));
+  assert.equal(proof.manifestSha256, pin.manifestSha256);
+});
+
+test("distinguishes wrong formats, animation, bounded sizing, corrupted data and stale pins", async () => {
+  const png = await originalPng();
+  const large = Buffer.from(png);
+  large.writeUInt32BE(5000, 16);
+  const fakeAnimation = Buffer.alloc(20);
+  fakeAnimation.writeUInt32BE(8, 0);
+  fakeAnimation.write("acTL", 4);
+  fakeAnimation.writeUInt32BE(2, 8);
+  const animated = Buffer.concat([png.subarray(0, 33), fakeAnimation, png.subarray(33)]);
+  const badCrc = Buffer.from(png);
+  for (let offset = 8; offset <= badCrc.length - 12; ) {
+    const size = badCrc.readUInt32BE(offset);
+    if (badCrc.toString("latin1", offset + 4, offset + 8) === "IDAT") {
+      badCrc[offset + 8] ^= 1;
+      break;
+    }
+    offset += size + 12;
+  }
+  const samples = [
+    ["asset-animated", animated, "animation-review"],
+    ["asset-corrupt", badCrc, "decode-review"],
+    ["asset-large", large, "pixel-limit"],
+    ["asset-oversize", Buffer.alloc(4 * 1024 ** 2 + 1), "byte-limit"],
+    ["asset-trailing", Buffer.concat([png, Buffer.from("trailing marker")]), "invalid-png"],
+    ["asset-wrong", svg, "invalid-png"],
+  ] as const;
+  const { files, pin } = fixture({
+    pngAssets: samples.map(([id, bytes]) => ({ id, bytes, parse: true })),
+  });
+  const report = await auditArchivePngAssets(files, pin);
+  for (const [id, , state] of samples) {
+    const row = report.assets.find(asset => asset.assetId === id)!;
+    assert.equal(row.state, state);
+    assert.ok(!("normalizedSha256" in row));
+  }
+  await assert.rejects(
+    auditArchivePngAssets(files, { ...pin, manifestSha256: "0".repeat(64) }),
+    /manifest-pin/u
+  );
+  const changed = new Map(files);
+  changed.set("blobs/" + hash(animated), png);
+  await assert.rejects(auditArchivePngAssets(changed, pin), /blob-hash/u);
 });

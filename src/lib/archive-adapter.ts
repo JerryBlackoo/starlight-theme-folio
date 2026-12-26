@@ -4,6 +4,7 @@
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import { scanArchiveMarkdown } from "./archive-markdown-references.ts";
+import type { PngCandidate } from "./archive-png-proof.ts";
 import { isArchivePrintable } from "./archive-unicode15.ts";
 
 const VERSION = "0.1.0";
@@ -349,7 +350,7 @@ export function validateArchiveExchange(
   pin: TrustedArchivePin,
   limits?: ArchiveValidationLimits
 ) {
-  return inspectArchiveSnapshot(input, pin, limits, false).catalog;
+  return inspectArchiveSnapshot(input, pin, limits, "metadata").catalog;
 }
 
 /** @internal Only the offline link audit consumes these unrendered references. */
@@ -357,14 +358,28 @@ export function inspectArchiveMarkdown(
   input: ReadonlyMap<string, Uint8Array>,
   pin: TrustedArchivePin
 ) {
-  return inspectArchiveSnapshot(input, pin, undefined, true);
+  return inspectArchiveSnapshot(input, pin, undefined, "markdown");
+}
+
+/** Inspect static PNG proof without returning package or normalized image bytes. */
+export async function auditArchivePngAssets(
+  input: ReadonlyMap<string, Uint8Array>,
+  pin: TrustedArchivePin
+) {
+  const { catalog, pngCandidates } = inspectArchiveSnapshot(input, pin, undefined, "png");
+  const { verifyArchivePngCandidates } = await import("./archive-png-proof.ts");
+  return {
+    manifestSha256: catalog.manifestSha256,
+    datasetVersion: catalog.datasetVersion,
+    assets: await verifyArchivePngCandidates(pngCandidates),
+  };
 }
 
 function inspectArchiveSnapshot(
   input: ReadonlyMap<string, Uint8Array>,
   pin: TrustedArchivePin,
   limits: ArchiveValidationLimits | undefined,
-  scanMarkdown: boolean
+  inspection: "metadata" | "markdown" | "png"
 ) {
   const requestedSpanWork = limits?.maxOccurrenceSpanWorkBytes;
   const maxSpanWork =
@@ -613,7 +628,7 @@ function inspectArchiveSnapshot(
     referenceCount: number;
     rawHtmlNodes: number;
   }[] = [];
-  if (scanMarkdown) {
+  if (inspection === "markdown") {
     let remainingBytes = 4 * 1024 ** 2;
     const maxBodyBytes = 128 * 1024;
     const maxReferences = 20_000;
@@ -648,5 +663,26 @@ function inspectArchiveSnapshot(
       markdown.push(row);
     }
   }
-  return { catalog, markdown: freeze(markdown), references: freeze(references) };
+  const pngCandidates: PngCandidate[] = [];
+  if (inspection === "png") {
+    for (const a of [...catalog.assets].sort((left, right) =>
+      left.id < right.id ? -1 : left.id > right.id ? 1 : 0
+    )) {
+      const policy = link(rights, link(assets, a.id).rightsId);
+      const parseAllowed = a.bodyIncluded && policy.grants.includes("parse_body");
+      pngCandidates.push({
+        assetId: a.id,
+        originalUrl: a.sourceUrl,
+        originalSha256: a.blobSha256,
+        mediaType: a.mediaType,
+        delivery: a.delivery,
+        parseAllowed,
+        bytes:
+          a.mediaType === "image/png" && parseAllowed && a.blobSha256
+            ? get(`blobs/${a.blobSha256}`)
+            : null,
+      });
+    }
+  }
+  return { catalog, markdown: freeze(markdown), references: freeze(references), pngCandidates };
 }

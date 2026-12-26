@@ -118,3 +118,9 @@ node --test tests/archive-adapter.test.ts tests/learning-content-schema.test.ts 
 ```
 
 Revert the audit and its tests, and restore the F-008 helper boundary and asset projection to remove this stage.
+
+### Static PNG proof
+
+`auditArchivePngAssets(files, pin)` verifies the public package again and audits its owned, digest-verified PNG bytes. Only included PNGs with an individual `parse_body` grant are decoded. The gate checks the signature, chunk framing, dimensions and absence of animation markers before using the existing locked Sharp decoder. Sharp performs a full decode followed by a metadata-stripped sRGB PNG re-encode. The report records the original proof, re-encoded digest and size, and output dimensions. No bytes or local asset URL are returned.
+
+The scan allows 4 MiB per input, 16 MiB of inputs per run, 4,096 pixels per axis, 4 million pixels per image, 12 million pixels and 256 decode attempts per run. Invalid framing, rejected decodes, animated PNGs, unsupported media, missing grants and depleted budgets produce separate review states. The size and digest describe a derived proof under the pinned toolchain. The original package and approved grants are unchanged. Other raster formats, SVG sanitation, resource serving and browser evidence remain open. No third-party graphic is used in the tests. Revert the PNG audit stage to remove this additional proof while retaining the previous link audit.
