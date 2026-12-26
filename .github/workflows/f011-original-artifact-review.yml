@@ -20,12 +20,24 @@ jobs:
       fail-fast: false
       max-parallel: 4
       matrix:
-        mode: [available]
-        project: [desktop-light]
+        mode: [available, empty, inactive, unconfigured]
+        project: [desktop-light, desktop-dark, mobile-light, mobile-dark]
+        exclude:
+          - mode: available
+            project: desktop-light
         include:
           - mode: available
             artifact: "17899798777"
             digest: "ef05b3d1d97a954ed0810ed117b2484269a563ff71464aa4910fb564409940f7"
+          - mode: empty
+            artifact: "17899667666"
+            digest: "ee552316ae9e7c83a3ce07bc887c28ed75707719922b5220b4d99656e654984b"
+          - mode: inactive
+            artifact: "17899684245"
+            digest: "21271dd66f609e8a4339b62344b23840f1aad1c3ee7b236699b775bb44164667"
+          - mode: unconfigured
+            artifact: "17900132290"
+            digest: "d7ebb2d1f73ac996e4e0cdc883b42984773f2aec76f30f38554fe5ab287a6316"
     steps:
       - name: Read only the fixed application source
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
