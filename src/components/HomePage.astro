@@ -216,8 +216,8 @@ const introduction =
                   </div>
                 </dl>
                 <p class="folio-home-state-label">
-                  An unregistered question count does not establish that a document contains no
-                  questions.
+                  These totals include only registered questions; they do not count every question
+                  in document bodies.
                 </p>
                 <a class="folio-home-category-back" href="#folio-home-categories-heading">
                   Back to category groups
@@ -390,6 +390,15 @@ const introduction =
   .folio-home-category-back {
     justify-self: start;
     font-size: var(--sl-text-sm);
+  }
+
+  .folio-home-category-detail a {
+    color: var(--folio-accent);
+  }
+
+  .folio-home-category-detail a:focus-visible {
+    outline: 2px solid var(--folio-accent);
+    outline-offset: 3px;
   }
 
   .folio-home-category-children {
