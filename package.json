@@ -34,7 +34,10 @@
     "format": "prettier --write .",
     "lint": "eslint .",
     "test:visual:report": "node scripts/visual-report.mjs",
-    "test:visual:report:unit": "node --test tests/verification/visual-report.test.mjs"
+    "test:visual:report:unit": "node --test tests/verification/visual-report.test.mjs",
+    "test:acceptance:unit": "node --test tests/verification/acceptance-gate.test.mjs",
+    "test:acceptance:gate": "node scripts/acceptance-gate.mjs",
+    "test:acceptance:parent": "node scripts/acceptance-parent-demo.mjs"
   },
   "dependencies": {
     "starlight-theme-folio": "workspace:*"

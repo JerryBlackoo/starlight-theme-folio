@@ -1,0 +1,66 @@
+name: Folio acceptance contract demonstration
+
+on:
+  pull_request:
+    branches: [learning-site, test/f043-visual-difference-reports]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+  issues: read
+  pull-requests: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  contract-demonstration:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      FOLIO_IMPLEMENTATION_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.FOLIO_IMPLEMENTATION_HEAD }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - name: Verify unchanged application and capture inputs
+        run: |
+          git diff --exit-code 5ddcf75ae142aec851d478121a8789b47d8fe6da HEAD -- \
+            packages src examples astro.config.mjs bun.lock patches \
+            tests/e2e tests/visual playwright.config.ts playwright.visual.config.ts \
+            playwright.visual-report.config.ts scripts/visual-report.mjs \
+            scripts/visual-capture-bundle.mjs
+          node --input-type=module <<'JS'
+          import assert from "node:assert/strict";
+          import { execFileSync } from "node:child_process";
+          import { readFileSync } from "node:fs";
+          const before = JSON.parse(execFileSync("git", ["show", "5ddcf75ae142aec851d478121a8789b47d8fe6da:package.json"], { encoding: "utf8" }));
+          const after = JSON.parse(readFileSync("package.json", "utf8"));
+          delete before.scripts;
+          delete after.scripts;
+          assert.deepEqual(after, before);
+          JS
+      - name: Exercise original custody, comparison, and acceptance contracts
+        run: node --test tests/verification/visual-capture-bundle.test.mjs tests/verification/visual-report.test.mjs tests/verification/acceptance-gate.test.mjs
+      - name: Recheck immutable parent evidence and require its real rejection
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          FOLIO_ACCEPTANCE_ROOT="$RUNNER_TEMP/folio-acceptance-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          echo "FOLIO_ACCEPTANCE_ROOT=$FOLIO_ACCEPTANCE_ROOT" >> "$GITHUB_ENV"
+          node scripts/acceptance-parent-demo.mjs "$FOLIO_ACCEPTANCE_ROOT" "$FOLIO_IMPLEMENTATION_HEAD"
+      - name: Preserve actual rejection and evidence receipts
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: folio-acceptance-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/folio-acceptance-${{ github.run_id }}-${{ github.run_attempt }}/acceptance
+          if-no-files-found: error
+          retention-days: 30

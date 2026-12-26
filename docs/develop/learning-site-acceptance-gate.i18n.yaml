@@ -1,0 +1,31 @@
+# 由 scripts/i18n-check.mjs --write 生成，不要手改。
+source: zh
+en: docs/develop/learning-site-acceptance-gate.en.md
+sections:
+  s0:
+    zh: "e3b0c44298fc1c14"
+    en: "e3b0c44298fc1c14"
+  s1:
+    zh: "9a167068ab1f8d21"
+    en: "656512f8f41ab1ba"
+  s2:
+    zh: "37e3e091b40755a1"
+    en: "7a104e4cb8402cf1"
+  s3:
+    zh: "b1180870d43a283f"
+    en: "49c68ae15231c7ba"
+  s4:
+    zh: "aa2aa6fd9b61ec4b"
+    en: "65de8d33558706fd"
+  s5:
+    zh: "38f020990f95b165"
+    en: "b1cf256a83106aa5"
+  s6:
+    zh: "349767ad839aa501"
+    en: "be110f2957bd8b90"
+  s7:
+    zh: "e7365fc50887427c"
+    en: "9fcdea94da4420a3"
+  s8:
+    zh: "4e36ddcb2f27f79f"
+    en: "b4f419f686a4e50c"

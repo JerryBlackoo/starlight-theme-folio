@@ -24,6 +24,8 @@ For synthetic reference, before and after captures and the change ledger, see [`
 
 For per-feature differences, real fault detection, and repair reports, see [`learning-site-visual-reports.en.md`](learning-site-visual-reports.en.md).
 
+Per-feature acceptance, independent review, and merge blockers are described in [`learning-site-acceptance-gate.en.md`](learning-site-acceptance-gate.en.md).
+
 ```bash
 bun install
 bun run check

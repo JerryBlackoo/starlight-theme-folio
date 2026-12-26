@@ -24,6 +24,8 @@
 
 逐功能差异、真实故障检出与修复报告见 [`learning-site-visual-reports.md`](learning-site-visual-reports.md)。
 
+逐功能验收、独立审阅与合并阻塞规则见 [`learning-site-acceptance-gate.md`](learning-site-acceptance-gate.md)。
+
 ```bash
 bun install
 bun run check

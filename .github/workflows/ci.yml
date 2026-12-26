@@ -12,6 +12,7 @@ on:
         feat/f004-synthetic-learning-site,
         test/f041-cloud-browser-gates,
         test/f042-visual-capture-custody,
+        test/f043-visual-difference-reports,
       ]
 
 concurrency:
