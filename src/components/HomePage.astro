@@ -5,6 +5,9 @@ import { homepageDisplayState, loadHomepageView } from "../lib/homepage-view";
 const view = await loadHomepageView();
 const available = view.status === "available";
 const state = homepageDisplayState(view);
+const categories = available ? view.categories : [];
+const categoriesById = new Map(categories.map(category => [category.id, category]));
+const roots = categories.filter(category => category.parentId === null);
 const heading =
   state === "available"
     ? "A clear view of your study library"
@@ -40,6 +43,197 @@ const introduction =
 
   <StudyStats view={view} />
 
+  <section class="folio-home-categories" aria-labelledby="folio-home-categories-heading">
+    <h2 id="folio-home-categories-heading" tabindex="-1">Browse categories</h2>
+    {
+      available ? (
+        <>
+          <p>
+            A document can belong to more than one category. Each category includes its children;
+            the library totals above count each record once.
+          </p>
+          {roots.length || view.unclassified.counts.documents ? (
+            <nav class="folio-home-category-grid" aria-label="Library category groups">
+              {roots.map(category => (
+                <a
+                  class="folio-home-category-entry"
+                  href={`#folio-home-${category.id}`}
+                  data-folio-root-category={category.id}
+                >
+                  <h3>{category.label}</h3>
+                  <span class="folio-home-state-label">Including child categories</span>
+                  <dl class="folio-home-category-numbers">
+                    <div>
+                      <dt>Documents</dt>
+                      <dd data-folio-root-total>{category.subtree.counts.documents}</dd>
+                    </div>
+                    <div>
+                      <dt>Occurrences</dt>
+                      <dd data-folio-root-total>{category.subtree.counts.occurrences}</dd>
+                    </div>
+                    <div>
+                      <dt>Registered questions</dt>
+                      <dd data-folio-root-total>{category.subtree.counts.uniqueQuestions}</dd>
+                    </div>
+                  </dl>
+                  <span class="folio-home-category-action">
+                    View category <span aria-hidden="true">→</span>
+                  </span>
+                </a>
+              ))}
+              {view.unclassified.counts.documents > 0 && (
+                <a
+                  class="folio-home-category-entry"
+                  href="#folio-home-unclassified"
+                  data-folio-unclassified-entry
+                >
+                  <h3>Unclassified</h3>
+                  <span class="folio-home-state-label">No category assigned</span>
+                  <dl class="folio-home-category-numbers">
+                    <div>
+                      <dt>Documents</dt>
+                      <dd data-folio-root-total>{view.unclassified.counts.documents}</dd>
+                    </div>
+                    <div>
+                      <dt>Occurrences</dt>
+                      <dd data-folio-root-total>{view.unclassified.counts.occurrences}</dd>
+                    </div>
+                    <div>
+                      <dt>Registered questions</dt>
+                      <dd data-folio-root-total>{view.unclassified.counts.uniqueQuestions}</dd>
+                    </div>
+                  </dl>
+                  <span class="folio-home-category-action">
+                    View unclassified <span aria-hidden="true">→</span>
+                  </span>
+                </a>
+              )}
+            </nav>
+          ) : (
+            <p data-folio-category-state="empty">
+              No categories or unclassified documents are registered in this archive.
+            </p>
+          )}
+          <div class="folio-home-category-details">
+            {categories.map(category => (
+              <section
+                class="folio-home-category-detail"
+                id={`folio-home-${category.id}`}
+                tabindex="-1"
+                aria-labelledby={`folio-home-heading-${category.id}`}
+                data-folio-category={category.id}
+              >
+                <h3 id={`folio-home-heading-${category.id}`}>{category.label}</h3>
+                {category.parentId !== null && (
+                  <a class="folio-home-category-parent" href={`#folio-home-${category.parentId}`}>
+                    Parent: {categoriesById.get(category.parentId)!.label}
+                  </a>
+                )}
+                <div class="folio-home-category-measures">
+                  <div>
+                    <h4>Including child categories</h4>
+                    <dl class="folio-home-category-numbers">
+                      <div>
+                        <dt>Documents</dt>
+                        <dd data-folio-subtree-total>{category.subtree.counts.documents}</dd>
+                      </div>
+                      <div>
+                        <dt>Occurrences</dt>
+                        <dd data-folio-subtree-total>{category.subtree.counts.occurrences}</dd>
+                      </div>
+                      <div>
+                        <dt>Registered questions</dt>
+                        <dd data-folio-subtree-total>{category.subtree.counts.uniqueQuestions}</dd>
+                      </div>
+                    </dl>
+                  </div>
+                  <div>
+                    <h4>Assigned directly here</h4>
+                    <dl class="folio-home-category-numbers">
+                      <div>
+                        <dt>Documents</dt>
+                        <dd data-folio-direct-total>{category.direct.counts.documents}</dd>
+                      </div>
+                      <div>
+                        <dt>Occurrences</dt>
+                        <dd data-folio-direct-total>{category.direct.counts.occurrences}</dd>
+                      </div>
+                      <div>
+                        <dt>Registered questions</dt>
+                        <dd data-folio-direct-total>{category.direct.counts.uniqueQuestions}</dd>
+                      </div>
+                    </dl>
+                  </div>
+                </div>
+                {category.subtree.counts.documents === 0 && (
+                  <p class="folio-home-state-label" data-folio-empty-category>
+                    No documents in this category or its child categories.
+                  </p>
+                )}
+                {category.childCategoryIds.length > 0 && (
+                  <nav
+                    class="folio-home-category-children"
+                    aria-label={`Child categories of ${category.label}`}
+                  >
+                    {category.childCategoryIds.map(id => (
+                      <a href={`#folio-home-${id}`} data-folio-child-category={id}>
+                        {categoriesById.get(id)!.label}
+                      </a>
+                    ))}
+                  </nav>
+                )}
+                <a class="folio-home-category-back" href="#folio-home-categories-heading">
+                  Back to category groups
+                </a>
+              </section>
+            ))}
+            {view.unclassified.counts.documents > 0 && (
+              <section
+                class="folio-home-category-detail"
+                id="folio-home-unclassified"
+                tabindex="-1"
+                aria-labelledby="folio-home-unclassified-heading"
+                data-folio-unclassified
+              >
+                <h3 id="folio-home-unclassified-heading">Unclassified documents</h3>
+                <p>
+                  These documents have no assigned category. They still count in the library totals.
+                </p>
+                <dl class="folio-home-category-numbers">
+                  <div>
+                    <dt>Documents</dt>
+                    <dd data-folio-unclassified-total>{view.unclassified.counts.documents}</dd>
+                  </div>
+                  <div>
+                    <dt>Occurrences</dt>
+                    <dd data-folio-unclassified-total>{view.unclassified.counts.occurrences}</dd>
+                  </div>
+                  <div>
+                    <dt>Registered questions</dt>
+                    <dd data-folio-unclassified-total>
+                      {view.unclassified.counts.uniqueQuestions}
+                    </dd>
+                  </div>
+                </dl>
+                <p class="folio-home-state-label">
+                  An unregistered question count does not establish that a document contains no
+                  questions.
+                </p>
+                <a class="folio-home-category-back" href="#folio-home-categories-heading">
+                  Back to category groups
+                </a>
+              </section>
+            )}
+          </div>
+        </>
+      ) : (
+        <p data-folio-category-state="unavailable">
+          Category groups will appear after an archive is connected and activated.
+        </p>
+      )
+    }
+  </section>
+
   <section class="folio-home-updates" aria-labelledby="folio-home-updates-heading">
     <h2 id="folio-home-updates-heading">Recent updates</h2>
     <p class="folio-home-state-label" data-folio-update-state="unavailable">Dates unavailable</p>
@@ -72,8 +266,13 @@ const introduction =
   }
 
   .folio-home h2,
+  .folio-home h3,
+  .folio-home h4,
   .folio-home p,
-  .folio-home strong {
+  .folio-home strong,
+  .folio-home dl,
+  .folio-home dt,
+  .folio-home dd {
     margin: 0 !important;
   }
 
@@ -85,6 +284,126 @@ const introduction =
   .folio-home h2 {
     font-size: var(--sl-text-h3);
     line-height: var(--sl-line-height-headings);
+  }
+
+  .folio-home h3 {
+    font-size: var(--sl-text-h4);
+    line-height: var(--sl-line-height-headings);
+    overflow-wrap: anywhere;
+  }
+
+  .folio-home h4 {
+    font-size: var(--sl-text-sm);
+    font-weight: 600;
+  }
+
+  .folio-home-category-grid,
+  .folio-home-category-details {
+    display: grid;
+    gap: 1rem;
+    min-width: 0;
+  }
+
+  .folio-home-category-grid {
+    grid-template-columns: repeat(auto-fit, minmax(min(16rem, 100%), 1fr));
+    margin-block: 0.5rem 1rem;
+  }
+
+  .folio-home-category-details {
+    grid-template-columns: repeat(auto-fit, minmax(min(23rem, 100%), 1fr));
+    align-items: start;
+  }
+
+  .folio-home-category-entry,
+  .folio-home-category-detail {
+    display: grid;
+    gap: 0.75rem;
+    min-width: 0;
+    padding: 1rem;
+    border: 1px solid var(--folio-border);
+    border-radius: 0.75rem;
+    color: var(--folio-fg);
+    break-inside: avoid;
+    overflow-wrap: anywhere;
+  }
+
+  .folio-home-category-entry {
+    align-content: start;
+    background: var(--folio-surface);
+    text-decoration: none !important;
+  }
+
+  .folio-home-category-entry:hover,
+  .folio-home-category-detail:target {
+    border-color: var(--folio-accent);
+  }
+
+  .folio-home-category-entry:focus-visible,
+  .folio-home-category-detail:focus-visible {
+    outline: 2px solid var(--folio-accent);
+    outline-offset: 4px;
+  }
+
+  .folio-home-category-detail,
+  #folio-home-categories-heading {
+    scroll-margin-block-start: calc(var(--sl-nav-height, 3.5rem) + 1rem);
+  }
+
+  .folio-home-category-action {
+    color: var(--folio-accent);
+    font-weight: 600;
+  }
+
+  .folio-home-category-numbers {
+    display: grid;
+    gap: 0.4rem;
+    font-size: var(--sl-text-sm);
+  }
+
+  .folio-home-category-numbers > div {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: 1rem;
+  }
+
+  .folio-home-category-numbers dt {
+    color: var(--folio-muted);
+  }
+
+  .folio-home-category-numbers dd {
+    font-variant-numeric: tabular-nums;
+    font-weight: 600;
+  }
+
+  .folio-home-category-measures {
+    display: grid;
+    gap: 1rem;
+  }
+
+  .folio-home-category-measures > div {
+    display: grid;
+    gap: 0.5rem;
+  }
+
+  .folio-home-category-parent,
+  .folio-home-category-back {
+    justify-self: start;
+    font-size: var(--sl-text-sm);
+  }
+
+  .folio-home-category-children {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+  }
+
+  .folio-home-category-children a {
+    min-height: 2.75rem;
+    padding: 0.5rem 0.65rem;
+    border: 1px solid var(--folio-border);
+    border-radius: 0.4rem;
+    text-decoration: none !important;
   }
 
   .folio-home-intro h2 {
