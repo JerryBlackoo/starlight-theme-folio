@@ -23,9 +23,35 @@ const kindLabel = {
     verified academic correctness. Subjective, proof and programming responses are self-assessed; no
     code runs.
   </p>
+  <section class="folio-grading-summary" data-folio-grading-summary>
+    <h2>Answer overview</h2>
+    <progress data-folio-checked-progress value={0} max={questions.length} aria-label="Checked responses"></progress>
+    <p role="status" data-folio-progress-description>0 of {questions.length} checked</p>
+    <nav aria-label="Question index">
+      <ol>
+        {
+          questions.map((question, index) => (
+            <li data-folio-summary-question={question.id}>
+              <a href={`#${question.id}`}>Question {index + 1}</a>
+              <span data-folio-summary-state>Not checked</span>
+              <span data-folio-summary-answer-line hidden>
+                Source answer <span data-folio-summary-answer />
+              </span>
+            </li>
+          ))
+        }
+      </ol>
+    </nav>
+  </section>
   {
     questions.map((question, index) => (
-      <form class="folio-grading-card" data-folio-grading-card={question.id} novalidate>
+      <form
+        id={question.id}
+        tabindex="-1"
+        class="folio-grading-card"
+        data-folio-grading-card={question.id}
+        novalidate
+      >
         <p class="folio-grading-kind">
           {index + 1}. {kindLabel[question.questionType]}
         </p>
@@ -109,6 +135,16 @@ const kindLabel = {
   import { createQuestionStudyFixture } from "../lib/question-study.ts";
   import { compareSourceResponse } from "../lib/question-grading.ts";
   import type { SourceResponse, SourceComparison } from "../lib/question-grading.ts";
+  import { summarizeQuestionProgress } from "../lib/question-progress.ts";
+  import type { QuestionProgressStatus } from "../lib/question-progress.ts";
+
+  const summaryLabels: Record<QuestionProgressStatus, string> = {
+    unchecked: "Not checked",
+    match: "Matches source",
+    different: "Differs from source",
+    "pending-review": "Needs review",
+    "self-assessed": "Self-assessed",
+  };
 
   const verdicts: Record<SourceComparison, string> = {
     match: "Matches the listed source answer.",
@@ -120,12 +156,42 @@ const kindLabel = {
   };
 
   function bindGrading() {
-    const questions = new Map(
-      createQuestionStudyFixture().map(question => [question.id, question])
+    const page = document.querySelector<HTMLElement>("[data-folio-question-grading]");
+    const summary = page?.querySelector<HTMLElement>("[data-folio-grading-summary]");
+    const progress = summary?.querySelector<HTMLProgressElement>("[data-folio-checked-progress]");
+    const description = summary?.querySelector<HTMLElement>("[data-folio-progress-description]");
+    if (!page || !summary || !progress || !description || summary.dataset.folioBound) return;
+    summary.dataset.folioBound = "true";
+
+    const questions = new Map(createQuestionStudyFixture().map(question => [question.id, question]));
+    const statuses = new Map<string, QuestionProgressStatus>(
+      Array.from(questions.keys(), id => [id, "unchecked"] as const)
     );
-    for (const form of document.querySelectorAll<HTMLFormElement>(
-      "form[data-folio-grading-card]"
-    )) {
+    const rows = new Map(
+      Array.from(summary.querySelectorAll<HTMLElement>("[data-folio-summary-question]"), row => [
+        row.dataset.folioSummaryQuestion,
+        row,
+      ] as const)
+    );
+    const updateProgress = (id: string, status: QuestionProgressStatus) => {
+      statuses.set(id, status);
+      const row = rows.get(id);
+      const label = row?.querySelector<HTMLElement>("[data-folio-summary-state]");
+      const line = row?.querySelector<HTMLElement>("[data-folio-summary-answer-line]");
+      const answer = row?.querySelector<HTMLElement>("[data-folio-summary-answer]");
+      if (label && line && answer) {
+        label.textContent = summaryLabels[status];
+        line.hidden = status === "unchecked";
+        answer.textContent = line.hidden ? "" : (questions.get(id)?.answer.sourceText ?? "");
+      }
+      const totals = summarizeQuestionProgress(statuses.values());
+      progress.value = totals.checked;
+      description.textContent =
+        `${totals.checked} of ${totals.total} checked. ` +
+        `${totals.match} match, ${totals.different} differ, ` +
+        `${totals.pendingReview} need review, ${totals.selfAssessed} self-assessed.`;
+    };
+    for (const form of page.querySelectorAll<HTMLFormElement>("form[data-folio-grading-card]")) {
       if (form.dataset.folioGradingBound) continue;
       const question = questions.get(form.dataset.folioGradingCard ?? "");
       if (!question) continue; // no arbitrary input or source promotion
@@ -163,8 +229,12 @@ const kindLabel = {
         selfReview.hidden = true;
         selfResult.textContent = "";
       };
-      form.addEventListener("input", clearFeedback);
-      form.addEventListener("reset", clearFeedback);
+      const resetFeedback = () => {
+        clearFeedback();
+        updateProgress(question.id, "unchecked");
+      };
+      form.addEventListener("input", resetFeedback);
+      form.addEventListener("reset", resetFeedback);
       form.addEventListener("submit", event => {
         event.preventDefault();
         clearFeedback();
@@ -187,7 +257,11 @@ const kindLabel = {
         const result = compareSourceResponse(question, response);
         verdict.textContent = verdicts[result];
         verdict.dataset.comparison = result;
-        if (result === "incomplete" || result === "unavailable") return;
+        if (result === "incomplete" || result === "unavailable") {
+          updateProgress(question.id, "unchecked");
+          return;
+        }
+        updateProgress(question.id, result === "self-review" ? "pending-review" : result);
         // Text nodes only. No parsing of answers, submitted responses or code.
         sourceAnswer.textContent = question.answer.sourceText;
         sourceAnalysis.textContent = question.analysis ?? "";
@@ -201,10 +275,11 @@ const kindLabel = {
       )) {
         button.addEventListener("click", () => {
           if (selfReview.hidden) return;
-          selfResult.textContent =
-            button.dataset.folioSelfAssessment === "understood"
-              ? "Self-assessment: understood."
-              : "Self-assessment: needs review.";
+          const understood = button.dataset.folioSelfAssessment === "understood";
+          updateProgress(question.id, understood ? "self-assessed" : "pending-review");
+          selfResult.textContent = understood
+            ? "Self-assessment: understood."
+            : "Self-assessment: needs review.";
         });
       }
     }
@@ -229,6 +304,7 @@ const kindLabel = {
     color: var(--folio-muted);
     font-size: var(--sl-text-sm);
   }
+  .folio-grading-summary,
   .folio-grading-card {
     display: grid;
     gap: 0.8rem;
@@ -238,6 +314,41 @@ const kindLabel = {
     padding: 1rem;
     background: var(--folio-surface);
   }
+  .folio-grading-card {
+    scroll-margin-block-start: calc(var(--sl-nav-height) + 1rem);
+  }
+
+  .folio-grading-summary progress {
+    width: 100%;
+    accent-color: var(--sl-color-accent);
+  }
+
+  .folio-grading-summary ol {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+    gap: 0.5rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .folio-grading-summary li {
+    display: grid;
+    align-content: start;
+    gap: 0.2rem;
+    min-inline-size: 0;
+    overflow-wrap: anywhere;
+    border: 1px solid var(--folio-border);
+    border-radius: 0.4rem;
+    padding: 0.5rem;
+  }
+
+  [data-folio-summary-state],
+  [data-folio-summary-answer-line] {
+    color: var(--folio-muted);
+    font-size: var(--sl-text-sm);
+  }
+
   .folio-grading-inputs,
   .folio-grading-self-review {
     display: grid;
