@@ -87,7 +87,7 @@ try {
   assert.equal(await folded.isVisible(), true, "Screen preview retains its disclosure control.");
   await assertPaper(noScript, false);
   await noScript.context().close();
-  console.log("PASS: native folded print without JavaScript.");
+  process.stdout.write("PASS: native folded print without JavaScript.\n");
 
   const page = await fixturePage(true);
   await page.locator("#print-root[data-print-shell-init='1']").waitFor();
@@ -114,8 +114,8 @@ try {
   assert.equal(unavailable?.status(), 404, "Public archive wire has no print permission.");
   const nonPrintable = await page.goto(new URL("/print/index/", origin).href);
   assert.equal(nonPrintable?.status(), 404, "Entry without printable permission is not generated.");
-  console.log(
-    "PASS: native folded print fallback, explicit answer modes, paper navigation/MathML/table, and denied routes."
+  process.stdout.write(
+    "PASS: native folded print fallback, explicit answer modes, paper navigation/MathML/table, and denied routes.\n"
   );
 } finally {
   await browser.close();

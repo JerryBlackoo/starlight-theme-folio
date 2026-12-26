@@ -45,7 +45,7 @@ try {
     await root.getByRole("button", { name: "应用词汇", exact: true }).getAttribute("aria-pressed"),
     "true"
   );
-  console.log("Sample book, goal, search, reveal, mark, undo and local reload passed");
+  process.stdout.write("Sample book, goal, search, reveal, mark, undo and local reload passed\n");
 } finally {
   await browser.close();
 }

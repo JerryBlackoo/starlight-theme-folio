@@ -99,8 +99,8 @@ try {
   assert.equal(await note.inputValue(), "");
   assert.equal(await favorite.isChecked(), false);
   assert.equal(await marked.isChecked(), false);
-  console.log(
-    "PASS: actual Starlight note editor, v1 data preserved, v2 note save/favorite/mark, literal text reload, cancel/confirm-delete and empty reload"
+  process.stdout.write(
+    "PASS: actual Starlight note editor, v1 data preserved, v2 note save/favorite/mark, literal text reload, cancel/confirm-delete and empty reload\n"
   );
 } finally {
   await context.close();

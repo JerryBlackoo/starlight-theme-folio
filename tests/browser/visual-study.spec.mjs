@@ -51,7 +51,9 @@ try {
   await diagram.locator("[data-folio-mermaid-viewport] svg").waitFor({ state: "visible" });
   assert.equal(await diagram.locator(".folio-mermaid-error-box").count(), 0);
   await page.screenshot({ path: join(report, "visual-study.png"), fullPage: true });
-  console.log("Mindmap zoom, exclusive Kit fold, merged table, safe fallback and chart passed");
+  process.stdout.write(
+    "Mindmap zoom, exclusive Kit fold, merged table, safe fallback and chart passed\n"
+  );
 } finally {
   await browser.close();
 }

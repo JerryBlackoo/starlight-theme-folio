@@ -25,6 +25,7 @@ These linked pages contain **original synthetic study samples**. The archive sou
 
 - [Personal note](/fixtures/learning-note/) — save a sample note and learning marks in this browser.
 - [Vocabulary workstation](/fixtures/word-atlas/) — original vocabulary and local training controls.
+- [Recitation player](/fixtures/recitation/) — original sentences, saved position, and local-device voice capability or manual fallback.
 - [Visual study](/fixtures/visual-study/) — original diagrams and accessible fallback.
 - [Metadata catalog](/fixtures/metadata-feed/catalog.md) — original public fixture metadata only.
 

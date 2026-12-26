@@ -49,7 +49,9 @@ try {
   await page
     .getByRole("searchbox", { name: "Search this site", exact: true })
     .waitFor({ state: "visible" });
-  console.log("Basic browser search, no-match, formula contrast and persistent deep link passed");
+  process.stdout.write(
+    "Basic browser search, no-match, formula contrast and persistent deep link passed\n"
+  );
 } finally {
   await browser.close();
 }

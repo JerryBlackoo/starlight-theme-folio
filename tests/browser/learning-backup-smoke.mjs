@@ -180,8 +180,8 @@ try {
     "Restore failed or conflicts changed. No records were imported."
   );
   assert.deepEqual(await readRecords(target), { ...expected, notes: [concurrentlyChanged] });
-  console.log(
-    "PASS: actual UI local JSON export, fresh-version restore, reload, repeat, invalid schema, preview conflict and atomic stale-preview refusal; no external transfer"
+  process.stdout.write(
+    "PASS: actual UI local JSON export, fresh-version restore, reload, repeat, invalid schema, preview conflict and atomic stale-preview refusal; no external transfer\n"
   );
 } finally {
   for (const context of contexts) await context.close();
