@@ -2,6 +2,7 @@ import { readFile } from "node:fs/promises";
 
 const HASH = /^[a-f0-9]{64}$/;
 const UI_STAGES = new Set(["reference", "before", "after"]);
+const REVIEW_DECISION_STATES = new Set(["APPROVED", "CHANGES_REQUESTED", "DISMISSED"]);
 
 function isUiPath(path) {
   if (path.startsWith("src/")) return true;
@@ -19,9 +20,14 @@ function validHash(value) {
   return typeof value === "string" && HASH.test(value);
 }
 
-function latestReviews(reviews, headSha) {
+function latestReviewDecisions(reviews, headSha) {
   const ordered = [...reviews]
-    .filter((review) => review?.commit_id === headSha && review?.user?.id != null)
+    .filter(
+      review =>
+        review?.commit_id === headSha &&
+        review?.user?.id != null &&
+        REVIEW_DECISION_STATES.has(review.state)
+    )
     .sort((a, b) => String(a.submitted_at).localeCompare(String(b.submitted_at)));
   const latest = new Map();
   for (const review of ordered) latest.set(String(review.user.id), review);
@@ -88,7 +94,7 @@ export function evaluateGate({ manifest, pullRequest, reviews, checkRuns, change
   }
 
   if (headSha && author?.id) {
-    const latest = latestReviews(Array.isArray(reviews) ? reviews : [], headSha);
+    const latest = latestReviewDecisions(Array.isArray(reviews) ? reviews : [], headSha);
     const externalApproval = latest.some((review) =>
       review.state === "APPROVED" && String(review.user.id) !== String(author.id)
       && review.user.login !== author.login,

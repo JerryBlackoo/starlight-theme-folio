@@ -12,6 +12,7 @@ The manifest is `docs/learning-site/review-evidence.json`, using schema `folio.i
 - Non-UI engineering work must not invent screenshots. It must provide passing, reproducible assertions and at least one test evidence artifact with a SHA-256.
 - Every listed difference must have `resolution: "resolved"` and a resolution note. An unresolved difference belongs in `blockers` and keeps the gate closed.
 - Reviewer identity, PR author, current head, and check-run status come from the GitHub API rather than self-reported manifest fields. Approval must match the exact current head.
+- Comment-only and pending reviews leave each reviewer's latest decision in effect. A dismissal clears that decision until the reviewer submits a new explicit decision.
 
 Screenshots and evidence containing real site content stay in private evidence storage. The public repository may hold synthetic or redacted samples, evidence IDs, and hashes. A hash in the manifest does not mean the validator verified screenshot bytes, and a hash cannot prove authenticity or visual equivalence; the reviewer must check the hash-to-file match, actual images, and test results.
 

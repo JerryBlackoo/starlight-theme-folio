@@ -160,3 +160,32 @@ test("engineering work can use test evidence without inventing screenshots", () 
   assert.equal(result.accepted, true);
   assert.deepEqual(result.errors, []);
 });
+
+test("feedback does not clear an outstanding current-head change request", () => {
+  const reviewer = { id: 30, login: "another-reviewer" };
+  const request = { ...reviews[0], user: reviewer, state: "CHANGES_REQUESTED" };
+  const comment = { ...request, state: "COMMENTED", submitted_at: "2026-12-26T05:01:00Z" };
+  const result = evaluate({ reviews: [...reviews, request, comment] });
+  assert.equal(result.accepted, false);
+  assert.ok(result.errors.some(error => error.includes("still requests changes")));
+});
+
+test("feedback and pending reviews do not clear an exact-head approval", () => {
+  const comment = { ...reviews[0], state: "COMMENTED", submitted_at: "2026-12-26T05:01:00Z" };
+  const pending = { ...reviews[0], state: "PENDING", submitted_at: null };
+  assert.equal(evaluate({ reviews: [...reviews, comment, pending] }).accepted, true);
+});
+
+test("the latest explicit decision still replaces an earlier decision", () => {
+  const approval = { ...reviews[0], submitted_at: "2026-12-26T05:01:00Z" };
+  const request = { ...reviews[0], state: "CHANGES_REQUESTED" };
+  assert.equal(evaluate({ reviews: [approval, request] }).accepted, true);
+});
+
+test("a dismissed decision requires a fresh approval instead of reviving an earlier approval", () => {
+  const dismissed = { ...reviews[0], state: "DISMISSED", submitted_at: "2026-12-26T05:01:00Z" };
+  const comment = { ...reviews[0], state: "COMMENTED", submitted_at: "2026-12-26T05:02:00Z" };
+  const fresh = { ...reviews[0], submitted_at: "2026-12-26T05:03:00Z" };
+  assert.equal(evaluate({ reviews: [...reviews, dismissed, comment] }).accepted, false);
+  assert.equal(evaluate({ reviews: [...reviews, dismissed, comment, fresh] }).accepted, true);
+});
