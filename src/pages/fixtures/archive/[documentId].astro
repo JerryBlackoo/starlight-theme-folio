@@ -1,0 +1,36 @@
+---
+import StarlightPage from "@astrojs/starlight/components/StarlightPage.astro";
+import ArchiveDocument from "../../../components/ArchiveDocument.astro";
+import { prepareArchiveRenderFixture } from "../../../lib/archive-render-fixture";
+import type { ArchiveRenderedDocument } from "../../../lib/archive-renderer";
+
+export async function getStaticPaths() {
+  const archive = await prepareArchiveRenderFixture();
+  return archive.documents.map(document => ({
+    params: { documentId: document.id },
+    props: {
+      document,
+      documents: archive.documents.map(row => ({ id: row.id, title: row.title })),
+    },
+  }));
+}
+interface Props {
+  document: ArchiveRenderedDocument;
+  documents: readonly { id: string; title: string | null }[];
+}
+const { document, documents } = Astro.props;
+---
+
+<StarlightPage
+  frontmatter={{
+    title: document.title ?? "Untitled document",
+    description: "Original arithmetic, code and plain reading notes from one synthetic archive.",
+    pagefind: false,
+    prev: false,
+    next: false,
+    head: [{ tag: "meta", attrs: { name: "robots", content: "noindex, nofollow" } }],
+    ...(document.metadata ?? {}),
+  }}
+>
+  <ArchiveDocument document={document} documents={documents} />
+</StarlightPage>

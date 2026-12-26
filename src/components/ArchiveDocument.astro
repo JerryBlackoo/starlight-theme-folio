@@ -1,0 +1,136 @@
+---
+import CodeBlock from "starlight-theme-folio/components/kit/CodeBlock.astro";
+import type { ArchiveRenderedDocument } from "../lib/archive-renderer";
+
+interface Props {
+  document: ArchiveRenderedDocument;
+  documents: readonly { id: string; title: string | null }[];
+}
+const { document, documents } = Astro.props;
+const reasons: Record<string, string> = {
+  metadata_only: "This archive supplies catalog information only.",
+  blocked: "This content is withheld.",
+  unresolved: "Permission to share this content is unresolved.",
+  not_archived: "The body is not in this archive.",
+  "parse-body-not-permitted": "This source does not permit a reading view.",
+  "question-structure-required": "This registered question is not available in this reading view.",
+};
+---
+
+<article
+  class="folio-archive-document not-content"
+  data-pagefind-ignore
+  data-folio-archive-document={document.id}
+>
+  <p class="folio-archive-notice">
+    Original synthetic archive. These examples contain no imported study library or personal
+    records.
+  </p>
+  <dl class="folio-archive-source">
+    <div><dt>Source record</dt><dd>{document.id}</dd></div>
+    <div><dt>Dataset version</dt><dd>{document.pin.datasetVersion}</dd></div>
+    <div><dt>Source URL</dt><dd>{document.sourceUrl}</dd></div>
+    <div><dt>Manifest SHA-256</dt><dd>{document.pin.manifestSha256}</dd></div>
+    {
+      document.bodySha256 && (
+        <div>
+          <>
+            <dt>Body SHA-256</dt>
+            <dd>{document.bodySha256}</dd>
+          </>
+        </div>
+      )
+    }
+  </dl>
+  {
+    document.status === "rendered" ? (
+      <div class="folio-prose-slot" data-folio-archive-body>
+        {document.parts.map(part =>
+          part.kind === "html" ? (
+            <Fragment set:html={part.html} />
+          ) : part.kind === "code" ? (
+            <CodeBlock code={part.code} lang={part.lang} />
+          ) : (
+            <div class="folio-archive-plain">{part.text}</div>
+          )
+        )}
+      </div>
+    ) : (
+      <p
+        class="folio-archive-unavailable"
+        role="status"
+        data-folio-archive-unavailable={document.reason}
+      >
+        {reasons[document.reason ?? ""] ?? "A reading view is unavailable."}
+      </p>
+    )
+  }
+  {
+    document.fallbackLanguages.length > 0 && (
+      <p class="folio-archive-notice">Unsupported diagrams remain readable as source code.</p>
+    )
+  }
+  <nav class="folio-archive-pages" aria-label="Synthetic archive pages">
+    <h2>More archive examples</h2>
+    <ul>
+      {
+        documents.map(row => (
+          <li>
+            <a
+              href={`${import.meta.env.BASE_URL}fixtures/archive/${row.id}/`}
+              aria-current={row.id === document.id ? "page" : undefined}
+            >
+              {row.title ?? "Untitled document"}
+            </a>
+          </li>
+        ))
+      }
+    </ul>
+    <a href={import.meta.env.BASE_URL}>Return home</a>
+  </nav>
+</article>
+
+<style>
+  .folio-archive-document {
+    min-width: 0;
+  }
+  .folio-archive-document :is(h2, p) {
+    margin: 0 !important;
+  }
+  .folio-archive-notice,
+  .folio-archive-unavailable {
+    padding-block: 1rem;
+    color: var(--sl-color-gray-2);
+  }
+  .folio-archive-source {
+    display: grid;
+    gap: 0.75rem;
+    padding-block: 1rem 2rem;
+    font-size: var(--sl-text-sm);
+  }
+  .folio-archive-source div {
+    min-width: 0;
+  }
+  .folio-archive-source dt {
+    color: var(--sl-color-gray-3);
+  }
+  .folio-archive-source dd {
+    margin: 0;
+    overflow-wrap: anywhere;
+  }
+  .folio-archive-plain {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+  .folio-archive-pages {
+    margin-block-start: 2rem;
+    border-block-start: 1px solid var(--sl-color-hairline-light);
+    padding-block-start: 1.5rem;
+  }
+  .folio-archive-pages h2 {
+    font-size: var(--sl-text-lg);
+  }
+  .folio-archive-pages ul {
+    padding-inline-start: 1.5rem;
+  }
+</style>
