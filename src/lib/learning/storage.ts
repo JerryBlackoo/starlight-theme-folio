@@ -21,10 +21,21 @@ export interface MistakeRecord {
   updatedAt: number;
 }
 
+export interface QuestionNoteRecord {
+  questionId: string;
+  contentRevision: string;
+  occurrenceId: string | null;
+  text: string;
+  favorite: boolean;
+  marked: boolean;
+  updatedAt: number;
+}
+
 export const learningDatabaseName = "folio-learning-records";
-const databaseVersion = 1;
+const databaseVersion = 2;
 const attemptsName = "attempts";
 const mistakesName = "mistakes";
+const notesName = "question-notes";
 
 const validId = (value: unknown): value is string =>
   typeof value === "string" && value.length > 0 && value.length <= 512 && value.trim() === value;
@@ -92,6 +103,45 @@ function readRequest<T>(
   });
 }
 
+function writeRequest(
+  db: IDBDatabase,
+  name: string,
+  operation: (store: IDBObjectStore) => IDBRequest
+): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(name, "readwrite");
+    tx.oncomplete = () => resolve();
+    tx.onabort = () => reject(tx.error ?? new Error("Learning storage write aborted"));
+    operation(tx.objectStore(name));
+  });
+}
+
+function noteSnapshot(input: QuestionNoteRecord): QuestionNoteRecord {
+  if (
+    !validId(input.questionId) ||
+    !validId(input.contentRevision) ||
+    (input.occurrenceId !== null && !validId(input.occurrenceId)) ||
+    typeof input.text !== "string" ||
+    input.text.length > 20000 ||
+    typeof input.favorite !== "boolean" ||
+    typeof input.marked !== "boolean" ||
+    !Number.isSafeInteger(input.updatedAt) ||
+    input.updatedAt < 0
+  ) {
+    throw new TypeError("Invalid question note");
+  }
+  // Literal local note only; never interpret or render this text as HTML/Markdown.
+  return {
+    questionId: input.questionId,
+    contentRevision: input.contentRevision,
+    occurrenceId: input.occurrenceId,
+    text: input.text,
+    favorite: input.favorite,
+    marked: input.marked,
+    updatedAt: input.updatedAt,
+  };
+}
+
 function identityKey(questionId: string, revision: string): [string, string] {
   if (!validId(questionId) || !validId(revision))
     throw new TypeError("Invalid learning question identity");
@@ -130,6 +180,25 @@ export class LearningStorage {
 
   listMistakes(): Promise<MistakeRecord[]> {
     return readRequest(this.db, mistakesName, store => store.getAll());
+  }
+
+  getNote(questionId: string, contentRevision: string): Promise<QuestionNoteRecord | undefined> {
+    const key = identityKey(questionId, contentRevision);
+    return readRequest(this.db, notesName, store => store.get(key));
+  }
+
+  listNotes(): Promise<QuestionNoteRecord[]> {
+    return readRequest(this.db, notesName, store => store.getAll());
+  }
+
+  async saveNote(input: QuestionNoteRecord): Promise<void> {
+    const value = noteSnapshot(input);
+    await writeRequest(this.db, notesName, store => store.put(value));
+  }
+
+  async deleteNote(questionId: string, contentRevision: string): Promise<void> {
+    const key = identityKey(questionId, contentRevision);
+    await writeRequest(this.db, notesName, store => store.delete(key));
   }
 
   async saveAttempt(input: AttemptRecord): Promise<"inserted" | "existing"> {
@@ -203,11 +272,15 @@ export function openLearningStorage(
     const request = factory.open(name, databaseVersion);
     let blocked = false;
     request.onupgradeneeded = event => {
-      if (event.oldVersion !== 0) return;
       const db = request.result;
-      const attempts = db.createObjectStore(attemptsName, { keyPath: "attemptId" });
-      attempts.createIndex("question-revision", ["questionId", "contentRevision"]);
-      db.createObjectStore(mistakesName, { keyPath: ["questionId", "contentRevision"] });
+      if (event.oldVersion < 1) {
+        const attempts = db.createObjectStore(attemptsName, { keyPath: "attemptId" });
+        attempts.createIndex("question-revision", ["questionId", "contentRevision"]);
+        db.createObjectStore(mistakesName, { keyPath: ["questionId", "contentRevision"] });
+      }
+      if (event.oldVersion < 2) {
+        db.createObjectStore(notesName, { keyPath: ["questionId", "contentRevision"] });
+      }
     };
     request.onblocked = () => {
       blocked = true;
