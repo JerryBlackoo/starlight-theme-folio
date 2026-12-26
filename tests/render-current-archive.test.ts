@@ -232,17 +232,23 @@ test("changed current pointer or stored body is never replaced by the fixture", 
   }));
 
 test("reading links use the local sibling only for an available exact source", async () =>
-  withStore(async (store, input, fixture) => {
-    await activate(store, input, fixture);
-    const result = await renderCurrentArchive({ storeDirectory: store });
-    const note = result.documents.find(row => row.id === "doc-math");
-    assert.equal(note?.status, "rendered");
-    const html = note!.parts.map(part => (part.kind === "html" ? part.html : "")).join("");
-    assert.match(html, /href="\.\.\/doc-note\/">Open the original observation note<\/a>/u);
-    assert.match(html, /href="\.\.\/doc-note\/">Observation note reference<\/a>/u);
-    assert.match(html, /href="#matrix">Jump to the matrix<\/a>/u);
-    assert.match(html, /href="https:\/\/archive-reading\.example\.invalid\/catalog\/"/u);
-    assert.match(html, /href="https:\/\/archive-reading\.example\.invalid\/question\/"/u);
-    assert.match(html, /href="https:\/\/external-reading\.example\.invalid\/notes\/\?mode=original#overview"/u);
-    assert.doesNotMatch(html, /href="\.\.\/doc-(?:catalog|question)\//u);
-  }, archiveRenderFixture({ linkExamples: true })));
+  withStore(
+    async (store, input, fixture) => {
+      await activate(store, input, fixture);
+      const result = await renderCurrentArchive({ storeDirectory: store });
+      const note = result.documents.find(row => row.id === "doc-math");
+      assert.equal(note?.status, "rendered");
+      const html = note!.parts.map(part => (part.kind === "html" ? part.html : "")).join("");
+      assert.match(html, /href="\.\.\/doc-note\/">Open the original observation note<\/a>/u);
+      assert.match(html, /href="\.\.\/doc-note\/">Observation note reference<\/a>/u);
+      assert.match(html, /href="#matrix">Jump to the matrix<\/a>/u);
+      assert.match(html, /href="https:\/\/archive-reading\.example\.invalid\/catalog\/"/u);
+      assert.match(html, /href="https:\/\/archive-reading\.example\.invalid\/question\/"/u);
+      assert.match(
+        html,
+        /href="https:\/\/external-reading\.example\.invalid\/notes\/\?mode=original#overview"/u
+      );
+      assert.doesNotMatch(html, /href="\.\.\/doc-(?:catalog|question)\//u);
+    },
+    archiveRenderFixture({ linkExamples: true })
+  ));

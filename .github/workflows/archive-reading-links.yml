@@ -142,11 +142,11 @@ jobs:
           node --input-type=module <<'NODE'
           import fs from "node:fs";
           import path from "node:path";
-          import { pathToFileURL } from "node:url";
+          import { createRequire } from "node:module";
 
           const harness = path.join(process.env.GITHUB_WORKSPACE, "harness");
-          const playwright = pathToFileURL(path.join(harness, "node_modules/playwright/index.mjs"));
-          const { chromium } = await import(playwright.href);
+          const require = createRequire(path.join(harness, "package.json"));
+          const { chromium } = require("@playwright/test");
           const evidence = process.env.FOLIO_LINK_REPORT;
           const views = ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"];
           const browser = await chromium.launch();
@@ -169,20 +169,15 @@ jobs:
               await page.locator("img").evaluateAll(images => Promise.all(images.map(image => image.decode())));
               const jpg = await page.screenshot({ type: "jpeg", quality: 67 });
               fs.writeFileSync(path.join(evidence, phase + "-review.jpg"), jpg);
-              console.log("FOLIO_LINK_CONTACT_" + phase.toUpperCase() + "=" + jpg.toString("base64"));
+              const chunks = jpg.toString("base64").match(/.{1,8000}/gu);
+              for (const [index, chunk] of chunks.entries()) {
+                console.log("FOLIO_LINK_CONTACT_" + phase.toUpperCase() + "_" + index + "=" + chunk);
+              }
             }
           } finally {
             await browser.close();
           }
           NODE
-      - name: Generate exact formatting patch for the three reported files
-        if: always()
-        run: |
-          bunx prettier --write fixtures/archive-render-fixture.mjs tests/e2e/archive-reading-links.spec.ts tests/render-current-archive.test.ts
-          git diff -- fixtures/archive-render-fixture.mjs tests/e2e/archive-reading-links.spec.ts tests/render-current-archive.test.ts > "$FOLIO_LINK_REPORT/format.patch"
-          printf 'FOLIO_LINK_FORMAT_PATCH='
-          base64 -w 0 "$FOLIO_LINK_REPORT/format.patch"
-          printf '\n'
       - name: Preserve screenshots, traces and exact capture receipts
         if: always()
         uses: actions/upload-artifact@v4

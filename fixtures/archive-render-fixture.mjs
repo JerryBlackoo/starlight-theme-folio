@@ -74,13 +74,15 @@ export function archiveRenderFixture({
 
 For a real number $x$, $(x+1)^2=x^2+2x+1$.
 
-This is an original note, not a registered exercise. [Jump to the matrix](#matrix).${linkExamples
-      ? "\n\n[Open the original observation note](https://archive-reading.example.invalid/note/). " +
-        "[Observation note reference][observation]. [Open the catalog source](https://archive-reading.example.invalid/catalog/). " +
-        "[Open the exercise source](https://archive-reading.example.invalid/question/). " +
-        "[Open the external reading example](https://external-reading.example.invalid/notes/?mode=original#overview).\n\n" +
-        "[observation]: https://archive-reading.example.invalid/note/"
-      : ""}
+This is an original note, not a registered exercise. [Jump to the matrix](#matrix).${
+      linkExamples
+        ? "\n\n[Open the original observation note](https://archive-reading.example.invalid/note/). " +
+          "[Observation note reference][observation]. [Open the catalog source](https://archive-reading.example.invalid/catalog/). " +
+          "[Open the exercise source](https://archive-reading.example.invalid/question/). " +
+          "[Open the external reading example](https://external-reading.example.invalid/notes/?mode=original#overview).\n\n" +
+          "[observation]: https://archive-reading.example.invalid/note/"
+        : ""
+    }
 
 ## Matrix
 
