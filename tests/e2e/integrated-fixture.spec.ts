@@ -4,7 +4,9 @@ import { test, expect, capture, choosePalette, palette } from "./helpers";
 
 test("@F041.shell navigation, answer disclosure and refresh", async ({ page }, testInfo) => {
   await page.goto("/");
-  await expect(page.getByRole("heading", { level: 1, name: "Study desk" })).toBeVisible();
+  await expect(
+    page.getByRole("heading", { level: 1, name: "Your study desk is ready" })
+  ).toBeVisible();
   await choosePalette(page, palette(testInfo));
   await expect(page.locator("[data-folio-home-state]")).toHaveAttribute(
     "data-folio-home-state",

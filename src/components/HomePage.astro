@@ -30,7 +30,7 @@ const introduction =
   <section class="folio-home-hero" aria-labelledby="folio-home-heading">
     <div class="folio-home-intro">
       <p class="folio-home-eyebrow">Folio study desk</p>
-      <h2 id="folio-home-heading">{heading}</h2>
+      <h1 id="folio-home-heading">{heading}</h1>
       <p>{introduction}</p>
       {
         available && (
@@ -312,6 +312,7 @@ const introduction =
     color: var(--folio-fg);
   }
 
+  .folio-home h1,
   .folio-home h2,
   .folio-home h3,
   .folio-home h4,
@@ -623,9 +624,9 @@ const introduction =
     }
   }
 
-  .folio-home-intro h2 {
+  .folio-home-intro h1 {
     max-width: 26ch;
-    font-size: clamp(1.6rem, 4vw, 2.2rem);
+    font-size: clamp(2rem, 4vw, 2.8rem);
   }
 
   .folio-home p {

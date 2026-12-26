@@ -5,7 +5,11 @@ const phase = process.env.FOLIO_NAV_PHASE;
 if (phase !== "before" && phase !== "after") throw new Error("Declare the navigation phase");
 const after = phase === "after";
 const destinations = [
-  { href: "/", label: "Home", heading: after ? "Study desk" : "Learning Site Fixture" },
+  {
+    href: "/",
+    label: "Home",
+    heading: after ? "Your study desk is ready" : "Learning Site Fixture",
+  },
   { href: "/fixtures/reading/", label: "Reading sample", heading: "Reading sample" },
   { href: "/categories/", label: "Categories", heading: "Categories" },
   { href: "/tags/", label: "Tags", heading: "Tags" },

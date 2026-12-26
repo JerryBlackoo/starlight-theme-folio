@@ -175,6 +175,9 @@ test("F011 integrated homepage hero and real activity destinations", async ({ pa
   await choosePalette(page, palette(testInfo));
   const hero = page.locator(".folio-home-hero");
   await expect(hero).toBeVisible();
+  await expect(
+    hero.getByRole("heading", { level: 1, name: "A clear view of your study library", exact: true })
+  ).toBeVisible();
   await expect(hero.locator("[data-folio-total]")).toHaveCount(4);
   const geometry = await hero.evaluate(node => {
     const introNode = node.querySelector(".folio-home-intro");
