@@ -88,11 +88,11 @@
 
 ## 阅读、显示与打印
 
-`F001-CLOUD-ARTICLE-NAV-01` 于 2026-12-26 13:47—13:48（UTC+8）在独立云端 Chrome 完成，灰色主题，文档视口为 1353 × 936 CSS px。打开 `/posts/graduate-entrance/english/word-atlas-guide/` 后，桌面目录显示 12 个链接。点击“朗读”后，URL 片段变为 `#%E6%9C%97%E8%AF%BB`，链接的 `aria-current` 为 `true`。文档滚动位置从 0 px 变为 2925 px，标题到视口顶部的距离从 3013 px 变为 88 px。折叠左侧栏后列表收起，列仍占原有空间。恢复侧栏后列表重新显示。两次切换期间标题和滚动坐标保持不变。初始、锚点、折叠、恢复四张截图均保存在私有证据空间。移动端、平板、深链接直达、其他配色与 Fork 实际效果仍待核验。
+`F001-CLOUD-ARTICLE-NAV-01` 于 2026-12-26 13:47—13:48（UTC+8）在独立云端 Chrome 完成，灰色主题，文档视口为 1353 × 936 CSS px。打开 `/posts/graduate-entrance/english/word-atlas-guide/` 后，桌面目录显示 12 个链接。点击“朗读”后，URL 片段变为 `#%E6%9C%97%E8%AF%BB`，链接的 `aria-current` 为 `true`。文档滚动位置从 0 px 变为 2925 px，标题到视口顶部的距离从 3013 px 变为 88 px。折叠左侧栏后列表收起，列仍占原有空间。恢复侧栏后列表重新显示。两次切换期间标题和滚动坐标保持不变。13:58（UTC+8）另从空白标签页直接打开相同 URL 片段。标题位于视口顶部下方 88 px，固定页眉下缘位于 64 px。初始采样时锚点未带 `aria-current`，页面稳定后该项变为 `true`。初始、锚点、折叠、恢复及直达截图均保存在私有证据空间。移动端、平板、其他配色与 Fork 实际效果仍待核验。
 
 | 功能与任务 | 路由或拟议测试环境 | 参考状态 | 证据 | 观察或待执行检查 | 后备方案 |
 | --- | --- | --- | --- | --- | --- |
-| [`F-015.article`](https://github.com/JerryBlackoo/starlight-theme-folio/issues/16) | `/posts/{article}/` | `OBSERVED_PARTIAL` | F001-REF-08 + F001-CLOUD-ARTICLE-NAV-01 | 实测桌面目录锚点、左侧栏折叠与恢复。两次切换期间目标标题保持可见，滚动位置不变。待核验窄屏与带锚点的直接访问。 | 用多级标题和长标题合成文章，核验三栏、窄屏抽屉、深链接直达及各视口的溢出情况。 |
+| [`F-015.article`](https://github.com/JerryBlackoo/starlight-theme-folio/issues/16) | `/posts/{article}/` | `OBSERVED_PARTIAL` | F001-REF-08 + F001-CLOUD-ARTICLE-NAV-01 | 实测桌面目录锚点、左侧栏折叠与恢复。两次切换期间目标标题保持可见，滚动位置不变。同一锚点从空白标签页直接打开也可到达。窄屏仍待核验。 | 用多级标题和长标题合成文章，核验三栏、窄屏抽屉、深链接直达及各视口的溢出情况。 |
 | [`F-016.popover`](https://github.com/JerryBlackoo/starlight-theme-folio/issues/17) | `/`、`/posts/` | `OBSERVED_INTERACTION` | F001-REF-05 + F001-CLOUD-04 | 本轮点击打开设置，按 `Esc` 关闭后弹层不可见，焦点回到触发器。键盘打开与浮层互斥仍待测试。 | 在隔离浏览器中复测，保留用户设置。 |
 | [`F-016.theme`](https://github.com/JerryBlackoo/starlight-theme-folio/issues/17) | `/`、`/posts/` | `OBSERVED_INTERACTION` | IDX-01 + F001-CLOUD-01～04 | 本轮逐一切换四色并查看稳定局部图；深色刷新和切页保持，最后恢复灰色。米色内部值实际为 `light`。其余逐色持久化仍待测试。 | 逐色记录缺失的状态，不用系统主题代替。 |
 | [`F-016.layout`](https://github.com/JerryBlackoo/starlight-theme-folio/issues/17) | `/posts/{article}/` | `OBSERVED_UI` | IDX-01 + F001-CLOUD-06 | 实际展开设置面板并观察到布局、顶部区域、表格三态、字体、字号、段距及答案默认状态控件；仅测试绿色切换、刷新保持与恢复默认。其他设置的改变、刷新和重置行为未测。 | 用同一篇合成长文逐项截图，未测量的默认值保持未知。 |
