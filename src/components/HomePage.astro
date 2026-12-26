@@ -1,0 +1,150 @@
+---
+import StudyStats from "./StudyStats.astro";
+import { loadHomepageView } from "../lib/homepage-view";
+
+const view = await loadHomepageView();
+const available = view.status === "available";
+const state = available && view.totals.documents === 0 ? "empty" : view.status;
+const heading =
+  state === "available"
+    ? "A clear view of your study library"
+    : state === "empty"
+      ? "Your archive is empty"
+      : state === "no-active-archive"
+        ? "No archive is active yet"
+        : "Your study desk is ready";
+const introduction =
+  state === "available"
+    ? "Explore the registered collection, then choose where to study next."
+    : state === "empty"
+      ? "This active archive contains no documents. Its zero totals are verified, and your study samples are still available."
+      : state === "no-active-archive"
+        ? "A library store is connected, but no archive has been activated. Browse the original samples while you prepare your collection."
+        : "No library is connected to this site build. Start with an original reading sample; your archive totals will appear here when one is connected.";
+---
+
+<div class="folio-home not-content" data-folio-home-state={state} data-pagefind-ignore>
+  <section class="folio-home-intro" aria-labelledby="folio-home-heading">
+    <p class="folio-home-eyebrow">Folio study desk</p>
+    <h2 id="folio-home-heading">{heading}</h2>
+    <p>{introduction}</p>
+    {
+      available && (
+        <p class="folio-home-snapshot" data-folio-snapshot-version={view.snapshot.datasetVersion}>
+          <span>Archive version</span> <strong>{view.snapshot.datasetVersion}</strong>
+          <span>Observed when this site was built.</span>
+        </p>
+      )
+    }
+  </section>
+
+  <StudyStats view={view} />
+
+  <section class="folio-home-updates" aria-labelledby="folio-home-updates-heading">
+    <h2 id="folio-home-updates-heading">Recent updates</h2>
+    <p class="folio-home-state-label" data-folio-update-state="unavailable">Dates unavailable</p>
+    <p>
+      {
+        available
+          ? "This archive does not provide update dates. No recent-first order has been inferred from its version or document names."
+          : "Connect and activate an archive to inspect its records. No update history is available yet."
+      }
+    </p>
+  </section>
+
+  <section class="folio-home-start" aria-labelledby="folio-home-start-heading">
+    <h2 id="folio-home-start-heading">Start with an original sample</h2>
+    <p>
+      A short exercise, a formula and a table. This sample is separate from your imported archive.
+    </p>
+    <a class="folio-home-primary" href="/fixtures/reading/" data-folio-home-reading>
+      Open reading sample <span aria-hidden="true">→</span>
+    </a>
+  </section>
+</div>
+
+<style>
+  .folio-home {
+    display: grid;
+    gap: 2.75rem;
+    margin-block: 1.5rem 2rem;
+    color: var(--folio-fg);
+  }
+
+  .folio-home h2,
+  .folio-home p,
+  .folio-home strong {
+    margin: 0 !important;
+  }
+
+  .folio-home section {
+    display: grid;
+    gap: 0.75rem;
+  }
+
+  .folio-home h2 {
+    font-size: var(--sl-text-h3);
+    line-height: var(--sl-line-height-headings);
+  }
+
+  .folio-home-intro h2 {
+    max-width: 26ch;
+    font-size: clamp(1.6rem, 4vw, 2.2rem);
+  }
+
+  .folio-home p {
+    max-width: 70ch;
+    overflow-wrap: anywhere;
+  }
+
+  .folio-home-eyebrow,
+  .folio-home-snapshot,
+  .folio-home-state-label {
+    color: var(--folio-muted);
+    font-size: var(--sl-text-sm);
+  }
+
+  .folio-home-eyebrow {
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+  }
+
+  .folio-home-snapshot {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    column-gap: 0.6rem;
+  }
+
+  .folio-home-snapshot strong {
+    color: var(--folio-fg);
+    overflow-wrap: anywhere;
+  }
+
+  .folio-home-updates {
+    padding-block: 1.5rem;
+    border-block: 1px solid var(--folio-border);
+  }
+
+  .folio-home-primary {
+    display: inline-flex;
+    justify-self: start;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    min-height: 2.75rem;
+    padding: 0.65rem 1rem;
+    border: 1px solid var(--folio-accent);
+    border-radius: 0.5rem;
+    background: var(--folio-accent);
+    color: var(--folio-accent-fg);
+    font-weight: 600;
+    text-decoration: none !important;
+    break-inside: avoid;
+  }
+
+  .folio-home-primary:focus-visible {
+    outline: 2px solid var(--folio-accent);
+    outline-offset: 4px;
+  }
+</style>

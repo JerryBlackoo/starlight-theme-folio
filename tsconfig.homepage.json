@@ -1,0 +1,15 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "allowImportingTsExtensions": true
+  },
+  "include": [
+    "scripts/starlight-env.d.ts",
+    "packages/starlight-theme-folio/**/*.ts",
+    "packages/starlight-theme-folio/**/*.d.ts",
+    "packages/starlight-theme-folio/**/*.astro",
+    "src/**/*.ts",
+    "src/**/*.astro",
+    "tests/homepage-view.test.ts"
+  ]
+}
