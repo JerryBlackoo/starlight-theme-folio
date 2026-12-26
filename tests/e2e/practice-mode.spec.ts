@@ -95,5 +95,5 @@ test("F018/F019 reading modes, practice submit, retry and clean navigation", asy
   await enter.click();
   await expect(progress).toHaveText("0 / 2 submitted");
   await expect(response).toHaveValue("");
-  await expect(page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
