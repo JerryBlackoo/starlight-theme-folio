@@ -42,14 +42,6 @@ jobs:
         run: |
           npm pack --dry-run --workspace packages/starlight-theme-folio
           bun run build
-      - name: Print a scoped formatter patch for diagnosis
-        if: failure()
-        run: |
-          bunx prettier --write src/lib/practice-attempt.ts src/lib/practice-runtime.ts 'src/pages/fixtures/practice/[exercise].astro' tests/practice-attempt.test.ts tests/e2e/practice-lifecycle.spec.ts
-          git diff -- src/lib/practice-attempt.ts src/lib/practice-runtime.ts 'src/pages/fixtures/practice/[exercise].astro' tests/practice-attempt.test.ts tests/e2e/practice-lifecycle.spec.ts > "$RUNNER_TEMP/folio-practice-format.patch"
-          printf 'FOLIO_PRACTICE_FORMAT_PATCH='
-          base64 -w 0 "$RUNNER_TEMP/folio-practice-format.patch"
-          printf '\n'
 
   practice-lifecycle:
     runs-on: ubuntu-latest

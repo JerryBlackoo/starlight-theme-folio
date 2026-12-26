@@ -7,7 +7,10 @@ import {
 } from "../src/lib/practice-attempt.ts";
 
 test("edit, submit and redo preserve the exact response and prevent repeat submission", () => {
-  const draft = updatePracticeAttempt(emptyPracticeAttempt, { type: "edit", response: " My note " });
+  const draft = updatePracticeAttempt(emptyPracticeAttempt, {
+    type: "edit",
+    response: " My note ",
+  });
   assert.deepEqual(draft, { phase: "answering", response: " My note " });
   const submitted = updatePracticeAttempt(draft, { type: "submit" });
   assert.deepEqual(submitted, { phase: "submitted", response: " My note " });

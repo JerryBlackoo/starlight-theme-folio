@@ -19,7 +19,9 @@ interface Props {
 }
 
 const { question } = Astro.props;
-const title = question.options.length ? "Practice with a choice" : "Practice with a written response";
+const title = question.options.length
+  ? "Practice with a choice"
+  : "Practice with a written response";
 const root = import.meta.env.BASE_URL.replace(/\/$/u, "");
 const next = question.options.length ? "citation" : "even";
 ---
@@ -44,14 +46,14 @@ const next = question.options.length ? "citation" : "even";
               {question.options.map(option => (
                 <label>
                   <input type="radio" name="response" value={option.id} />
-                  {option.text}
+                  {option.id + ". " + option.text}
                 </label>
               ))}
             </div>
           ) : (
             <label class="folio-practice-written">
               Your response
-              <textarea rows="4" maxlength={PRACTICE_RESPONSE_LIMIT}></textarea>
+              <textarea rows="4" maxlength={PRACTICE_RESPONSE_LIMIT} />
             </label>
           )
         }

@@ -48,7 +48,11 @@ function mountPractice() {
     redo.hidden = !submitted;
     review.hidden = !submitted;
     sourceAnswer.textContent = submitted ? question.answer.sourceText : "";
-    status.textContent = submitted ? "Response submitted" : attempt.response ? "Draft response" : "";
+    status.textContent = submitted
+      ? "Response submitted"
+      : attempt.response
+        ? "Draft response"
+        : "";
     if (freeText && freeText.value !== attempt.response) freeText.value = attempt.response;
     for (const choice of choices) choice.checked = choice.value === attempt.response;
   };

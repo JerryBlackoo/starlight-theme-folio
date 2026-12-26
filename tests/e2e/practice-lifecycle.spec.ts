@@ -19,7 +19,7 @@ test("@F019 submit and redo a response across real practice pages", async ({ pag
   const submit = exercise.getByRole("button", { name: "Submit response" });
   const redo = exercise.getByRole("button", { name: "Redo" });
   const answer = exercise.locator("[data-folio-source-answer]");
-  const choice = exercise.getByRole("radio", { name: "4", exact: true });
+  const choice = exercise.getByRole("radio", { name: "B. 4", exact: true });
   await expect(exercise).toHaveAttribute("data-folio-attempt-state", "idle");
   await expect(submit).toBeDisabled();
   await expect(answer).toBeEmpty();
