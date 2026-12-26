@@ -1,0 +1,19 @@
+# 由 scripts/i18n-check.mjs --write 生成，不要手改。
+source: zh
+en: docs/develop/independent-review-gate.en.md
+sections:
+  s0:
+    zh: "e3b0c44298fc1c14"
+    en: "e3b0c44298fc1c14"
+  s1:
+    zh: "257636b3e6b4cef4"
+    en: "7d5ca69ccfba16b1"
+  s2:
+    zh: "42a155b0e98f2cc8"
+    en: "da34f781e7af90f6"
+  s3:
+    zh: "5c5fb38fbae7809b"
+    en: "f232e4e0fcd2c730"
+  s4:
+    zh: "0a3eabf03492678f"
+    en: "bab85eab84ce39bd"
