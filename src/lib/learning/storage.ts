@@ -328,9 +328,21 @@ function planBackupMerge(current: LearningBackup, incoming: LearningBackup) {
       .filter(row => row.result !== "ungraded" && !sourceAttemptIds.has(row.attemptId))
       .map(revisionKey)
   );
+  const localMistakes = new Map(current.mistakes.map(row => [revisionKey(row), row]));
+  const incomingMistakes = new Set(incoming.mistakes.map(revisionKey));
+  const attemptConflicts = attempts.filter(row => {
+    if (row.result === "ungraded") return false;
+    const key = revisionKey(row);
+    const localMistake = localMistakes.get(key);
+    if (localGradedRevisions.has(key)) return true;
+    // A restore cannot advance the pointer on an existing mistake. It also
+    // cannot add an incorrect attempt with no mistake in either snapshot.
+    return localMistake
+      ? row.submittedAt >= localMistake.updatedAt
+      : row.result === "incorrect" && !incomingMistakes.has(key);
+  });
   const conflicts =
-    attempts.filter(row => row.result !== "ungraded" && localGradedRevisions.has(revisionKey(row)))
-      .length + mistakes.filter(row => localGradedRevisions.has(revisionKey(row))).length;
+    attemptConflicts.length + mistakes.filter(row => localGradedRevisions.has(revisionKey(row))).length;
   summary.newRecords -= conflicts;
   summary.conflictingRecords += conflicts;
   return { summary, attempts, mistakes, notes };

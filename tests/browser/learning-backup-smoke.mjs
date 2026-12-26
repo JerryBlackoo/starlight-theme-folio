@@ -201,9 +201,17 @@ try {
     const review = await target.screenshot({ type: "jpeg", quality: 62 });
     const chunks = review.toString("base64").match(/.{1,8000}/gu);
     for (const [index, chunk] of chunks.entries()) {
-      console.log("FOLIO_BACKUP_CONFLICT_" + index + "=" + chunk);
+      process.stdout.write("FOLIO_BACKUP_CONFLICT_" + index + "=" + chunk + "\n");
     }
   }
+  assert.deepEqual(await readRecords(target), { ...expected, notes: [concurrentlyChanged] });
+
+  await choose(target, { ...correctHistory, attempts: [attempt, separateCorrect] });
+  await expect(controls(target).status).toContainText("Preview: 0 new, 1 matching, 1 conflicting");
+  await expect(controls(target).restore).toBeDisabled();
+  await choose(target, { ...exported, attempts: [attempt, separateCorrect], notes: [] });
+  await expect(controls(target).status).toContainText("Preview: 0 new, 2 matching, 1 conflicting");
+  await expect(controls(target).restore).toBeDisabled();
   assert.deepEqual(await readRecords(target), { ...expected, notes: [concurrentlyChanged] });
 
   const correctDestination = await createPage();
@@ -234,11 +242,11 @@ try {
     attempts: [attempt, ungraded],
     notes: [concurrentlyChanged],
   });
-  console.log(
-    "PASS: separate graded histories conflict in both directions; ungraded merge remains valid"
+  process.stdout.write(
+    "PASS: separate graded histories conflict in both directions; ungraded merge remains valid\n"
   );
-  console.log(
-    "PASS: actual UI local JSON export, fresh-version restore, reload, repeat, invalid schema, preview conflict and atomic stale-preview refusal; no external transfer"
+  process.stdout.write(
+    "PASS: actual UI local JSON export, fresh-version restore, reload, repeat, invalid schema, preview conflict and atomic stale-preview refusal; no external transfer\n"
   );
 } finally {
   for (const context of contexts) await context.close();
