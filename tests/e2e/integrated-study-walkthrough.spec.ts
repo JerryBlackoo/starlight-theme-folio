@@ -10,7 +10,8 @@ test("Integrated study desk, practice, stable search and local note", async ({ p
   await openTools.click();
   await expect(page).toHaveURL(/\/fixtures\/study-tools\/$/);
   await expect(page.getByRole("heading", { level: 1, name: "Study tools" })).toBeVisible();
-  const main = page.locator("main");
+  const main = page.locator("main .sl-markdown-content");
+  await expect(main).toHaveCount(1);
   for (const [label, route] of [
     ["Reading sample", "/fixtures/reading/"],
     ["Practice mode", "/fixtures/practice/"],
