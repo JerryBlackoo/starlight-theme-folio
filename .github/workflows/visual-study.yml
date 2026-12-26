@@ -1,0 +1,68 @@
+name: Visual study fixture
+
+on:
+  pull_request:
+    paths:
+      - "src/lib/visual-study-fixture*"
+      - "src/components/VisualStudyKit.astro"
+      - "src/content/docs/fixtures/visual-study.mdx"
+      - "tests/visual-study-fixture.test.ts"
+      - "tests/browser/visual-study.spec.mjs"
+      - ".github/workflows/visual-study.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: application
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          path: application
+      - uses: actions/checkout@v4
+        with:
+          ref: 5ddcf75ae142aec851d478121a8789b47d8fe6da
+          path: harness
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.4.4"
+      - run: bun install --frozen-lockfile
+      - run: node --experimental-strip-types --test tests/visual-study-fixture.test.ts
+      - run: bun run build
+      - name: Install existing version-pinned browser harness
+        working-directory: harness
+        run: |
+          bun install --frozen-lockfile
+          bunx playwright install --with-deps chromium
+      - name: Interact with original graphics, table and Kit panels
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/folio-visual-study"
+          python3 -m http.server 4384 --bind 127.0.0.1 --directory dist >"$RUNNER_TEMP/folio-visual-study/server.log" 2>&1 &
+          own_pid=$!
+          trap 'kill "$own_pid" 2>/dev/null || true' EXIT
+          for attempt in $(seq 1 20); do
+            if curl --fail --silent http://127.0.0.1:4384/fixtures/visual-study/ >/dev/null; then
+              break
+            fi
+            sleep 1
+          done
+          FOLIO_BROWSER_ENTRY="$GITHUB_WORKSPACE/harness/node_modules/@playwright/test/index.mjs" \
+          FOLIO_VISUAL_STUDY_REPORT="$RUNNER_TEMP/folio-visual-study" node tests/browser/visual-study.spec.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: folio-visual-study-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/folio-visual-study
+          if-no-files-found: warn
