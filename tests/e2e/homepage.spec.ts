@@ -80,7 +80,6 @@ test("F011 real category navigation preserves child, overlap, empty and unclassi
   // Align the feature heading, even when only its last line was already inside
   // the viewport. A viewport capture must show the category cards themselves.
   await overview.evaluate(node => node.scrollIntoView({ block: "start", behavior: "instant" }));
-  await expect.poll(async () => (await overview.boundingBox())?.y).toBeLessThan(150);
   await expect(overview).toBeInViewport();
   if (mode !== "available") {
     await expect(page.locator("[data-folio-root-category]")).toHaveCount(0);
@@ -90,6 +89,7 @@ test("F011 real category navigation preserves child, overlap, empty and unclassi
       "data-folio-category-state",
       mode === "empty" ? "empty" : "unavailable"
     );
+    await expect(page.locator("[data-folio-category-state]")).toBeInViewport({ ratio: 1 });
     await capture(page, testInfo, "F011.categories", `${mode}-no-category-records`, {
       fullPage: false,
     });
@@ -101,6 +101,7 @@ test("F011 real category navigation preserves child, overlap, empty and unclassi
   const practice = page.locator('[data-folio-category="cat-practice"]');
   const empty = page.locator('[data-folio-category="cat-empty"]');
   const rootLink = page.locator('[data-folio-root-category="cat-original"]');
+  await expect(rootLink).toBeInViewport({ ratio: 1 });
   await expect(page.locator("[data-folio-root-category]")).toHaveCount(2);
   await expect(page.locator("[data-folio-category]")).toHaveCount(5);
   await expect(rootLink.locator("[data-folio-root-total]")).toHaveText(["2", "3", "1"]);
