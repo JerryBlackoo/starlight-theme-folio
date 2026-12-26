@@ -42,7 +42,18 @@ if (before) {
     );
     await expect(body.locator("math")).toHaveCount(6);
     await expect(body.locator("math mtable")).toHaveCount(2);
-    await expect(body.locator(".katex-html, script, iframe, img")).toHaveCount(0);
+    await expect(body.locator(".katex-html, iframe, img")).toHaveCount(0);
+    // Astro emits the existing CodeBlock initializer once at its first use.
+    // The renderer unit test separately rejects scripts in every imported HTML
+    // part; only this bundled application module belongs in the finished body.
+    const applicationCodeScript = body.locator("script");
+    await expect(applicationCodeScript).toHaveCount(1);
+    await expect(applicationCodeScript).toHaveAttribute("type", "module");
+    await expect(applicationCodeScript).toHaveAttribute(
+      "src",
+      /^\/_astro\/CodeBlock\.astro_astro_type_script_index_0_lang\.[A-Za-z0-9_-]+\.js$/u
+    );
+    await expect(applicationCodeScript).toHaveText("");
     const tex = await body.locator('annotation[encoding="application/x-tex"]').allTextContents();
     expect(tex).toContain("(x+1)^2=x^2+2x+1");
     expect(tex.some(value => value.includes("\\begin{pmatrix}"))).toBe(true);
