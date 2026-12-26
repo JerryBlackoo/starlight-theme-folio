@@ -17,7 +17,7 @@
 | 答案三态 | three-state toggle | 顶栏页面级收起 / 展开 / 隐藏 |
 | 打印壳 | print shell | 独立 HTML 的打印页 |
 | 页内目录 | table of contents (TOC) | 右栏与顶栏共用条目口径 |
-| 组件库 | Kit | 20 个 MDX 组件 |
+| 组件库 | Kit | 30 个 MDX 组件 |
 | 设计令牌 | design token | CSS 变量，`--folio-*` |
 | 超大文档优化 | large-document optimization | `perf.*` 正文补丁、屏外渲染与资源减重 |
 | 配对记录 | consistency record | `.i18n.yaml`，由脚本生成 |

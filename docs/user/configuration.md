@@ -56,12 +56,12 @@ starlight({
 
 ## 字体
 
-中文与西文分开选，入口在阅读设置面板的“字体”分组；默认 `{ cjk: 'song', latin: 'serif' }`。随包字体必须是 woff2：
+中文与西文分开选，入口在阅读设置面板的“字体”分组；内置默认值为 `{ cjk: 'hei', latin: 'mono' }`。非空的 `cjk` / `latin` 数组会替换对应组的内置列表。下面的自定义示例显式选择已注册的 `zhi-song` / `mono`；本地字体文件必须是 woff2：
 
 ```ts
 folio({
   fonts: {
-    default: { cjk: "song", latin: "serif" },
+    default: { cjk: "zhi-song", latin: "mono" },
     cjk: [{ id: "zhi-song", label: "霞鹜新致宋", stack: "'Folio ZhiSong', 'Songti SC', serif", woff2: "assets/fonts/zhi-song.woff2" }],
     latin: [{ id: "mono", label: "等宽", stack: "'Folio Maple Mono', ui-monospace, monospace", woff2: "assets/fonts/maple-mono.woff2" }],
   },
