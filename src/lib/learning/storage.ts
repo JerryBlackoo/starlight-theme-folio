@@ -342,7 +342,8 @@ function planBackupMerge(current: LearningBackup, incoming: LearningBackup) {
       : row.result === "incorrect" && !incomingMistakes.has(key);
   });
   const conflicts =
-    attemptConflicts.length + mistakes.filter(row => localGradedRevisions.has(revisionKey(row))).length;
+    attemptConflicts.length +
+    mistakes.filter(row => localGradedRevisions.has(revisionKey(row))).length;
   summary.newRecords -= conflicts;
   summary.conflictingRecords += conflicts;
   return { summary, attempts, mistakes, notes };
