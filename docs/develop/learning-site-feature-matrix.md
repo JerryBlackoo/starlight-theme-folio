@@ -9,12 +9,14 @@
 ## 状态图例
 
 - `OBSERVED_UI`：仅观察到界面入口和控件。
-- `OBSERVED_INTERACTION`：执行了原站交互，并观察到预期状态；本轮仅改变云浏览器外观设置，结束时恢复原值，不提交学习记录。
+- `OBSERVED_INTERACTION`：执行了参考侧交互，并观察到已注明的预期状态；没有提交学习记录。
+- `OBSERVED_DOM_NO_CAPTURE`：实际执行交互并读取可见 DOM 状态，但缺少本次截图。
+- `OBSERVED_PARTIAL`：只完成部分断言，仍有明确失败或未证实的状态。
 - `OBSERVED_EMPTY_FIXTURE`：仅观察空数据状态。
 - `OBSERVED_INTERACTION_EMPTY_FIXTURE`：只读交互，但仅覆盖空数据状态。
 - `LINK_OR_INDEX_ONLY`：仅有入口或公开网页索引证据，未实操对应功能。
 - `NOT_TESTED`：本轮没有实际验证。
-- 所有行的本地实现状态与独立验收状态均为 `NOT_TESTED`。
+- 参考状态列只描述参考侧。工程行另列已有分支测试证据；范围内测试不等于功能全量实现或整体验收，未闭合依赖仍保留。
 
 ## 证据与测试入口
 
@@ -39,21 +41,37 @@
 
 两次初始截图未作为有效视觉证据：灰色截取框偏移，深色截图在主题过渡期间变形。保留失败记录，重新测量弹层边界并查看稳定截图后才继续。等待不带尾斜杠的 `/posts` 一度超时，随后实际地址核实为 `/posts/`；这是测试预期修正，不是网站导航失败。其余三色的逐色刷新及切页、浮层互斥、触屏、全部断点和本地前后对照仍待执行。
 
+### 导航、搜索与空错题页复测
+
+`F001-CLOUD-05` 为 2026-12-26 11:24—11:30（UTC+8）的私有操作记录，使用独立云浏览器，实际视口 1363 × 936 CSS px、DPR 1、灰色主题。记录共 22 条，包含截图失败、过早导航采样和定位修正，不能解释为 22 项通过。JSON 文件 SHA-256 为 `8a234a29fc0e7ae08677ab53457b12c00ed057264b8d4906ef9f85550cee4cf5`；它是操作记录指纹，不是图片指纹。
+
+截图 API 在两次页头局部捕获时均返回 `Page.captureScreenshot timed out`，未生成可保存的图片字节，本轮新增截图为 0。当前云浏览器没有已提供的视口调整或设备模拟接口，因此未测量计划要求的标准尺寸。此工具限制不表明参考页不可访问，也不能豁免截图、移动端或 F-003 / F-042 的验收。
+
+| 范围 | 实际观察 | 尚未证明 |
+| --- | --- | --- |
+| 页头与分类 | 分类、错题、搜索入口实际导航；一层分类分支在 URL 稳定后显示对应标题与路径导航 | 更深层级、全部入口焦点、去重计数；保留导航尚未完成时的失败样本 |
+| 页脚与聚合页 | 点击页脚标签、归档并到达相应索引；标签链接当时为 484 个，归档含年份与无日期分组 | 标签详情、多标签过滤、文章打开、分页及返回；动态计数不作为本地固定阈值 |
+| 搜索 | 中文、无匹配、清空、继续加载和分类切换均操作；清空恢复输入框焦点；10→20 项无重复且初始顺序保留 | IME 合成、真实响应倒序、移动端和历史恢复；分类空结果不能证明每个结果的归属 |
+| 搜索快捷键 | 首页 `Ctrl+K` 到达搜索页 | 后续活动元素仍为 `BODY`，没有证明输入框获焦 |
+| 错题与备份入口 | 当前配置的空错题页、按文章视图、空错题集、菜单和数据设置入口可见 | 未创建学习记录或导出、恢复、清理；菜单按 Esc 后即时样本仍可见，尚未完成稳定性复测 |
+
+失败与修正记录均保留：分类导航初次采样早于 URL 变化，随后等待实际路由再断言；一个分类筛选定位器因可访问名称中缺空格而未匹配，修正前没有点击。菜单和快捷键的焦点/隐藏缺口仍开放，不能以导航成功代替。最终返回首页并保留灰色；没有导出文章正文、题面、学习记录或备份。
+
 ## 首页、导航与检索
 
 | 功能与任务 | 路由或拟议测试环境 | 参考状态 | 证据 | 观察或待执行检查 | 后备方案 |
 | --- | --- | --- | --- | --- | --- |
 | [`F-011.home`](https://github.com/JerryBlackoo/starlight-theme-folio/issues/12) | `/` | `LINK_OR_INDEX_ONLY` | IDX-01 | 核对介绍、分类卡片和最近更新。逐一跳转，按数据版本核算文章、分类与题数。 | 用含重复题位的合成清单分别统计题目与出现次数。 |
-| [`F-012.header`](https://github.com/JerryBlackoo/starlight-theme-folio/issues/13) | `/` | `OBSERVED_INTERACTION` | F001-REF-01 + IDX-01 + F001-CLOUD-03 | 本轮点击桌面页头文章入口，实际进入 `/posts/`，深色保持。分类、错题、搜索的逐一点击及焦点仍待核实。 | 入口不显示时记录视口和菜单状态，单独核验目标路由。 |
-| [`F-012.footer`](https://github.com/JerryBlackoo/starlight-theme-folio/issues/13) | `/` | `LINK_OR_INDEX_ONLY` | IDX-01 | 从页脚进入标签、归档并返回。核对链接实际所在区域。 | 若布局变动，按设备记录新位置，保留此前索引记录。 |
+| [`F-012.header`](https://github.com/JerryBlackoo/starlight-theme-folio/issues/13) | `/` | `OBSERVED_INTERACTION` | F001-REF-01 + IDX-01 + F001-CLOUD-03 + F001-CLOUD-05 | 此前进入 `/posts/` 后深色保持；新一轮实际点击分类、错题和搜索，等待后分别到达 `/categories/`、`/mistakes/`、`/search/`。新一轮只有 DOM 断言，未取得截图；逐入口焦点待测。 | 入口不显示时记录视口和菜单状态，单独核验目标路由。 |
+| [`F-012.footer`](https://github.com/JerryBlackoo/starlight-theme-folio/issues/13) | `/` | `OBSERVED_DOM_NO_CAPTURE` | IDX-01 + F001-CLOUD-05 | 实际从页脚点击标签与归档，分别到达 `/tags/`、`/archives/`。返回历史、手机布局及操作截图未测。 | 若布局变动，按设备记录新位置，保留此前索引记录。 |
 | [`F-012.drawer`](https://github.com/JerryBlackoo/starlight-theme-folio/issues/13) | `/` | `NOT_TESTED` | — | 手机展开菜单、切换路由，重新打开后用 `Esc` 关闭并检查焦点回到触发器。 | 缺真机时注明模拟视口，另测触屏。 |
-| [`F-013.tree`](https://github.com/JerryBlackoo/starlight-theme-folio/issues/14) | `/categories/` | `LINK_OR_INDEX_ONLY` | F001-REF-07 + IDX-02 | 从分类总览进入 `/categories/{scope}/{topic}/`，逐层核对面包屑、卡片和去重计数。 | 用深层、空类、多归属及未分类样例检查漏项。 |
+| [`F-013.tree`](https://github.com/JerryBlackoo/starlight-theme-folio/issues/14) | `/categories/` | `OBSERVED_DOM_NO_CAPTURE` | F001-REF-07 + IDX-02 + F001-CLOUD-05 | 从总览进入 `/categories/graduate-entrance/`，等待 URL 稳定后核对标题及分类路径导航。初次过早采样保留；更深层级、展开和去重计数未测。 | 用深层、空类、多归属及未分类样例检查漏项。 |
 | [`F-014.posts`](https://github.com/JerryBlackoo/starlight-theme-folio/issues/15) | `/posts/` | `OBSERVED_UI` | F001-REF-01 + IDX-02 + F001-CLOUD-03 | 本轮从桌面页头进入文章页，看到列表入口与侧栏。尚未测试翻页、刷新、返回、排序、重复项和每页条数。 | 以跨页合成数据覆盖同日和缺日期条目。 |
-| [`F-014.tags`](https://github.com/JerryBlackoo/starlight-theme-folio/issues/15) | `/tags/` | `LINK_OR_INDEX_ONLY` | IDX-02 | 点击一个标签，比较列表、计数和返回后的筛选状态。交叉筛选能力待核。 | 用重叠标签和空结果测试，未见交叉筛选则单列为拟新增。 |
-| [`F-014.archives`](https://github.com/JerryBlackoo/starlight-theme-folio/issues/15) | `/archives/` | `LINK_OR_INDEX_ONLY` | F001-REF-06 + IDX-02 | 打开日期分组并进入文章，核实有无日期过滤和分页。 | 在合成归档中单列无日期条目，未知规则留待复核。 |
-| [`F-030.shortcut`](https://github.com/JerryBlackoo/starlight-theme-folio/issues/31) | `/` | `LINK_OR_INDEX_ONLY` | IDX-01 | 检查 `Ctrl+K` 提示，按键后核实搜索焦点与关闭行为。 | 若浏览器接管快捷键，保留按键失败证据，另测点击入口。 |
-| [`F-030.query`](https://github.com/JerryBlackoo/starlight-theme-folio/issues/31) | `/search/?q={query}` | `OBSERVED_INTERACTION` | F001-REF-02 | 曾输入关键词并看到地址和结果摘要变化。复测中文连续输入、清空、无匹配和返回。 | 用延迟倒序的两个合成查询检查旧结果覆盖。 |
-| [`F-030.filter`](https://github.com/JerryBlackoo/starlight-theme-folio/issues/31) | `/search/` | `LINK_OR_INDEX_ONLY` | F001-REF-02 + IDX-02 | 曾见筛选与继续加载控件。切换分类、加载更多并检查移动端返回状态。 | 用多页合成索引核对重复和权限边界。 |
+| [`F-014.tags`](https://github.com/JerryBlackoo/starlight-theme-folio/issues/15) | `/tags/` | `OBSERVED_DOM_NO_CAPTURE` | IDX-02 + F001-CLOUD-05 | 进入标签索引并观察到 484 个标签链接；这是当时 DOM 数量。标签详情、计数正确性、多标签筛选和返回状态未测。 | 用重叠标签和空结果测试，未见交叉筛选则单列为拟新增。 |
+| [`F-014.archives`](https://github.com/JerryBlackoo/starlight-theme-folio/issues/15) | `/archives/` | `OBSERVED_DOM_NO_CAPTURE` | F001-REF-06 + IDX-02 + F001-CLOUD-05 | 进入归档，观察到 2026、2025、2024、2020 与未标注日期分组。打开文章、日期过滤及分页未测。 | 在合成归档中单列无日期条目，未知规则留待复核。 |
+| [`F-030.shortcut`](https://github.com/JerryBlackoo/starlight-theme-folio/issues/31) | `/` | `OBSERVED_PARTIAL` | IDX-01 + F001-CLOUD-05 | 首页按 `Ctrl+K` 后到达 `/search/`；后续采样的焦点仍为 `BODY`，没有证明输入框自动获焦。关闭、返回和截图仍待测。 | 若浏览器接管快捷键，保留按键失败证据，另测点击入口。 |
+| [`F-030.query`](https://github.com/JerryBlackoo/starlight-theme-folio/issues/31) | `/search/?q={query}` | `OBSERVED_INTERACTION` | F001-REF-02 + F001-CLOUD-05 | 中文查询、合成无匹配词和清空均实际操作；清空后输入为空、URL 无查询，焦点为搜索框。连续替换仅验证最终状态，没有测试 IME 合成、响应倒序或历史返回。 | 用延迟倒序的两个合成查询检查旧结果覆盖。 |
+| [`F-030.filter`](https://github.com/JerryBlackoo/starlight-theme-folio/issues/31) | `/search/` | `OBSERVED_DOM_NO_CAPTURE` | F001-REF-02 + IDX-02 + F001-CLOUD-05 | 加载更多使实际结果项从 10 增至 20，链接唯一且原顺序保留；切换分类后观察选中与空结果，再恢复。空结果不能证明分类归属正确；手机与返回待测。 | 用多页合成索引核对重复和权限边界。 |
 | [`F-031.question`](https://github.com/JerryBlackoo/starlight-theme-folio/issues/32) | 本地合成题目索引 | `NOT_TESTED` | — | 从题目检索入口按题干、年份或公式文本搜索，核对题位锚点和多个来源。 | 只验证文本或已定义的规范化匹配，数学等价另行核验。 |
 
 ## 阅读、显示与打印
@@ -79,14 +97,14 @@
 | [`F-021.blank`](https://github.com/JerryBlackoo/starlight-theme-folio/issues/22) | `/posts/{article}/` | `NOT_TESTED` | — | 在多个空格中输入文本和公式，检查空答案、容差边界和原式回显。 | 未确定等价性时转人工核对。 |
 | [`F-022.self`](https://github.com/JerryBlackoo/starlight-theme-folio/issues/23) | `/posts/{article}/` | `NOT_TESTED` | — | 填写解答、证明或程序草稿，对照解析自评，刷新后核对跳过与重做。 | 仅在合成题保存文本草稿，不执行用户代码。 |
 | [`F-023.progress`](https://github.com/JerryBlackoo/starlight-theme-folio/issues/24) | `/posts/{article}/` | `NOT_TESTED` | — | 从答题卡跳至未答、错题和待复核题位，核对进度和答案汇总。 | 用同题多处出现和子题验证分母。 |
-| [`F-026.empty`](https://github.com/JerryBlackoo/starlight-theme-folio/issues/27) | `/mistakes/` | `OBSERVED_EMPTY_FIXTURE` | F001-REF-03 | 曾见空态和视图入口。全新配置打开错题页，核对计数、提示和可用操作。 | 使用空白隔离配置，保留现有历史。 |
-| [`F-026.by-doc`](https://github.com/JerryBlackoo/starlight-theme-folio/issues/27) | `/mistakes/docs` | `OBSERVED_INTERACTION_EMPTY_FIXTURE` | F001-REF-04 | 此前切换后路由与选中态一致，仅见空数据。复测刷新、返回及多文章分组。 | 直接打开失败时从错题总览切换，分别记录两条路径。 |
+| [`F-026.empty`](https://github.com/JerryBlackoo/starlight-theme-folio/issues/27) | `/mistakes/` | `OBSERVED_EMPTY_FIXTURE` | F001-REF-03 + F001-CLOUD-05 | 当前云浏览器配置实际显示 0 条错题及空态。新标签页不等于全新存储，未清空原有数据，也未验证非空链路。 | 使用空白隔离配置，保留现有历史。 |
+| [`F-026.by-doc`](https://github.com/JerryBlackoo/starlight-theme-folio/issues/27) | `/mistakes/docs` | `OBSERVED_INTERACTION_EMPTY_FIXTURE` | F001-REF-04 + F001-CLOUD-05 | 实际切换到 `/mistakes/docs` 与错题集，核对路由、选中态及空态。刷新、历史返回与多文章分组仍待测。 | 直接打开失败时从错题总览切换，分别记录两条路径。 |
 | [`F-026.nonempty`](https://github.com/JerryBlackoo/starlight-theme-folio/issues/27) | `/mistakes/` | `NOT_TESTED` | — | 在合成文章答错，按学科、题型和次数筛选，跳回原题并标记掌握后恢复。 | 缺少可提交环境时只查空态，非空链路保持未测。 |
 | [`F-027.retry`](https://github.com/JerryBlackoo/starlight-theme-folio/issues/28) | `/mistakes/` | `NOT_TESTED` | — | 按掌握状态创建队列，退出后恢复重做。检查每次新增作答和历史记录。 | 用空队列和合成历史覆盖边界。 |
 | [`F-028.notes`](https://github.com/JerryBlackoo/starlight-theme-folio/issues/29) | `/posts/{article}/` | `NOT_TESTED` | — | 编辑笔记、收藏与标记，刷新、跨来源查看、确认删除并检查公开索引。 | 只操作可丢弃的合成记录。 |
 | [`F-024.storage`](https://github.com/JerryBlackoo/starlight-theme-folio/issues/25) | 浏览器隔离配置 | `NOT_TESTED` | — | 写入合成作答后重启浏览器，检查升级、配额不足与存储不可用。 | 在独立浏览器配置中模拟失败，不改个人资料。 |
 | [`F-025.transaction`](https://github.com/JerryBlackoo/starlight-theme-folio/issues/26) | 双标签页合成试卷 | `NOT_TESTED` | — | 双击提交，在两个标签页重试并中断事务，核对作答和错题记录的原子性。 | 在隔离数据库中重放同一作答编号。 |
-| [`F-029.backup`](https://github.com/JerryBlackoo/starlight-theme-folio/issues/30) | 两个隔离配置 | `NOT_TESTED` | — | 导出并在新配置恢复，重复导入后核对作答、笔记、错题与专项进度。 | 用损坏与不兼容备份验证回滚，不覆盖真实记录。 |
+| [`F-029.backup`](https://github.com/JerryBlackoo/starlight-theme-folio/issues/30) | 两个隔离配置 | `OBSERVED_DOM_NO_CAPTURE` | F001-CLOUD-05 | 在错题集菜单及 `/mistakes/settings` 观察到导出、恢复与清理入口；未选择文件、导出、恢复或清理。菜单按 Esc 后即时采样仍可见，待稳定性复测，不能标为通过。 | 用损坏与不兼容备份验证回滚，不覆盖真实记录。 |
 
 ## 专项学习与内容接口
 
@@ -104,9 +122,9 @@
 | 功能与任务 | 路由或拟议测试环境 | 参考状态 | 证据 | 观察或待执行检查 | 后备方案 |
 | --- | --- | --- | --- | --- | --- |
 | [`F-001.matrix`](https://github.com/JerryBlackoo/starlight-theme-folio/issues/2) | 双语矩阵 | `NOT_TESTED` | — | 逐行核对证据、状态、测试入口与未决项，检查双语对应关系。 | 缺图或缺断言时保留未验收。 |
-| [`F-002.source`](https://github.com/JerryBlackoo/starlight-theme-folio/issues/3) | 固定提交的源码树 | `NOT_TESTED` | — | 按固定版本清点源码，追踪配置、路由、生命周期与构建入口。 | 逐文件记录未读范围及排除原因。 |
-| [`F-003.visual`](https://github.com/JerryBlackoo/starlight-theme-folio/issues/4) | `/` | `NOT_TESTED` | — | 按设备和主题实测参考页的布局、字体、间距和交互状态。 | 无法访问时记录阻塞，保留缺口。 |
-| [`F-004.shell`](https://github.com/JerryBlackoo/starlight-theme-folio/issues/5) | 本地合成站点 | `NOT_TESTED` | — | 构建合成应用，浏览器打开主页后验证自有标识与主题接口。 | 缺依赖时仅记录静态检查结果。 |
+| [`F-002.source`](https://github.com/JerryBlackoo/starlight-theme-folio/issues/3) | 固定提交的源码树 | `NOT_TESTED` | [PR #49](https://github.com/JerryBlackoo/starlight-theme-folio/pull/49) | 工程证据已登记固定基线的 468 文件、345 完整阅读与逐文件排除原因，双语映射及文档修正通过范围内检查。参考列不代表源码工作状态；F-001 依赖和 F-002 整体验收仍未完成。 | 逐文件记录未读范围及排除原因。 |
+| [`F-003.visual`](https://github.com/JerryBlackoo/starlight-theme-folio/issues/4) | `/` | `NOT_TESTED` | F001-CLOUD-01～05 | 仅有此前 1363 × 936 视口的四张设置面板局部图；新一轮截图 API 两次超时、没有新增图片。标准视口、页面全貌与完整视觉基线仍缺失。 | 无法访问时记录阻塞，保留缺口。 |
+| [`F-004.shell`](https://github.com/JerryBlackoo/starlight-theme-folio/issues/5) | 本地合成站点 | `NOT_TESTED` | [PR #47](https://github.com/JerryBlackoo/starlight-theme-folio/pull/47) + [PR #48](https://github.com/JerryBlackoo/starlight-theme-folio/pull/48) | 最小合成应用已构建，四份应用输入在浏览器门禁分支保持原字节并实际接受测试。证据限定在这些 PR 的固定版本；F-004 依赖、完整壳与整体验收仍待完成。 | 缺依赖时仅记录静态检查结果。 |
 | [`F-005.contract`](https://github.com/JerryBlackoo/starlight-theme-folio/issues/6) | 清单契约测试 | `NOT_TESTED` | — | 核对跨仓版本、必填字段、重复编号和坏引用。 | 以约定的合成清单测试，契约未定时暂停接入。 |
 | [`F-006.import`](https://github.com/JerryBlackoo/starlight-theme-folio/issues/7) | 隔离暂存区 | `NOT_TESTED` | — | 对暂存导入测试哈希错误、非法路径、未知组件及许可缺失。 | 隔离失败批次，验证旧版本未变。 |
 | [`F-007.schema`](https://github.com/JerryBlackoo/starlight-theme-folio/issues/8) | 文档导入样例 | `NOT_TESTED` | — | 对照导入前后的文档元信息、分类和版本，检查无效输入被拒绝。 | 未知字段保留原状并记录。 |
@@ -115,7 +133,7 @@
 | [`F-038.scope`](https://github.com/JerryBlackoo/starlight-theme-folio/issues/39) | 公私两套测试部署 | `NOT_TESTED` | — | 在合成演示与私有测试环境分别检查页面、索引、资产和导出权限。 | 未确认权限前停止公开分发。 |
 | [`F-039.rollback`](https://github.com/JerryBlackoo/starlight-theme-folio/issues/40) | 分版本暂存区 | `NOT_TESTED` | — | 从版本 A 切换至 B，再回滚至 A，核对撤权资源和个人历史。 | 用合成历史演练，禁止恢复已撤权的内容。 |
 | [`F-040.release`](https://github.com/JerryBlackoo/starlight-theme-folio/issues/41) | 候选发布环境 | `NOT_TESTED` | — | 用固定数据和环境检查路由、无障碍、性能、权限及全部操作记录。 | 未实测指标保持未知，发布阻塞。 |
-| [`F-041.browser`](https://github.com/JerryBlackoo/starlight-theme-folio/issues/42) | 合成站点与 Playwright | `NOT_TESTED` | — | 在合成站点分别运行成功、失败的点击、输入和刷新用例。 | 失败必须阻断并保留截图和追踪记录。 |
+| [`F-041.browser`](https://github.com/JerryBlackoo/starlight-theme-folio/issues/42) | 合成站点与 Playwright | `NOT_TESTED` | [PR #48](https://github.com/JerryBlackoo/starlight-theme-folio/pull/48) | 固定版本已在独立 CI 完成 8 项真实浏览器测试、4 项校验器回归，并保留 28 张原始规范截图与 9 份 trace，代码及制品经过限定范围独立复核。参考侧和前置依赖未因此验收，Issue 保持开放。 | 失败必须阻断并保留截图和追踪记录。 |
 | [`F-042.captures`](https://github.com/JerryBlackoo/starlight-theme-folio/issues/43) | 私有截图目录 | `NOT_TESTED` | — | 核对参考、修改前、修改后三组图、元信息、哈希与权限。 | 以合成页面验证流程，实际截图缺失仍阻塞。 |
 | [`F-043.diff`](https://github.com/JerryBlackoo/starlight-theme-folio/issues/44) | 固定页面样例 | `NOT_TESTED` | — | 注入已知布局和交互差异，检查差异报告与断言均能检出。 | 正文不同时单独对照外壳与组件几何。 |
 | [`F-044.review`](https://github.com/JerryBlackoo/starlight-theme-folio/issues/45) | 合成审查记录 | `NOT_TESTED` | — | 分别移除截图、断言、独立复核或成功的持续集成记录，验证均被拒绝。 | 任何未解决的差异都阻止合并。 |
