@@ -18,6 +18,8 @@
 
 ## 常用命令
 
+学习站独立云端浏览器测试与证据规则见 [`learning-site-browser-tests.md`](learning-site-browser-tests.md)。
+
 ```bash
 bun install
 bun run check

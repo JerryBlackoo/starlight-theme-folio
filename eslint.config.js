@@ -30,6 +30,8 @@ export default [
       ".astro/**",
       "node_modules/**",
       "public/pagefind/**",
+      "test-results/**",
+      "playwright-report/**",
       "packages/starlight-theme-folio/components/kit/file-tree-icons.js",
       "packages/starlight-theme-folio/components/kit/icons-internal.js",
     ],

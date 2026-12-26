@@ -9,3 +9,5 @@ patches/
 **/*.mdx
 packages/starlight-theme-folio/components/kit/file-tree-icons.js
 packages/starlight-theme-folio/components/kit/icons-internal.js
+test-results/
+playwright-report/

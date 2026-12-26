@@ -25,3 +25,7 @@ yarn-error.log*
 
 # local scratch (drafts, screenshots, experiments)
 temp/
+
+# generated browser evidence (uploaded by CI, not source-controlled)
+test-results/
+playwright-report/

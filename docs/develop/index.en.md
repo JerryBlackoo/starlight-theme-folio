@@ -18,6 +18,8 @@ English | [中文](index.md)
 
 ## Common commands
 
+For independent cloud browser tests and evidence rules for the learning site, see [`learning-site-browser-tests.en.md`](learning-site-browser-tests.en.md).
+
 ```bash
 bun install
 bun run check

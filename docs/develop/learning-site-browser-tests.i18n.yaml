@@ -1,0 +1,25 @@
+# 由 scripts/i18n-check.mjs --write 生成，不要手改。
+source: zh
+en: docs/develop/learning-site-browser-tests.en.md
+sections:
+  s0:
+    zh: "e3b0c44298fc1c14"
+    en: "e3b0c44298fc1c14"
+  s1:
+    zh: "7ed4f89ffee1790b"
+    en: "a47cce8405dcdabb"
+  s2:
+    zh: "06c446f2de73205a"
+    en: "74ea0ea1f7d6fa5f"
+  s3:
+    zh: "f5a023b7a63b88da"
+    en: "c1d93597a14bf640"
+  s4:
+    zh: "d4f7e179aa34296e"
+    en: "3685f1ec9a7939f0"
+  s5:
+    zh: "a896350c1023acbf"
+    en: "6b0a35c7aea3d644"
+  s6:
+    zh: "ffe0d4b581d66546"
+    en: "9862d2ef37fbc05a"

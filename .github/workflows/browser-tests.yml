@@ -1,0 +1,53 @@
+name: Browser fixture gates
+
+on:
+  pull_request:
+    branches: [learning-site, feat/f004-synthetic-learning-site]
+  push:
+    branches: [learning-site]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: browser-fixture-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.4.4"
+      - name: Install pinned dependencies
+        run: bun install --frozen-lockfile
+      - name: Check browser test types
+        run: bun run check:e2e
+      - name: Install pinned Chromium and system dependencies
+        run: bunx playwright install --with-deps chromium
+      - name: Build original synthetic fixture
+        run: bun run build
+      - name: Run desktop and mobile interaction matrix
+        run: bun run test:e2e
+      - name: Prove an assertion failure blocks the browser command
+        run: bun run test:e2e:gate
+      - name: Preserve screenshots, traces and reports
+        if: ${{ always() && !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: folio-browser-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            test-results/
+            playwright-report/
+          retention-days: 30
+          if-no-files-found: error
