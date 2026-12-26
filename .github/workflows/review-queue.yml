@@ -45,7 +45,7 @@ jobs:
           bunx prettier --check src/lib/learning/review-queue.ts src/components/ReviewQueue.astro src/pages/fixtures/review-queue.astro tests/e2e/review-queue.spec.ts src/lib/learning/review-queue.md src/pages/mistakes/index.astro .github/workflows/review-queue.yml
           bunx eslint src/lib/learning/review-queue.ts src/components/ReviewQueue.astro src/pages/fixtures/review-queue.astro tests/e2e/review-queue.spec.ts src/pages/mistakes/index.astro
           bun run build | tee "$FOLIO_REVIEW_REPORT/build.log"
-          bunx tsc --skipLibCheck --target ES2022 --module ESNext --moduleResolution bundler --lib ES2022,DOM --outDir "$FOLIO_REVIEW_REPORT/seed" src/lib/learning/storage.ts src/lib/learning/wrongbook-fixture.ts
+          bunx tsc --ignoreConfig --skipLibCheck --target ES2022 --module ESNext --moduleResolution bundler --lib ES2022,DOM --outDir "$FOLIO_REVIEW_REPORT/seed" src/lib/learning/storage.ts src/lib/learning/wrongbook-fixture.ts
       - name: Reuse the pinned original screenshot and browser harness
         uses: actions/checkout@v4
         with:
