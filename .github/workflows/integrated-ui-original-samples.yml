@@ -1,0 +1,164 @@
+name: Integrated UI original sample selection
+
+on:
+  push:
+    branches: ["review/integrated-ui-original-samples-20261226"]
+    paths: [".github/workflows/integrated-ui-original-samples.yml"]
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  select:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    env:
+      SOURCE_HEAD: "9e345387c424f5848576b9553b4516850d467bf5"
+      SOURCE_TREE: "bb1d231fca195c1cf40ce2923fb8f26d858bb3e4"
+      SOURCE_RUN: "51922551706"
+      SOURCE_ARTIFACT: "17901169732"
+      SOURCE_ARTIFACT_DIGEST: "sha256:c0ef52023ae3a2e638985c2aae570a3e0ac07a90d7c3f0e2337ef9d0649637fe"
+    steps:
+      - name: Read only the exact integrated application
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: "9e345387c424f5848576b9553b4516850d467bf5"
+          path: source
+          persist-credentials: false
+      - name: Read the exact public synthetic original artifact
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          artifact-ids: "17901169732"
+          run-id: "51922551706"
+          repository: "JerryBlackoo/starlight-theme-folio"
+          github-token: ${{ github.token }}
+          merge-multiple: true
+          path: artifact
+      - name: Authenticate and select five original images, never re-render
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import hashlib,json,os,struct,subprocess,zlib
+          from pathlib import Path
+          
+          source_pin=os.environ["SOURCE_HEAD"]
+          tree_pin=os.environ["SOURCE_TREE"]
+          run_pin=os.environ["SOURCE_RUN"]
+          artifact_id=int(os.environ["SOURCE_ARTIFACT"])
+          artifact_digest=os.environ["SOURCE_ARTIFACT_DIGEST"]
+          app=Path("source").resolve()
+          root=Path("artifact").resolve()
+          output=Path("selected")
+          output.mkdir()
+          def git(*args): return subprocess.check_output(["git","-C",str(app),*args],text=True).strip()
+          def sha(raw): return hashlib.sha256(raw).hexdigest()
+          def raw(relative,limit=1048576):
+              rel=Path(relative)
+              assert not rel.is_absolute() and ".." not in rel.parts
+              path=root/rel
+              assert path.is_file() and not path.is_symlink() and path.resolve().is_relative_to(root)
+              assert path.stat().st_size<=limit
+              data=path.read_bytes()
+              assert len(data)<=limit
+              return data
+          def obj(relative,limit=1048576): return json.loads(raw(relative,limit))
+          assert git("rev-parse","HEAD")==source_pin and git("rev-parse","HEAD^{tree}")==tree_pin
+          source=obj("source.json")
+          assert source["sourceCommit"]==source_pin and source["sourceTree"]==tree_pin
+          assert source["runId"]==run_pin and source["runAttempt"]=="1" and source["mode"]=="available"
+          assert source["fixtureClass"]=="original-public-synthetic" and source["featureId"]=="F011.homepage"
+          assert source["harnessCommit"]=="5ddcf75ae142aec851d478121a8789b47d8fe6da"
+          assert source["mergeAllowed"] is False and source["issueClosureAllowed"] is False
+          source_paths={"src/components/HomePage.astro","src/components/StudyStats.astro","src/lib/homepage-view.ts","src/lib/learning-home-data.ts","src/content/docs/index.mdx","tests/fixtures/homepage-fixture.mjs","tests/fixtures/prepare-homepage.mjs","tests/e2e/homepage.spec.ts"}
+          assert set(source["sourceHashes"])==source_paths
+          assert source["sourceHashes"]=={p:sha((app/p).read_bytes()) for p in source_paths}
+          assert source["configSha256"]==sha(raw("homepage.config.mts",65536))
+          results=obj("results.json",4194304)
+          counts={k:results["stats"][k] for k in ("expected","unexpected","flaky","skipped")}
+          assert results["errors"]==[] and counts=={"expected":16,"unexpected":0,"flaky":0,"skipped":0}
+          fixed={"astro.config.mjs","src/content.config.ts","src/content/docs/index.mdx","src/content/docs/fixtures/reading.mdx"}
+          fixed_hashes={p:sha((app/p).read_bytes()) for p in fixed}
+          requests=[
+            ("F011.integrated-hero","populated-home","desktop-light","desktop-hero"),
+            ("F011.integrated-hero","populated-home","mobile-light","mobile-hero"),
+            ("F011.integrated-hero","activities","desktop-light","desktop-activities"),
+            ("F011.entry","available-reading","desktop-light","desktop-reading"),
+            ("F011.stats","available","desktop-light","desktop-full-home"),
+          ]
+          proofs=[]
+          for feature,phase,project,label in requests:
+              name=feature+"-"+phase
+              selected=[]
+              for path in (root/"tests").rglob(name+".json"):
+                  meta=obj(path.relative_to(root))
+                  if meta.get("featureId")==feature and meta.get("phase")==phase and meta.get("project")==project:
+                      selected.append((path,meta))
+              assert len(selected)==1,(label,len(selected))
+              path,meta=selected[0]
+              assert meta["sourceCommit"]==source_pin and meta["fixtureHashes"]==fixed_hashes
+              assert meta["evidenceClass"]=="original-synthetic-fixture" and meta["theme"]=="gray"
+              assert meta["url"]==("http://127.0.0.1:4173/fixtures/reading/" if label=="desktop-reading" else "http://127.0.0.1:4173/")
+              expected_size=(390,844) if project=="mobile-light" else (1440,900)
+              assert meta["viewport"]==dict(zip(("width","height"),expected_size))
+              screenshot=meta["screenshot"]
+              assert screenshot["name"]==name+".png"
+              assert screenshot["area"]==("full-page" if label=="desktop-full-home" else "viewport")
+              png=raw((path.parent/(name+".png")).relative_to(root),4194304)
+              digest=sha(png)
+              assert digest==screenshot["sha256"]
+              assert png[:8]==bytes((137,80,78,71,13,10,26,10))
+              pos=8
+              kinds=[]
+              dimensions=None
+              while pos<len(png):
+                  assert pos+12<=len(png)
+                  size=struct.unpack(">I",png[pos:pos+4])[0]
+                  kind=png[pos+4:pos+8]
+                  end=pos+size+12
+                  assert end<=len(png)
+                  body=png[pos+8:pos+8+size]
+                  assert zlib.crc32(kind+body)&0xffffffff==struct.unpack(">I",png[pos+8+size:end])[0]
+                  if not kinds:
+                      assert kind==b"IHDR" and size==13
+                      dimensions=struct.unpack(">II",body[:8])
+                  kinds.append(kind)
+                  pos=end
+              assert pos==len(png) and kinds[-1]==b"IEND" and b"IDAT" in kinds
+              assert dimensions[0]==expected_size[0]
+              assert dimensions[1]>=expected_size[1] if label=="desktop-full-home" else dimensions[1]==expected_size[1]
+              proof_relative=Path(f"capture-attempts/{name}/index.json")
+              assert meta["stabilization"]["captureProof"]==str(proof_relative)
+              stable_path=(path.parent/proof_relative).relative_to(root)
+              stable=obj(stable_path)
+              assert stable["sourceCommit"]==source_pin and stable["stable"] is True
+              assert stable["requiredConsecutiveIdenticalImages"]==2 and stable["animationFramesBeforeEachImage"]==2
+              assert stable["renderer"]["readyState"]=="complete" and stable["renderer"]["fontStatus"]=="loaded"
+              assert stable["renderer"]["reducedMotion"] is True and stable["renderer"]["themeTransition"] is False
+              attempts=stable["attempts"]
+              assert 2<=len(attempts)<=6
+              last=[]
+              for n,item in enumerate(attempts,1):
+                  attempt=f"capture-attempts/{name}/attempt-{n}.png"
+                  assert item["path"]==attempt
+                  data=raw((path.parent/attempt).relative_to(root),4194304)
+                  assert sha(data)==item["sha256"]
+                  last.append(data)
+              assert last[-1]==last[-2]==png
+              (output/(label+".png")).write_bytes(png)
+              (output/(label+".json")).write_bytes(raw(path.relative_to(root)))
+              (output/(label+"-stability.json")).write_bytes(raw(stable_path))
+              proofs.append({"label":label,"sourcePath":str((path.parent/(name+".png")).relative_to(root)),"sha256":digest,"bytes":len(png),"dimensions":list(dimensions),"attempts":len(attempts),"crcVerified":True})
+          assert sum(p.stat().st_size for p in output.iterdir())<=16777216
+          (output/"source.json").write_bytes(raw("source.json"))
+          receipt={"schemaVersion":1,"sourceCommit":source_pin,"sourceTree":tree_pin,"sourceRun":int(run_pin),"sourceArtifactId":artifact_id,"archiveDigestDeclaredByGitHub":artifact_digest,"originalRunResult":counts,"evidenceClass":"original-synthetic-fixture","selectionOnly":True,"sourceArchiveDigestRecomputed":False,"newBrowserExecution":False,"referenceEquivalenceProven":False,"captures":proofs}
+          (output/"selection.json").write_text(json.dumps(receipt,indent=2)+"\n")
+          print(json.dumps(receipt,separators=(",",":")))
+          PY
+      - name: Preserve only the original PNG bytes and exact source metadata
+        uses: actions/upload-artifact@v4
+        with:
+          name: folio-integrated-original-samples
+          path: selected
+          if-no-files-found: error
+          retention-days: 14
