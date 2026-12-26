@@ -159,7 +159,6 @@ if (before) {
       body: Buffer.from(JSON.stringify(indexRecords, null, 2)),
       contentType: "application/json",
     });
-    console.log("F009_INDEX_RECORDS_JSON", JSON.stringify(indexRecords));
     for (const record of indexRecords) {
       expect(typeof record.url).toBe("string");
       expect(typeof record.content).toBe("string");
