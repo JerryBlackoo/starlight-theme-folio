@@ -1,0 +1,261 @@
+<section class="folio-review-queue not-content" data-pagefind-ignore data-folio-review-queue>
+  <h2>Local wrong-question review</h2>
+  <p>
+    Open mistakes from this browser only. The two original fixture sources can be retried; unknown
+    source identities stay held.
+  </p>
+  <p data-folio-review-count aria-live="polite">Reading local mistakes…</p>
+  <div class="folio-review-actions">
+    <button type="button" data-folio-review-refresh disabled>Refresh queue</button>
+    <button type="button" data-folio-review-next disabled>Next open item</button>
+    <a href="/mistakes/">Back to wrongbook</a>
+  </div>
+  <form data-folio-review-form hidden>
+    <p class="folio-review-caption" data-folio-review-identity></p>
+    <p class="folio-review-prompt" data-folio-review-prompt></p>
+    <a data-folio-review-source>Open original fixture source</a>
+    <label>
+      Retry response (plain text)
+      <input name="retry" type="text" maxlength="128" autocomplete="off" />
+    </label>
+    <button type="submit">Submit retry</button>
+  </form>
+  <p data-folio-review-status role="status" aria-live="polite">Opening local learning storage…</p>
+  <p data-folio-review-answer hidden></p>
+</section>
+
+<script>
+  import { openLearningStorage } from "../lib/learning/storage.ts";
+  import { wrongbookFixtureSources } from "../lib/learning/wrongbook-fixture.ts";
+  import { loadReviewQueue, submitReviewRetry } from "../lib/learning/review-queue.ts";
+  import type { ReviewQueue } from "../lib/learning/review-queue.ts";
+
+  const mounted = new WeakSet<HTMLElement>();
+
+  async function mount(root: HTMLElement) {
+    if (mounted.has(root)) return;
+    mounted.add(root);
+    const count = root.querySelector<HTMLElement>("[data-folio-review-count]");
+    const refreshButton = root.querySelector<HTMLButtonElement>("[data-folio-review-refresh]");
+    const next = root.querySelector<HTMLButtonElement>("[data-folio-review-next]");
+    const form = root.querySelector<HTMLFormElement>("[data-folio-review-form]");
+    const identity = root.querySelector<HTMLElement>("[data-folio-review-identity]");
+    const prompt = root.querySelector<HTMLElement>("[data-folio-review-prompt]");
+    const sourceLink = root.querySelector<HTMLAnchorElement>("[data-folio-review-source]");
+    const input = form?.querySelector<HTMLInputElement>('input[name="retry"]');
+    const submit = form?.querySelector<HTMLButtonElement>('button[type="submit"]');
+    const status = root.querySelector<HTMLElement>("[data-folio-review-status]");
+    const revealed = root.querySelector<HTMLElement>("[data-folio-review-answer]");
+    if (
+      !count ||
+      !refreshButton ||
+      !next ||
+      !form ||
+      !identity ||
+      !prompt ||
+      !sourceLink ||
+      !input ||
+      !submit ||
+      !status ||
+      !revealed
+    )
+      return;
+
+    const sources = wrongbookFixtureSources;
+    let store;
+    try {
+      store = await openLearningStorage();
+      if (!root.isConnected) {
+        store.close();
+        return;
+      }
+    } catch {
+      status.textContent = "Local learning storage is unavailable.";
+      return;
+    }
+    const db = store;
+    let busy = false;
+    let queue: ReviewQueue = { openCount: 0, heldCount: 0, items: [] };
+    let position = 0;
+    const notify = (message: string) => {
+      status.textContent = message;
+    };
+    const clearAnswer = () => {
+      revealed.hidden = true;
+      revealed.textContent = "";
+    };
+
+    const setBusy = (value: boolean) => {
+      busy = value;
+      refreshButton.disabled = value;
+      next.disabled = value || queue.items.length < 2;
+      input.disabled = value;
+      submit.disabled = value || !queue.items.length;
+    };
+    const render = () => {
+      const item = queue.items[position];
+      count.textContent =
+        "Open mistakes: " +
+        queue.openCount +
+        "; ready to retry: " +
+        queue.items.length +
+        "; source unavailable or held: " +
+        queue.heldCount +
+        ".";
+      form.hidden = !item;
+      input.value = "";
+      if (item) {
+        identity.textContent =
+          "Item " + (position + 1) + " of " + queue.items.length + " — " + item.questionId;
+        prompt.textContent = item.prompt;
+        sourceLink.href = item.href;
+        form.dataset.folioReviewQuestion = item.questionId;
+      } else {
+        form.removeAttribute("data-folio-review-question");
+        sourceLink.removeAttribute("href");
+        identity.textContent = "";
+        prompt.textContent = "";
+      }
+      setBusy(busy);
+    };
+    const refresh = async (message?: string) => {
+      queue = await loadReviewQueue(db, sources);
+      if (!root.isConnected) return;
+      position = 0;
+      render();
+      notify(
+        message ??
+          (queue.items.length
+            ? "Choose a retry response."
+            : "No retryable original fixture mistakes remain.")
+      );
+    };
+    const safeRefresh = async () => {
+      if (busy) return;
+      clearAnswer();
+      setBusy(true);
+      try {
+        await refresh();
+      } catch {
+        notify("Could not read local mistakes.");
+      } finally {
+        if (root.isConnected) setBusy(false);
+      }
+    };
+    next.addEventListener("click", () => {
+      if (busy || queue.items.length < 2) return;
+      position = (position + 1) % queue.items.length;
+      clearAnswer();
+      render();
+      notify("Choose a retry response.");
+    });
+    refreshButton.addEventListener("click", () => {
+      void safeRefresh();
+    });
+    input.addEventListener("input", clearAnswer);
+    form.addEventListener("submit", async event => {
+      event.preventDefault();
+      const item = queue.items[position];
+      if (!item || busy) return;
+      clearAnswer();
+      setBusy(true);
+      try {
+        const result = await submitReviewRetry(db, sources, item, input.value);
+        if (!root.isConnected) return;
+        if (result === "empty") {
+          notify("Enter a retry response.");
+          return;
+        }
+        if (result === "stale") {
+          await refresh("Local mistake changed; refreshed the queue without saving a retry.");
+          return;
+        }
+        const feedback =
+          result === "matched"
+            ? "Matches the fixture source. Retry saved; this mistake is resolved."
+            : result === "different"
+              ? "Differs from the fixture source. Retry saved; the mistake remains open."
+              : "Nonliteral response saved without grading; the mistake remains open.";
+        await refresh(feedback);
+        revealed.textContent = "Previous fixture source answer: " + item.sourceAnswer;
+        revealed.hidden = false;
+      } catch {
+        notify("Retry was not confirmed. Refresh to see the current local records.");
+      } finally {
+        if (root.isConnected) setBusy(false);
+      }
+    });
+
+    document.addEventListener("astro:before-swap", () => db.close(), { once: true });
+    await safeRefresh();
+  }
+
+  function mountAll() {
+    document.querySelectorAll<HTMLElement>("[data-folio-review-queue]").forEach(root => {
+      void mount(root);
+    });
+  }
+  mountAll();
+  document.addEventListener("astro:page-load", mountAll);
+</script>
+
+<style>
+  .folio-review-queue {
+    display: grid;
+    gap: 0.75rem;
+    min-width: 0;
+    border: 1px solid var(--folio-border);
+    border-radius: 0.7rem;
+    background: var(--folio-surface);
+    padding: 1rem;
+  }
+  .folio-review-queue :is(h2, p, button, label, input) {
+    margin: 0 !important;
+  }
+  .folio-review-queue h2 {
+    font-size: var(--sl-text-lg);
+  }
+  .folio-review-actions {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    flex-wrap: wrap;
+  }
+  .folio-review-queue form {
+    display: grid;
+    gap: 0.6rem;
+    min-width: 0;
+    border-top: 1px solid var(--folio-border);
+    padding-block-start: 0.75rem;
+  }
+  .folio-review-caption {
+    color: var(--folio-muted);
+    font-size: var(--sl-text-sm);
+    overflow-wrap: anywhere;
+  }
+  .folio-review-prompt {
+    font-weight: 600;
+  }
+  .folio-review-queue label {
+    display: grid;
+    gap: 0.35rem;
+  }
+  .folio-review-queue :is(input, button) {
+    min-width: 0;
+    font: inherit;
+    color: inherit;
+    background: var(--sl-color-bg);
+    border: 1px solid var(--folio-border);
+    border-radius: 0.4rem;
+    padding: 0.4rem 0.65rem;
+  }
+  .folio-review-queue button:not(:disabled) {
+    cursor: pointer;
+  }
+  .folio-review-queue button:disabled {
+    opacity: 0.65;
+  }
+  .folio-review-queue [hidden] {
+    display: none !important;
+  }
+</style>
