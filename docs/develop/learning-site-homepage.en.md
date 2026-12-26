@@ -26,7 +26,7 @@ The output binds the immutable version observed during this build, with the vers
 | --- | --- | --- |
 | Environment variable absent | No library connected | Unavailable dashes |
 | Valid store with no current | Connected but not activated | Unavailable dashes |
-| Activated valid empty package | Current package actually has no records | Actual `0` values |
+| Activated valid empty package | All four registered-record counts are zero | Actual `0` values |
 | Activated nonempty package | Registered current public records | Revalidated model values |
 | Invalid path, corrupt store or failed validation | Build failure | No fabricated zero counts or error snapshot |
 
