@@ -142,32 +142,47 @@ jobs:
           node --input-type=module <<'NODE'
           import fs from "node:fs";
           import path from "node:path";
-          import sharp from "sharp";
+          import { pathToFileURL } from "node:url";
 
+          const harness = path.join(process.env.GITHUB_WORKSPACE, "harness");
+          const playwright = pathToFileURL(path.join(harness, "node_modules/playwright/index.mjs"));
+          const { chromium } = await import(playwright.href);
           const evidence = process.env.FOLIO_LINK_REPORT;
           const views = ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"];
-          for (const [stage, phase] of [["before", "before"], ["after", "ready"], ["after", "opened"]]) {
-            const names = fs.readdirSync(path.join(evidence, stage, "tests"), { recursive: true });
-            const images = names.filter(name => name.endsWith("/F010.links-" + phase + ".png"));
-            const inputs = await Promise.all(views.map(async view => {
-              const matches = images.filter(name => name.includes("-" + view + "/"));
-              if (matches.length !== 1) throw Error("Expected one original capture for " + view);
-              return sharp(path.join(evidence, stage, "tests", matches[0]))
-                .resize(285, 205, { fit: "contain", background: "#d7dce5" })
-                .toBuffer();
-            }));
-            const jpg = await sharp({
-              create: { width: 570, height: 410, channels: 3, background: "#d7dce5" },
-            })
-              .composite(inputs.map((input, index) => ({
-                input, left: (index % 2) * 285, top: Math.floor(index / 2) * 205,
-              })))
-              .jpeg({ quality: 67 })
-              .toBuffer();
-            fs.writeFileSync(path.join(evidence, phase + "-review.jpg"), jpg);
-            console.log("FOLIO_LINK_CONTACT_" + phase.toUpperCase() + "=" + jpg.toString("base64"));
+          const browser = await chromium.launch();
+          try {
+            const page = await browser.newPage({ viewport: { width: 570, height: 410 } });
+            for (const [stage, phase] of [["before", "before"], ["after", "ready"], ["after", "opened"]]) {
+              const dir = path.join(evidence, stage, "tests");
+              const names = fs.readdirSync(dir, { recursive: true });
+              const images = names.filter(name => name.endsWith("/F010.links-" + phase + ".png"));
+              const sources = views.map(view => {
+                const matches = images.filter(name => name.includes("-" + view + "/"));
+                if (matches.length !== 1) throw Error("Expected one original capture for " + view);
+                return fs.readFileSync(path.join(dir, matches[0])).toString("base64");
+              });
+              await page.setContent(
+                '<style>body{margin:0;display:grid;grid-template-columns:285px 285px;background:#d7dce5}' +
+                'img{width:285px;height:205px;object-fit:contain}</style>' +
+                sources.map(value => '<img src="data:image/png;base64,' + value + '">').join("")
+              );
+              await page.locator("img").evaluateAll(images => Promise.all(images.map(image => image.decode())));
+              const jpg = await page.screenshot({ type: "jpeg", quality: 67 });
+              fs.writeFileSync(path.join(evidence, phase + "-review.jpg"), jpg);
+              console.log("FOLIO_LINK_CONTACT_" + phase.toUpperCase() + "=" + jpg.toString("base64"));
+            }
+          } finally {
+            await browser.close();
           }
           NODE
+      - name: Generate exact formatting patch for the three reported files
+        if: always()
+        run: |
+          bunx prettier --write fixtures/archive-render-fixture.mjs tests/e2e/archive-reading-links.spec.ts tests/render-current-archive.test.ts
+          git diff -- fixtures/archive-render-fixture.mjs tests/e2e/archive-reading-links.spec.ts tests/render-current-archive.test.ts > "$FOLIO_LINK_REPORT/format.patch"
+          printf 'FOLIO_LINK_FORMAT_PATCH='
+          base64 -w 0 "$FOLIO_LINK_REPORT/format.patch"
+          printf '\n'
       - name: Preserve screenshots, traces and exact capture receipts
         if: always()
         uses: actions/upload-artifact@v4
