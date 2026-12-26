@@ -127,14 +127,21 @@ jobs:
           all_json=list((ROOT/"tests").rglob("*.json"))
           assert len(all_json)<=2000
           selected={}
+          attachment_copies=[]
           for path in all_json:
               if "capture-attempts" in path.parts: continue
               meta=read_json(path.relative_to(ROOT))
               if not isinstance(meta,dict) or meta.get("project")!=PROJECT or meta.get("featureId") not in {"F011.stats","F011.updates","F011.entry","F011.categories"}: continue
               key=(meta["featureId"],meta["phase"])
-              assert key in expected and key not in selected
+              assert key in expected, (str(path.relative_to(ROOT)),key,expected)
+              if path.name != meta["screenshot"]["name"].removesuffix(".png")+".json":
+                  attachment_copies.append((path.relative_to(ROOT),key))
+                  continue
+              assert key not in selected, (str(path.relative_to(ROOT)),str(selected[key][0]),key)
               selected[key]=(path.relative_to(ROOT),meta)
           assert set(selected)==set(expected)
+          for path,key in attachment_copies:
+              assert read_bytes(path)==read_bytes(selected[key][0]), (str(path),str(selected[key][0]))
           folders={p.parent for p,meta in selected.values()}
           assert len(folders)==3
           trace_proofs=[]
