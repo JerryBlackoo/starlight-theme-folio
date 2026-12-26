@@ -24,10 +24,7 @@ const lang = localeCtx.lang;
 const labels = getFolioLabels(lang);
 
 const rawBasePath = tagsCfg ? tagsCfg.basePath : "/tags";
-const tagsIndexHref = localizePath(rawBasePath, localeCtx, folioConfig.site, baseUrl).replace(
-  /\/+$/,
-  ""
-);
+const tagsIndexHref = localizePath(rawBasePath, localeCtx, folioConfig.site, baseUrl);
 const currentTransition = toTransitionName(Astro.url.pathname);
 const detailTitle = labels["folio.tags.detailTitle"].replace("{tag}", tag);
 const detailDesc = labels["folio.tags.detailDescription"]
