@@ -14,6 +14,7 @@ The only new direct development dependency is pinned `@playwright/test@1.66.1`, 
 bun install --frozen-lockfile
 bunx playwright install --with-deps chromium
 bun run check:e2e
+bun run test:e2e:gate:unit
 bun run build
 bun run test:e2e
 bun run test:e2e:feature '@F041.shell' --project=desktop-light
@@ -40,6 +41,10 @@ FOLIO_E2E_GATE_PROBE=1 bun run test:e2e --project=desktop-light
 ```
 
 This raw command must exit 1. The probe first completes real clicks, input and reload, then asserts a deliberately absent heading. `test:e2e:gate` independently runs and verifies that failed command. It writes `test-results/gate-proof.json` only when exactly the intended assertion failed and a nonempty trace and PNG remain. Browser startup failure, failed preliminary actions, additional errors, missing evidence or an incorrect zero exit all fail the verifier. Verifier success proves failure propagation only; the regular matrix must pass separately.
+
+Before each sequential verifier run, it removes the previous probe output, probe HTML report and proof. It then requires a fresh report whose top-level `errors` array exists and is empty. A global setup or teardown error rejects the run even when the deliberate assertion and its artifacts also exist. Repeated runs cannot reuse an earlier trace or screenshot.
+
+`test:e2e:gate:unit` uses Node's built-in test runner and isolated temporary directories to cover valid evidence handling, repeated-run cleanup, global-error rejection and a missing global-error field. Its labeled file bytes are filesystem test fixtures only. Actual browser acceptance uses the separate Chromium matrix and deliberate browser probe.
 
 ## Independent review and rollback
 

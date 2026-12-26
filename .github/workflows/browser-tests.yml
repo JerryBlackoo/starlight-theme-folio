@@ -33,6 +33,8 @@ jobs:
         run: bun install --frozen-lockfile
       - name: Check browser test types
         run: bun run check:e2e
+      - name: Check failure-gate freshness and global-error rejection
+        run: bun run test:e2e:gate:unit
       - name: Install pinned Chromium and system dependencies
         run: bunx playwright install --with-deps chromium
       - name: Build original synthetic fixture

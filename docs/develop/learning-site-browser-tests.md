@@ -14,6 +14,7 @@
 bun install --frozen-lockfile
 bunx playwright install --with-deps chromium
 bun run check:e2e
+bun run test:e2e:gate:unit
 bun run build
 bun run test:e2e
 bun run test:e2e:feature '@F041.shell' --project=desktop-light
@@ -40,6 +41,10 @@ FOLIO_E2E_GATE_PROBE=1 bun run test:e2e --project=desktop-light
 ```
 
 这条原始命令应退出 1。探针先完成真实点击、输入与刷新，然后断言一个故意不存在的标题。`test:e2e:gate` 单独运行并验证这条失败命令：必须恰好只有预期断言失败，且保留非空 trace 和 PNG，才生成 `test-results/gate-proof.json`。浏览器无法启动、前置操作失败、额外错误、缺证据或错误地退出 0 都会使验证器失败。验证器成功仅证明失败传播有效；常规矩阵必须独立通过。
+
+每次顺序运行验证器前，先删除上一次探针的输出、HTML 报告和证明文件，再要求新报告的顶层 `errors` 数组存在且为空。即使预期断言及其制品同时存在，全局初始化或清理错误也会导致拒绝；重复执行不能复用旧 trace 或截图。
+
+`test:e2e:gate:unit` 使用 Node 内置测试运行器和隔离临时目录，覆盖正常证据处理、重复运行清理、全局错误拒绝及缺少全局错误字段。带标记的文件字节仅用于文件系统测试；真实浏览器验收仍使用独立的 Chromium 矩阵和故意失败探针。
 
 ## 独立复核与回滚
 
