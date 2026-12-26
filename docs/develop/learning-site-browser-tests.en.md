@@ -32,6 +32,8 @@ Tests fix the browser package, viewport, device scale, English locale, UTC and r
 
 Successful-step PNG and JSON files record the feature, phase, actual Git HEAD, SHA-256 values for the four synthetic application files, URL, theme, viewport, browser/runtime versions, time and screenshot hash. Failures retain Playwright traces, screenshots and JSON/HTML reports. Generated files live in `test-results/` and `playwright-report/`, outside Git. CI artifacts last 30 days; preserve long-term evidence separately before acceptance.
 
+Each capture also records `scroll.x`, `scroll.y` and its full-page or viewport area. The wheel step waits until the browser reaches the clamped destination, asserts the table heading is inside the viewport, and captures that viewport. After reload, the test explicitly returns to `(0, 0)` before the full-page capture. This verifies refreshed theme/answer state; it does not claim to test scroll restoration. The regular matrix produces 28 original screenshots across its four projects.
+
 GitHub Actions checks out the PR's actual head SHA on an independent Ubuntu 24.04 runner, installs frozen dependencies, builds, executes the matrix and uploads available evidence even on failure. Build or infrastructure failures remain failures, not browser passes. Artifacts contain original synthetic content only; private reference images are excluded.
 
 ## Verifying the failure gate

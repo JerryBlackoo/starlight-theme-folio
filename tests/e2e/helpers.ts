@@ -48,14 +48,16 @@ export async function capture(
   page: Page,
   testInfo: TestInfo,
   featureId: string,
-  phase: string
+  phase: string,
+  { fullPage = true }: { fullPage?: boolean } = {}
 ): Promise<void> {
   await page.evaluate(() => document.fonts.ready.then(() => undefined));
+  const scroll = await page.evaluate(() => ({ x: window.scrollX, y: window.scrollY }));
   const name = `${featureId}-${phase}`;
   const screenshotPath = testInfo.outputPath(`${name}.png`);
   const bytes = await page.screenshot({
     path: screenshotPath,
-    fullPage: true,
+    fullPage,
     animations: "disabled",
     caret: "hide",
   });
@@ -81,12 +83,17 @@ export async function capture(
     fixtureHashes,
     url: page.url(),
     viewport: page.viewportSize(),
+    scroll,
     theme: await page.locator("html").getAttribute("data-theme"),
     browserVersion: page.context().browser()?.version(),
     playwrightVersion: require("@playwright/test/package.json").version as string,
     nodeVersion: process.version,
     capturedAt: new Date().toISOString(),
-    screenshot: { name: `${name}.png`, sha256: createHash("sha256").update(bytes).digest("hex") },
+    screenshot: {
+      name: `${name}.png`,
+      sha256: createHash("sha256").update(bytes).digest("hex"),
+      area: fullPage ? "full-page" : "viewport",
+    },
     stabilization: { reducedMotion: "reduce", animations: "disabled-for-capture", fontReady: true },
     evidenceClass: "original-synthetic-fixture",
     acceptance: "Requires independent image and assertion review; not reference equivalence",

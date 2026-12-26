@@ -23,12 +23,35 @@ test("@F041.shell navigation, answer disclosure and refresh", async ({ page }, t
   await expect(answer.getByText("The sum is five.", { exact: true })).toBeVisible();
   await capture(page, testInfo, "F041.shell", "answer-after");
 
+  const scroll = await page.evaluate(() => ({
+    start: window.scrollY,
+    max: document.documentElement.scrollHeight - window.innerHeight,
+  }));
+  const target = Math.min(scroll.start + 600, scroll.max);
+  expect(target, "The fixture must have room for an actual wheel scroll").toBeGreaterThan(
+    scroll.start
+  );
   await page.mouse.wheel(0, 600);
-  await expect(page.getByRole("heading", { name: "Small table", exact: true })).toBeVisible();
+  await expect
+    .poll(() => page.evaluate(y => Math.abs(window.scrollY - y) < 1, target), {
+      message: "Wait for the wheel to reach its clamped scroll destination before reloading",
+    })
+    .toBe(true);
+  await expect(page.getByRole("heading", { name: "Small table", exact: true })).toBeInViewport();
   await expect(page.locator(".sl-markdown-content math").first()).toBeVisible();
+  await capture(page, testInfo, "F041.shell", "scrolled", { fullPage: false });
   await page.reload();
   await expect(page.locator("html")).toHaveAttribute("data-theme", palette(testInfo));
   await expect(answer).not.toHaveAttribute("open", /.*/);
+  // This phase verifies refreshed state at a declared capture origin, not scroll restoration.
+  await page.evaluate(async () => {
+    await document.fonts.ready;
+    window.scrollTo({ top: 0, left: 0, behavior: "instant" });
+  });
+  await expect
+    .poll(() => page.evaluate(() => ({ x: scrollX, y: scrollY })))
+    .toEqual({ x: 0, y: 0 });
+  await expect(page.getByRole("heading", { name: "Reading sample", exact: true })).toBeInViewport();
   await capture(page, testInfo, "F041.shell", "reloaded");
 });
 
