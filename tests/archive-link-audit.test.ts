@@ -421,3 +421,14 @@ test("audits the validated snapshot without consulting a caller getter", () => {
   const report = auditArchiveMarkdown(new UnstableMap(files), pin);
   assert.equal(report.links[0]!.state, "planned-document");
 });
+
+test("excludes frontmatter consistently with CommonMark line endings", () => {
+  const lines = ["---", "marker: '[metadata](/hidden)'", "---", "[visible](/kept)"];
+  for (const newline of ["\n", "\r\n", "\r"]) {
+    assert.deepEqual(scanArchiveMarkdown(Buffer.from(lines.join(newline)), 2), {
+      state: "scanned",
+      references: [{ kind: "link", href: "/kept" }],
+      rawHtmlNodes: 0,
+    });
+  }
+});

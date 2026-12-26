@@ -23,9 +23,9 @@ function review(state: Exclude<ScanState, "scanned">): MarkdownScan {
 }
 
 function documentBody(text: string): string | null {
-  const opening = /^(?:[ \t]*\r?\n)*(---|\+\+\+)[ \t]*\r?\n/u.exec(text);
+  const opening = /^(?:[ \t]*\n)*(---|\+\+\+)[ \t]*\n/u.exec(text);
   if (!opening) return text;
-  const closing = opening[1] === "---" ? /^---[ \t]*\r?$/gmu : /^\+\+\+[ \t]*\r?$/gmu;
+  const closing = opening[1] === "---" ? /^---[ \t]*$/gmu : /^\+\+\+[ \t]*$/gmu;
   closing.lastIndex = opening[0].length;
   const end = closing.exec(text);
   return end ? text.slice(closing.lastIndex) : null;
@@ -49,7 +49,8 @@ export function scanArchiveMarkdown(bytes: Uint8Array, maxReferences: number): M
   } catch {
     return review("utf8-review");
   }
-  const body = documentBody(text);
+  // CommonMark treats CR, LF and CRLF as equivalent line endings.
+  const body = documentBody(text.replace(/\r\n?/gu, "\n"));
   if (body === null) return review("frontmatter-review");
 
   let root: ReturnType<typeof fromMarkdown>;
