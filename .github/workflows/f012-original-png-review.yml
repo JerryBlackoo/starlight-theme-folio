@@ -1,0 +1,150 @@
+name: Independent F012 original PNG review
+
+on:
+  push:
+    branches:
+      - "review/f012-fixed-png-20261226-74f6"
+    paths:
+      - ".github/workflows/f012-original-png-review.yml"
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  inspect:
+    name: "Original reading PNG (${{ matrix.width }})"
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    strategy:
+      fail-fast: false
+      matrix:
+        width: [1152, 1279, 1280]
+    steps:
+      - name: Download the fixed public synthetic artifact
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          artifact-ids: "17900287238"
+          run-id: "51917464532"
+          repository: "JerryBlackoo/starlight-theme-folio"
+          github-token: ${{ github.token }}
+          merge-multiple: true
+          path: artifact
+      - name: Verify source and emit one original PNG
+        shell: bash
+        run: |
+          python3 - "${{ matrix.width }}" <<'PY'
+          import base64, hashlib, json, struct, sys, zlib
+          from pathlib import Path
+          
+          SOURCE = "7ca1c7e5814dd8a97d26c5460026d6ccaaa0704f"
+          TREE = "f3276b6a93a26faff9b36313f13379243bd0acfa"
+          WIDTH = int(sys.argv[1])
+          assert WIDTH in (1152, 1279, 1280)
+          ROOT = Path("artifact").resolve()
+          FIXTURES = {"astro.config.mjs":"335fe1be5a1c909bd93b5f0ad141160066d599063fa4e12080ac06b2fbeba192","src/content.config.ts":"354fd79dd153aba962a6c0883cc3858d0fc3bd7460fcdda1c3ef8853356294a0","src/content/docs/index.mdx":"d63d176ac8d64e7117ebde1ef760ac99a65bd3b926ac0621588539a6f02fc7e5","src/content/docs/fixtures/reading.mdx":"725aa7a4e12fd49c7cb2f086721be8242736b6b75b90f64b7a22f869f65d080a"}
+          SCENARIO_SHA = "e3ca571dbf676733fb05a415c905516fe757c32dbdf0a2f902ed03e310b6a40a"
+          
+          def read_bytes(relative, maximum=262144):
+              p = ROOT / relative
+              assert p.is_file() and not p.is_symlink()
+              assert p.resolve().is_relative_to(ROOT)
+              assert p.stat().st_size <= maximum
+              value = p.read_bytes()
+              assert len(value) <= maximum
+              return value
+          
+          def read_json(relative, maximum=262144):
+              return json.loads(read_bytes(relative, maximum))
+          
+          def sha(value):
+              return hashlib.sha256(value).hexdigest()
+          
+          source = read_json("source.json")
+          assert source["sourceCommit"] == source["scenarioCommit"] == SOURCE
+          assert source["sourceTree"] == TREE and source["scenarioSha256"] == SCENARIO_SHA
+          assert source["runId"] == "51917464532" and source["runAttempt"] == "1"
+          assert source["phase"] == "after" and source["featureId"] == "F012"
+          assert source["harnessCommit"] == "5ddcf75ae142aec851d478121a8789b47d8fe6da"
+          assert source["harnessHashes"] == {"playwright.config.ts": "eb2b9a1218d8f09dfe3f7c03f0ac87c00b6444bb250aae5fcb250cd07887f957", "tests/e2e/helpers.ts": "3d0ea630a3d2b067486aa1099b9a76589d7f9fe0c80fddd595fb9a2edfc45f4a"}
+          assert source["adapterSha256"] == sha(read_bytes("navigation.config.mts", 65536))
+          assert source["mergeAllowed"] is False and source["issueClosureAllowed"] is False
+          folder = Path("tests/learning-navigation--F012--d8cbf--the-real-shell-breakpoints-desktop-light")
+          name = f"F012.after-reading-width-{WIDTH}"
+          meta = read_json(folder / (name + ".json"))
+          assert meta["sourceCommit"] == SOURCE and meta["fixtureHashes"] == FIXTURES
+          assert meta["evidenceClass"] == "original-synthetic-fixture"
+          assert meta["featureId"] == "F012.after" and meta["phase"] == f"reading-width-{WIDTH}"
+          assert meta["project"] == "desktop-light" and meta["theme"] == "gray"
+          assert meta["url"] == "http://127.0.0.1:4173/fixtures/reading/"
+          assert meta["viewport"] == {"width": WIDTH, "height": 900}
+          assert meta["scroll"] == {"x": 0, "y": 0}
+          assert meta["screenshot"]["name"] == name + ".png" and meta["screenshot"]["area"] == "viewport"
+          assert meta["stabilization"]["captureProof"] == f"capture-attempts/{name}/index.json"
+          png = read_bytes(folder / (name + ".png"), 1048576)
+          digest = sha(png)
+          assert digest == meta["screenshot"]["sha256"]
+          assert png[:8] == bytes((137, 80, 78, 71, 13, 10, 26, 10))
+          position, kinds = 8, []
+          while position < len(png):
+              assert position + 12 <= len(png)
+              size = struct.unpack(">I", png[position:position + 4])[0]
+              kind = png[position + 4:position + 8]
+              end = position + 12 + size
+              assert end <= len(png)
+              body = png[position + 8:position + 8 + size]
+              crc = struct.unpack(">I", png[position + 8 + size:end])[0]
+              assert zlib.crc32(kind + body) & 0xffffffff == crc
+              if not kinds:
+                  assert kind == b"IHDR" and size == 13
+                  assert struct.unpack(">II", body[:8]) == (WIDTH, 900)
+              kinds.append(kind)
+              position = end
+          assert position == len(png) and kinds[-1] == b"IEND" and b"IDAT" in kinds
+          stable = read_json(folder / f"capture-attempts/{name}/index.json")
+          assert stable["sourceCommit"] == SOURCE and stable["stable"] is True
+          assert stable["requiredConsecutiveIdenticalImages"] == 2 and stable["animationFramesBeforeEachImage"] == 2
+          assert stable["renderer"]["readyState"] == "complete" and stable["renderer"]["fontStatus"] == "loaded"
+          assert stable["renderer"]["reducedMotion"] is True and stable["renderer"]["themeTransition"] is False
+          attempts = stable["attempts"]
+          assert 2 <= len(attempts) <= 6
+          last = []
+          for index, item in enumerate(attempts, 1):
+              path = f"capture-attempts/{name}/attempt-{index}.png"
+              assert item["path"] == path
+              value = read_bytes(folder / path, 1048576)
+              assert sha(value) == item["sha256"]
+              last.append(value)
+          assert last[-1] == last[-2] == png
+          results = read_json("results.json", 4194304)
+          assert results["errors"] == []
+          counts = {k: results["stats"][k] for k in ("expected", "skipped", "unexpected", "flaky")}
+          assert counts == {"expected": 9, "skipped": 3, "unexpected": 0, "flaky": 0}
+          
+          def specs(value):
+              yield from value.get("specs", [])
+              for child in value.get("suites", []):
+                  yield from specs(child)
+          
+          tests = [t for s in specs(results) if "breakpoints" in s["title"] for t in s["tests"] if t["projectName"] == "desktop-light"]
+          assert len(tests) == 1 and tests[0]["expectedStatus"] == "passed" and len(tests[0]["results"]) == 1
+          outcome = tests[0]["results"][0]
+          assert outcome["status"] == "passed" and not outcome.get("error") and not outcome.get("errors")
+          items = [a for a in outcome["attachments"] if a["name"] == f"reading-header-geometry-{WIDTH}"]
+          assert len(items) == 1 and items[0]["contentType"] == "application/json"
+          geometry = json.loads(base64.b64decode(items[0]["body"], validate=True))
+          assert geometry["width"] == WIDTH
+          assert all(geometry["clipLeft"] - 1 <= x["left"] <= x["right"] <= geometry["clipRight"] + 1 for x in geometry["links"])
+          assert all(-1 <= x["left"] <= x["right"] <= WIDTH + 1 for x in geometry["controls"])
+          title = geometry["title"]
+          assert title["textLeft"] >= max(title["boxLeft"], geometry["clipLeft"]) - 1
+          assert title["textRight"] <= min(title["boxRight"], geometry["clipRight"]) + 1
+          assert [x["label"] for x in geometry["links"]] == ([] if WIDTH < 1280 else ["Reading sample", "Categories", "Tags", "Archives"])
+          encoded = base64.b64encode(png).decode("ascii")
+          chunks = [encoded[i:i + 4096] for i in range(0, len(encoded), 4096)]
+          proof = {"schemaVersion": 1, "reviewWorkflowCommit": "${{ github.sha }}", "sourceCommit": SOURCE, "sourceTree": TREE, "sourceRun": 51917464532, "artifactId": 17900287238, "artifactDigestDeclaredByGitHub": "sha256:9969811cb062c264f7dd6e1cc8477f24e349b26aa1a02c7b47f15f974dadad9c", "pngPath": str(folder / (name + ".png")), "pngSha256": digest, "pngBytes": len(png), "pngChunkCrcVerified": True, "evidenceClass": meta["evidenceClass"], "viewport": meta["viewport"], "theme": meta["theme"], "fixtureHashes": FIXTURES, "scenarioSha256": SCENARIO_SHA, "captureStable": True, "captureAttemptCount": len(attempts), "geometry": geometry, "originalRunResult": counts, "base64Chunks": len(chunks), "referenceEquivalenceAccepted": False, "issueClosureAllowed": False}
+          print("F012_PROOF_BEGIN " + json.dumps(proof, sort_keys=True, separators=(",", ":")), flush=True)
+          for index, chunk in enumerate(chunks, 1):
+              print(f"F012_PNG_CHUNK {index}/{len(chunks)} {chunk}", flush=True)
+          print("F012_PROOF_END " + digest, flush=True)
+          PY
