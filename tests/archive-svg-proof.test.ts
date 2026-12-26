@@ -3,7 +3,8 @@ import { createHash } from "node:crypto";
 import { test } from "node:test";
 import { auditArchiveSvgAssets } from "../src/lib/archive-adapter.ts";
 
-const svgHeader = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 12 12" width="12" height="12">';
+const svgHeader =
+  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 12 12" width="12" height="12">';
 const origin = "https://svg-review.example.invalid";
 const hash = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
 
@@ -62,7 +63,10 @@ function fixture(sources: readonly { id: string; source: string; parse: boolean 
     JSON.stringify({ schemaVersion: "0.1.0", datasetVersion: "v1", audience: "public", tables })
   );
   files.set("manifest.json", manifest);
-  return { files, pin: { manifestSha256: hash(manifest), datasetVersion: "v1", audience: "public" as const } };
+  return {
+    files,
+    pin: { manifestSha256: hash(manifest), datasetVersion: "v1", audience: "public" as const },
+  };
 }
 
 test("sanitizes a bounded static drawing with individual rights and exposes only proof metadata", async () => {

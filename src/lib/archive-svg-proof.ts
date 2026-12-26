@@ -96,8 +96,12 @@ function validAttribute(element: string, name: string, value: string): boolean {
     case "viewBox": {
       const parts = values(value);
       if (parts.length !== 4) return false;
-      return number(parts[0]!) && number(parts[1]!) &&
-        number(parts[2]!, 0.000001, 4096) && number(parts[3]!, 0.000001, 4096);
+      return (
+        number(parts[0]!) &&
+        number(parts[1]!) &&
+        number(parts[2]!, 0.000001, 4096) &&
+        number(parts[3]!, 0.000001, 4096)
+      );
     }
     case "points": {
       const parts = values(value);
@@ -122,7 +126,11 @@ function validAttribute(element: string, name: string, value: string): boolean {
 }
 
 function escaped(value: string): string {
-  return value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;");
+  return value
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;");
 }
 
 type SvgProof = {
@@ -134,9 +142,12 @@ type SvgProof = {
 
 function sanitizeStaticSvg(bytes: Uint8Array): SvgProof | { state: SvgHold } {
   try {
-    const decoded = new TextDecoder("utf-8", { fatal: true }).decode(bytes).replace(/\r\n?/gu, "\n");
+    const decoded = new TextDecoder("utf-8", { fatal: true })
+      .decode(bytes)
+      .replace(/\r\n?/gu, "\n");
     if (invalidXml.test(decoded)) reject("invalid-svg");
-    const declaration = /^<\?xml[ \t\n]+version=(?:"1\.0"|'1\.0')(?:[ \t\n]+encoding=(?:"UTF-8"|'UTF-8'))?[ \t\n]*\?>/u;
+    const declaration =
+      /^<\?xml[ \t\n]+version=(?:"1\.0"|'1\.0')(?:[ \t\n]+encoding=(?:"UTF-8"|'UTF-8'))?[ \t\n]*\?>/u;
     const body = decoded.replace(declaration, "");
     const stack: string[] = [];
     const chunks: string[] = [];
@@ -145,8 +156,10 @@ function sanitizeStaticSvg(bytes: Uint8Array): SvgProof | { state: SvgHold } {
     const options = { xmlns: true, strictEntities: true };
     const parser = sax.parser(true, options);
     parser.onerror = () => reject("invalid-svg");
-    parser.ondoctype = parser.onsgmldeclaration = parser.onprocessinginstruction = () =>
-      reject("unsupported-svg");
+    parser.ondoctype =
+      parser.onsgmldeclaration =
+      parser.onprocessinginstruction =
+        () => reject("unsupported-svg");
     parser.onopentagstart = () => attrs.clear();
     parser.onattribute = ({ name, value }) => {
       if (attrs.has(name)) reject("invalid-svg");
@@ -156,7 +169,12 @@ function sanitizeStaticSvg(bytes: Uint8Array): SvgProof | { state: SvgHold } {
     parser.onopentag = tag => {
       const parent = stack.at(-1);
       if (++elements > 1024 || stack.length >= 32) reject("svg-limit");
-      if (!("uri" in tag) || tag.uri !== namespace || tag.prefix !== "" || !geometry.has(tag.name)) {
+      if (
+        !("uri" in tag) ||
+        tag.uri !== namespace ||
+        tag.prefix !== "" ||
+        !geometry.has(tag.name)
+      ) {
         reject("unsupported-svg");
       }
       if (parent === undefined) {
