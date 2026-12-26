@@ -15,6 +15,8 @@ The project is a Starlight theme. If you are looking for how to *use* it, start 
 
 For anything larger than a bug fix, open an issue first so the approach can be agreed before code is written.
 
+> **Learning-site delivery in this Fork (2026-12-26):** the current Issue acceptance standard is documented in [AGENTS.md, section 0](AGENTS.md). A runnable PR with relevant minimal evidence is a delivery; UI work needs a basic real-browser comparison and representative safe screenshots. The full validation and review criteria below remain the general theme/upstream and merge-readiness guidance. They are not a prerequisite for submitting the Fork's learning-site PRs. Actual repository-required checks, licensing, access controls, and private-data restrictions still apply to merges and deployments. Submission alone is not authority to merge or publish.
+
 ## Before you start
 
 1. Search open and closed issues; someone may already be on it.
