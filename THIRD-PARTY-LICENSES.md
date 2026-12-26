@@ -18,6 +18,7 @@
 | Expressive Code plugins | [expressive-code/expressive-code](https://github.com/expressive-code/expressive-code) | MIT | Dependency | Standard MIT dependency attribution |
 | Shiki syntax highlighter & themes | [shikijs/shiki](https://github.com/shikijs/shiki) | MIT | Dependency | Standard MIT dependency attribution |
 | fflate ZIP compression library | [101arrowz/fflate](https://github.com/101arrowz/fflate) | MIT | Dependency | Standard MIT dependency attribution |
+| Unicode 15.0.0 printable character ranges | [Unicode Character Database](https://www.unicode.org/Public/15.0.0/ucd/extracted/DerivedGeneralCategory.txt) | Unicode License V3 | No (application contract reader only) | Retain Unicode copyright and full license notice |
 
 > Note: All Markdown plugins in `packages/starlight-theme-folio/markdown/` (`remark-includes`, `remark-marker`, `remark-abbreviations`, `remark-code-tabs`, `remark-table`, `remark-mindmap`, `rehype-image-zoom`, `rehype-table-layout`, `rehype-card-grid`) and the SVG MindMap engine in `packages/starlight-theme-folio/lib/mindmap/` are original MIT implementations written for this package; no unlicensed external code is vendored.
 
@@ -113,3 +114,18 @@ Monochrome `currentColor` AI provider and protocol icons (`assets/icons/ai-*.svg
 
 - **Shiki** (<https://github.com/shikijs/shiki>): MIT License. Used at build time for semantic code-block highlighting (`styles/code-themes.css`) and MindMap code-node syntax highlighting.
 - **fflate** (<https://github.com/101arrowz/fflate>): MIT License. Used for client-side `.xmind` ZIP parsing and packaging in the MindMap workbench.
+
+### 8. Unicode 15.0.0 Character Data (Unicode License V3)
+
+`src/lib/archive-unicode15.ts` contains generated printable ranges derived from the official Unicode 15.0.0 `DerivedGeneralCategory.txt`, copyright © 2022 Unicode®, Inc. The source is pinned to [unicode-org/unicodetools commit 243a758f24ad7d9a900235c580d3ac97de8668e8](https://github.com/unicode-org/unicodetools/blob/243a758f24ad7d9a900235c580d3ac97de8668e8/unicodetools/data/ucd/15.0.0/extracted/DerivedGeneralCategory.txt), blob `c6013ef25d8347156f428b1225056b44942a477c`, 268,339 bytes, SHA-256 `fe29a45c0882500e591140aaa5c4f5067e6a5d746806148af34400c48b9c06f9`. The generated data excludes general categories `C*` and `Z*` with the U+0020 SPACE exception. The lookup code is original repository code; the ranges are a documented transformation of the Unicode data.
+
+The complete upstream Unicode License V3 notice is retained unchanged in [licenses/unicode-15.0.0.txt](licenses/unicode-15.0.0.txt), from the same official commit's `LICENSE` file (blob `d7e7973c2fd6f2586a8999a69dc21e39af26be0f`). The source data is not fetched at build or runtime, and no new runtime package is required. This application-only table is not included in the reusable theme's npm package.
+
+Given a local copy of that exact official source file, reproduce or check the table using the existing development dependencies:
+
+```sh
+node scripts/generate-archive-unicode15.mjs /path/to/DerivedGeneralCategory.txt
+node scripts/generate-archive-unicode15.mjs /path/to/DerivedGeneralCategory.txt --check
+```
+
+The generator checks the complete source SHA-256 and version, rejects incomplete or overlapping category coverage, and derives all code-point ranges. The public test checks the entire 1,114,112-code-point classification, including unassigned and surrogate values, against the independently checked Unicode 15.0 bitmap.
