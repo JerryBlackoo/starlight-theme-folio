@@ -14,23 +14,23 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 8
     env:
-      SOURCE_HEAD: "9e345387c424f5848576b9553b4516850d467bf5"
-      SOURCE_TREE: "bb1d231fca195c1cf40ce2923fb8f26d858bb3e4"
-      SOURCE_RUN: "51922551706"
-      SOURCE_ARTIFACT: "17901169732"
-      SOURCE_ARTIFACT_DIGEST: "sha256:c0ef52023ae3a2e638985c2aae570a3e0ac07a90d7c3f0e2337ef9d0649637fe"
+      SOURCE_HEAD: "35ee6d7ce6aa412381953c4db5e006165c1f9657"
+      SOURCE_TREE: "c006f92da5e28ae6ee236721032cb96b7d4f6080"
+      SOURCE_RUN: "51923349343"
+      SOURCE_ARTIFACT: "17902587092"
+      SOURCE_ARTIFACT_DIGEST: "sha256:4b09b9bac262817a8d5d4cd80fe9c158ce5ba60bc62b41bfbb39e87119e86583"
     steps:
       - name: Read only the exact integrated application
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
         with:
-          ref: "9e345387c424f5848576b9553b4516850d467bf5"
+          ref: "35ee6d7ce6aa412381953c4db5e006165c1f9657"
           path: source
           persist-credentials: false
       - name: Read the exact public synthetic original artifact
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:
-          artifact-ids: "17901169732"
-          run-id: "51922551706"
+          artifact-ids: "17902587092"
+          run-id: "51923349343"
           repository: "JerryBlackoo/starlight-theme-folio"
           github-token: ${{ github.token }}
           merge-multiple: true
