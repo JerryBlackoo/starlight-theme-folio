@@ -1,0 +1,17 @@
+---
+import StarlightPage from "@astrojs/starlight/components/StarlightPage.astro";
+import Wrongbook from "../../components/Wrongbook.astro";
+---
+
+<StarlightPage
+  frontmatter={{
+    title: "Mistakes",
+    description: "Local review states, filters and exact source-question locations.",
+    pagefind: false,
+    prev: false,
+    next: false,
+    head: [{ tag: "meta", attrs: { name: "robots", content: "noindex, nofollow" } }],
+  }}
+>
+  <Wrongbook />
+</StarlightPage>
