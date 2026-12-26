@@ -2,6 +2,7 @@
 import { createHash } from "node:crypto";
 import sax from "sax";
 import type { ArchiveMediaCandidate } from "./archive-adapter.ts";
+import type { CaptureDerivative } from "./archive-media-release.ts";
 
 const namespace = "http://www.w3.org/2000/svg";
 const maxBytes = 128 * 1024;
@@ -141,7 +142,10 @@ type SvgProof = {
   normalizedSha256: string;
 };
 
-function sanitizeStaticSvg(bytes: Uint8Array): SvgProof | { state: SvgHold } {
+function sanitizeStaticSvg(
+  bytes: Uint8Array,
+  capture?: (sha256: string, bytes: Uint8Array) => void
+): SvgProof | { state: SvgHold } {
   try {
     const decoded = new TextDecoder("utf-8", { fatal: true })
       .decode(bytes)
@@ -212,11 +216,13 @@ function sanitizeStaticSvg(bytes: Uint8Array): SvgProof | { state: SvgHold } {
     const output = chunks.join("");
     const normalizedBytes = Buffer.byteLength(output);
     if (normalizedBytes > 512 * 1024) reject("svg-limit");
+    const normalizedSha256 = createHash("sha256").update(output).digest("hex");
+    if (capture) capture(normalizedSha256, Buffer.from(output, "utf8"));
     return {
       state: "sanitized-svg",
       elementCount: elements,
       normalizedBytes,
-      normalizedSha256: createHash("sha256").update(output).digest("hex"),
+      normalizedSha256,
     };
   } catch (error) {
     return { state: error instanceof SvgRejected ? error.state : "invalid-svg" };
@@ -225,7 +231,10 @@ function sanitizeStaticSvg(bytes: Uint8Array): SvgProof | { state: SvgHold } {
 
 type IntakeHold = "omitted" | "unsupported-media" | "no-parse-grant" | "byte-limit";
 
-export function verifyArchiveSvgCandidates(candidates: readonly ArchiveMediaCandidate[]) {
+export function verifyArchiveSvgCandidates(
+  candidates: readonly ArchiveMediaCandidate[],
+  capture?: CaptureDerivative
+) {
   let remainingBytes = 4 * 1024 ** 2;
   let remainingScans = 128;
   function inspect(asset: ArchiveMediaCandidate): SvgProof | { state: SvgHold | IntakeHold } {
@@ -238,7 +247,10 @@ export function verifyArchiveSvgCandidates(candidates: readonly ArchiveMediaCand
     if (remainingScans === 0) return { state: "svg-limit" };
     remainingBytes -= asset.bytes.length;
     remainingScans -= 1;
-    return sanitizeStaticSvg(asset.bytes);
+    return sanitizeStaticSvg(
+      asset.bytes,
+      capture ? (digest, normalized) => capture(asset.assetId, digest, normalized) : undefined
+    );
   }
   return candidates.map(asset => ({
     assetId: asset.assetId,

@@ -4,6 +4,7 @@
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import { scanArchiveMarkdown } from "./archive-markdown-references.ts";
+import type { ArchiveMediaRelease } from "./archive-media-release.ts";
 import { isArchivePrintable } from "./archive-unicode15.ts";
 
 const VERSION = "0.1.0";
@@ -364,6 +365,7 @@ export function inspectArchiveMarkdown(
 export interface ArchiveMediaCandidate {
   readonly assetId: string;
   readonly originalUrl: string;
+  readonly resourceVersion: string;
   readonly originalSha256: string | null;
   readonly mediaType: string | null;
   readonly delivery: string;
@@ -399,11 +401,60 @@ export async function auditArchiveSvgAssets(
   };
 }
 
+const mediaReleaseSchema = z.strictObject({
+  schemaVersion: z.literal("archive-media-release/v1"),
+  packageManifestSha256: hash,
+  assets: z.array(z.strictObject({
+    assetId: id("asset"),
+    resourceVersion: version,
+    originalSha256: hash,
+    normalizedSha256: hash,
+    evidenceId: id("proof"),
+    profile: z.enum(["normalized-png-v1", "static-svg-v1"]),
+    redistributeDerivative: z.literal(true),
+  })).max(128),
+});
+
+export interface TrustedMediaReleasePin {
+  readonly sha256: string;
+}
+
+/** Prepare strictly approved derivatives in memory for a later build stage. */
+export async function prepareArchiveMediaRelease(
+  input: ReadonlyMap<string, Uint8Array>,
+  pin: TrustedArchivePin,
+  releaseBytes: Uint8Array,
+  releasePin: TrustedMediaReleasePin
+) {
+  const releaseSha256 = releasePin?.sha256;
+  require(
+    releaseBytes instanceof Uint8Array &&
+      releaseBytes.byteLength <= 128 * 1024 &&
+      typeof releaseSha256 === "string" &&
+      digestPattern.test(releaseSha256),
+    "media-release-pin"
+  );
+  const releaseSnapshot = new Uint8Array(releaseBytes);
+  require(sha(releaseSnapshot) === releaseSha256, "media-release-pin");
+  const release: ArchiveMediaRelease = checked(mediaReleaseSchema, releaseSnapshot, "media-release");
+  require(release.packageManifestSha256 === pin?.manifestSha256, "media-release-package");
+  const ids = new Set(release.assets.map(approval => approval.assetId));
+  require(ids.size === release.assets.length, "media-release-duplicate-asset");
+  const { catalog, mediaCandidates } = inspectArchiveSnapshot(input, pin, undefined, "media-release");
+  const { materializeArchiveMedia } = await import("./archive-media-release.ts");
+  return {
+    manifestSha256: catalog.manifestSha256,
+    datasetVersion: catalog.datasetVersion,
+    releaseSha256,
+    ...(await materializeArchiveMedia(mediaCandidates, release)),
+  };
+}
+
 function inspectArchiveSnapshot(
   input: ReadonlyMap<string, Uint8Array>,
   pin: TrustedArchivePin,
   limits: ArchiveValidationLimits | undefined,
-  inspection: "metadata" | "markdown" | "png" | "svg"
+  inspection: "metadata" | "markdown" | "png" | "svg" | "media-release"
 ) {
   const requestedSpanWork = limits?.maxOccurrenceSpanWorkBytes;
   const maxSpanWork =
@@ -688,8 +739,9 @@ function inspectArchiveSnapshot(
     }
   }
   const mediaCandidates: ArchiveMediaCandidate[] = [];
-  if (inspection === "png" || inspection === "svg") {
-    const inspectedMediaType = inspection === "png" ? "image/png" : "image/svg+xml";
+  if (inspection === "png" || inspection === "svg" || inspection === "media-release") {
+    const inspectPng = inspection !== "svg";
+    const inspectSvg = inspection !== "png";
     for (const a of [...catalog.assets].sort((left, right) =>
       left.id < right.id ? -1 : left.id > right.id ? 1 : 0
     )) {
@@ -698,12 +750,16 @@ function inspectArchiveSnapshot(
       mediaCandidates.push({
         assetId: a.id,
         originalUrl: a.sourceUrl,
+        resourceVersion: a.resourceVersion,
         originalSha256: a.blobSha256,
         mediaType: a.mediaType,
         delivery: a.delivery,
         parseAllowed,
         bytes:
-          a.mediaType === inspectedMediaType && parseAllowed && a.blobSha256
+          ((inspectPng && a.mediaType === "image/png") ||
+            (inspectSvg && a.mediaType === "image/svg+xml")) &&
+          parseAllowed &&
+          a.blobSha256
             ? get(`blobs/${a.blobSha256}`)
             : null,
       });

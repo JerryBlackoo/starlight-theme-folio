@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { crc32 } from "node:zlib";
 
 import type { ArchiveMediaCandidate } from "./archive-adapter.ts";
+import type { CaptureDerivative } from "./archive-media-release.ts";
 
 type PngHold =
   | "omitted"
@@ -70,7 +71,8 @@ type Proof = {
 async function normalizePng(
   decoder: Decoder,
   bytes: Uint8Array,
-  header: { width: number; height: number }
+  header: { width: number; height: number },
+  capture?: (sha256: string, bytes: Uint8Array) => void
 ): Promise<Proof | { state: "decode-review" }> {
   try {
     const image = decoder(bytes, {
@@ -92,12 +94,14 @@ async function normalizePng(
       .png({ compressionLevel: 6, palette: false })
       .timeout({ seconds: 5 })
       .toBuffer({ resolveWithObject: true });
+    const normalizedSha256 = createHash("sha256").update(data).digest("hex");
+    capture?.(normalizedSha256, data);
     return {
       state: "normalized-png",
       width: info.width,
       height: info.height,
       normalizedBytes: data.length,
-      normalizedSha256: createHash("sha256").update(data).digest("hex"),
+      normalizedSha256,
     };
   } catch {
     return { state: "decode-review" };
@@ -105,7 +109,10 @@ async function normalizePng(
 }
 
 /** Call only with the owned snapshot and per-asset rights checked by F-005. */
-export async function verifyArchivePngCandidates(candidates: readonly ArchiveMediaCandidate[]) {
+export async function verifyArchivePngCandidates(
+  candidates: readonly ArchiveMediaCandidate[],
+  capture?: CaptureDerivative
+) {
   let remainingBytes = 16 * 1024 ** 2;
   let remainingPixels = 12_000_000;
   let remainingDecodes = 256;
@@ -137,7 +144,10 @@ export async function verifyArchivePngCandidates(candidates: readonly ArchiveMed
       () => null
     );
     const available = await decoder;
-    return available ? normalizePng(available, bytes, header) : { state: "decoder-unavailable" };
+    if (!available) return { state: "decoder-unavailable" };
+    return normalizePng(available, bytes, header, (digest, normalized) => {
+      capture?.(candidate.assetId, digest, normalized);
+    });
   }
 
   const report = [];

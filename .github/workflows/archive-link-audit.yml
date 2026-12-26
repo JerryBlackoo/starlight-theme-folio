@@ -34,16 +34,21 @@ jobs:
         run: >-
           node --test tests/archive-adapter.test.ts tests/learning-content-schema.test.ts
           tests/archive-unicode15.test.ts tests/archive-route-map.test.ts tests/archive-link-audit.test.ts
-          tests/archive-svg-proof.test.ts
+          tests/archive-svg-proof.test.ts tests/archive-media-release.test.ts
       - name: Typecheck the audit and tests
         run: >-
           node node_modules/typescript/bin/tsc --ignoreConfig --noEmit --strict
           --skipLibCheck --target ES2022 --module ESNext --moduleResolution Bundler
           --allowImportingTsExtensions --types node,astro/client
-          src/lib/archive-link-audit.ts tests/archive-link-audit.test.ts tests/archive-svg-proof.test.ts
+          src/lib/archive-link-audit.ts tests/archive-link-audit.test.ts tests/archive-svg-proof.test.ts tests/archive-media-release.test.ts
       - name: Check formatting and documentation
         run: |
-          bun run format:check
+          RELEASE_FILES='src/lib/archive-adapter.ts src/lib/archive-media-release.ts src/lib/archive-png-proof.ts src/lib/archive-svg-proof.ts tests/archive-media-release.test.ts src/README.md'
+          if ! bun run format:check; then
+            node node_modules/prettier/bin/prettier.cjs --write $RELEASE_FILES
+            git -c core.quotePath=false --no-pager diff -- $RELEASE_FILES
+            exit 1
+          fi
           bun run lint
           bun run check:docs
       - name: Check and build the original application
