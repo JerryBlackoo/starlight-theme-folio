@@ -31,6 +31,22 @@ export interface QuestionNoteRecord {
   updatedAt: number;
 }
 
+export interface LearningBackup {
+  schemaVersion: 1;
+  attempts: AttemptRecord[];
+  mistakes: MistakeRecord[];
+  notes: QuestionNoteRecord[];
+}
+
+export interface BackupImportSummary {
+  newRecords: number;
+  matchingRecords: number;
+  conflictingRecords: number;
+}
+
+export const learningBackupMaxBytes = 8 * 1024 * 1024;
+const learningBackupMaxRecords = 20000;
+
 export const learningDatabaseName = "folio-learning-records";
 const databaseVersion = 2;
 const attemptsName = "attempts";
@@ -148,6 +164,165 @@ function identityKey(questionId: string, revision: string): [string, string] {
   return [questionId, revision];
 }
 
+function keysAre(value: unknown, keys: readonly string[]): boolean {
+  return (
+    value !== null &&
+    typeof value === "object" &&
+    !Array.isArray(value) &&
+    Object.keys(value).length === keys.length &&
+    keys.every(key => Object.hasOwn(value, key))
+  );
+}
+
+function mistakeSnapshot(input: MistakeRecord): MistakeRecord {
+  if (
+    !validId(input.questionId) ||
+    !validId(input.contentRevision) ||
+    !validId(input.latestAttemptId) ||
+    !["open", "resolved"].includes(input.state) ||
+    !Number.isSafeInteger(input.updatedAt) ||
+    input.updatedAt < 0
+  ) {
+    throw new TypeError("Invalid backup mistake");
+  }
+  return {
+    questionId: input.questionId,
+    contentRevision: input.contentRevision,
+    state: input.state,
+    latestAttemptId: input.latestAttemptId,
+    updatedAt: input.updatedAt,
+  };
+}
+
+const revisionKey = (row: { questionId: string; contentRevision: string }) =>
+  JSON.stringify([row.questionId, row.contentRevision]);
+
+function requireDistinct<T>(values: T[], key: (row: T) => string): void {
+  if (new Set(values.map(key)).size !== values.length)
+    throw new TypeError("Duplicate backup record identity");
+}
+
+/** The backup wire contains only these explicit browser-local record fields.
+ * Unknown schemas, extra fields, invalid values and ambiguous keys are rejected.
+ */
+export function validateLearningBackup(input: unknown): LearningBackup {
+  if (!keysAre(input, ["schemaVersion", "attempts", "mistakes", "notes"]))
+    throw new TypeError("Invalid learning backup");
+  const value = input as LearningBackup;
+  if (
+    value.schemaVersion !== 1 ||
+    !Array.isArray(value.attempts) ||
+    !Array.isArray(value.mistakes) ||
+    !Array.isArray(value.notes) ||
+    value.attempts.length + value.mistakes.length + value.notes.length > learningBackupMaxRecords
+  ) {
+    throw new TypeError("Unsupported learning backup version or size");
+  }
+  const attempts = value.attempts.map(row => {
+    if (
+      !keysAre(row, [
+        "attemptId",
+        "questionId",
+        "contentRevision",
+        "occurrenceId",
+        "response",
+        "result",
+        "submittedAt",
+      ])
+    )
+      throw new TypeError("Invalid backup attempt fields");
+    return snapshot(row);
+  });
+  const mistakes = value.mistakes.map(row => {
+    if (!keysAre(row, ["questionId", "contentRevision", "state", "latestAttemptId", "updatedAt"]))
+      throw new TypeError("Invalid backup mistake fields");
+    return mistakeSnapshot(row);
+  });
+  const notes = value.notes.map(row => {
+    if (
+      !keysAre(row, [
+        "questionId",
+        "contentRevision",
+        "occurrenceId",
+        "text",
+        "favorite",
+        "marked",
+        "updatedAt",
+      ])
+    )
+      throw new TypeError("Invalid backup note fields");
+    return noteSnapshot(row);
+  });
+  requireDistinct(attempts, row => row.attemptId);
+  requireDistinct(mistakes, revisionKey);
+  requireDistinct(notes, revisionKey);
+  const byId = new Map(attempts.map(row => [row.attemptId, row]));
+  for (const row of mistakes) {
+    const latest = byId.get(row.latestAttemptId);
+    if (
+      !latest ||
+      revisionKey(latest) !== revisionKey(row) ||
+      latest.submittedAt !== row.updatedAt ||
+      latest.result !== (row.state === "open" ? "incorrect" : "correct")
+    ) {
+      throw new TypeError("Backup mistake reference is inconsistent");
+    }
+  }
+  return { schemaVersion: 1, attempts, mistakes, notes };
+}
+
+function collectBackup(tx: IDBTransaction, callback: (records: LearningBackup) => void): void {
+  const attempts = tx.objectStore(attemptsName).getAll();
+  const mistakes = tx.objectStore(mistakesName).getAll();
+  const notes = tx.objectStore(notesName).getAll();
+  let remaining = 3;
+  const finish = () => {
+    if (--remaining === 0) {
+      callback({
+        schemaVersion: 1,
+        attempts: attempts.result,
+        mistakes: mistakes.result,
+        notes: notes.result,
+      });
+    }
+  };
+  attempts.onsuccess = finish;
+  mistakes.onsuccess = finish;
+  notes.onsuccess = finish;
+}
+
+function planBackupMerge(current: LearningBackup, incoming: LearningBackup) {
+  const summary: BackupImportSummary = { newRecords: 0, matchingRecords: 0, conflictingRecords: 0 };
+  function compare<T>(
+    oldRows: T[],
+    newRows: T[],
+    key: (row: T) => string,
+    equal: (a: T, b: T) => boolean
+  ): T[] {
+    const existing = new Map(oldRows.map(row => [key(row), row]));
+    const insert: T[] = [];
+    for (const row of newRows) {
+      const prior = existing.get(key(row));
+      if (!prior) {
+        summary.newRecords++;
+        insert.push(row);
+      } else if (equal(prior, row)) {
+        summary.matchingRecords++;
+      } else {
+        summary.conflictingRecords++;
+      }
+    }
+    return insert;
+  }
+  const exact = <T>(a: T, b: T) => JSON.stringify(a) === JSON.stringify(b);
+  return {
+    summary,
+    attempts: compare(current.attempts, incoming.attempts, row => row.attemptId, sameAttempt),
+    mistakes: compare(current.mistakes, incoming.mistakes, revisionKey, exact),
+    notes: compare(current.notes, incoming.notes, revisionKey, exact),
+  };
+}
+
 export class LearningStorage {
   constructor(private readonly db: IDBDatabase) {}
 
@@ -199,6 +374,59 @@ export class LearningStorage {
   async deleteNote(questionId: string, contentRevision: string): Promise<void> {
     const key = identityKey(questionId, contentRevision);
     await writeRequest(this.db, notesName, store => store.delete(key));
+  }
+
+  /** Consistent read of all supported local stores, without a write. */
+  exportBackup(): Promise<LearningBackup> {
+    return new Promise((resolve, reject) => {
+      const tx = this.db.transaction([attemptsName, mistakesName, notesName], "readonly");
+      let result: LearningBackup;
+      let failure: unknown;
+      collectBackup(tx, rows => {
+        try {
+          result = validateLearningBackup(rows);
+        } catch (error) {
+          failure = error;
+          tx.abort();
+        }
+      });
+      tx.oncomplete = () => resolve(result);
+      tx.onabort = () => reject(failure ?? tx.error ?? new Error("Backup read aborted"));
+    });
+  }
+
+  async previewBackup(input: unknown): Promise<BackupImportSummary> {
+    const incoming = validateLearningBackup(input);
+    const current = await this.exportBackup();
+    return planBackupMerge(current, incoming).summary;
+  }
+
+  /** Add missing records only. Recheck conflicts in the same readwrite
+   * transaction that inserts them. Any conflict or failure aborts all stores.
+   * No update, clear, delete or external transfer operation exists here.
+   */
+  async restoreBackup(input: unknown): Promise<BackupImportSummary> {
+    const incoming = validateLearningBackup(input);
+    return new Promise((resolve, reject) => {
+      const tx = this.db.transaction([attemptsName, mistakesName, notesName], "readwrite");
+      let summary: BackupImportSummary;
+      let failure: unknown;
+      collectBackup(tx, rows => {
+        try {
+          const plan = planBackupMerge(validateLearningBackup(rows), incoming);
+          summary = plan.summary;
+          if (summary.conflictingRecords > 0) throw new Error("Backup conflicts; nothing imported");
+          for (const row of plan.attempts) tx.objectStore(attemptsName).add(row);
+          for (const row of plan.mistakes) tx.objectStore(mistakesName).add(row);
+          for (const row of plan.notes) tx.objectStore(notesName).add(row);
+        } catch (error) {
+          failure = error;
+          tx.abort();
+        }
+      });
+      tx.oncomplete = () => resolve(summary);
+      tx.onabort = () => reject(failure ?? tx.error ?? new Error("Backup restore aborted"));
+    });
   }
 
   async saveAttempt(input: AttemptRecord): Promise<"inserted" | "existing"> {

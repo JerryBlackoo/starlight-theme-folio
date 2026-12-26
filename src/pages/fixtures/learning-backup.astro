@@ -1,0 +1,18 @@
+---
+import StarlightPage from "@astrojs/starlight/components/StarlightPage.astro";
+import LearningBackup from "../../components/LearningBackup.astro";
+---
+
+<StarlightPage
+  frontmatter={{
+    title: "Local learning backup",
+    description: "Versioned local learning-record export and merge-only restore.",
+    pagefind: false,
+    prev: false,
+    next: false,
+    head: [{ tag: "meta", attrs: { name: "robots", content: "noindex, nofollow" } }],
+  }}
+>
+  <LearningBackup />
+  <p><a href="/fixtures/learning-note/">Return to the local note fixture</a></p>
+</StarlightPage>
