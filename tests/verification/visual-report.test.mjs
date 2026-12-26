@@ -88,6 +88,60 @@ test("a failed interaction rejects identical pixels", () => {
     { status: "FAIL", reasons: ["browser-assertion-failed"] }
   );
 });
+for (const [name, changedPixels] of [
+  ["missing", undefined],
+  ["NaN", NaN],
+  ["negative", -1],
+  ["fractional", 0.5],
+  ["infinite", Infinity],
+  ["unsafe integer", Number.MAX_SAFE_INTEGER + 1],
+  ["numeric string", "0"],
+  ["null", null],
+]) {
+  test(`pixel classification rejects ${name} measurements`, () => {
+    assert.throws(
+      () =>
+        classifyComparison({
+          compatible: true,
+          changedPixels,
+          dimensionChanged: false,
+          leftStatus: "passed",
+          rightStatus: "passed",
+        }),
+      /nonnegative safe integer/
+    );
+  });
+}
+for (const dimensionChanged of [undefined, null, 0, "false"]) {
+  test(`pixel classification rejects dimension flag ${String(dimensionChanged)}`, () => {
+    assert.throws(
+      () =>
+        classifyComparison({
+          compatible: true,
+          changedPixels: 0,
+          dimensionChanged,
+          leftStatus: "passed",
+          rightStatus: "passed",
+        }),
+      /Dimension change must be a boolean/
+    );
+  });
+}
+test("pixel classification rejects nonboolean compatibility", () => {
+  for (const compatible of [undefined, null, 1, "true"]) {
+    assert.throws(
+      () =>
+        classifyComparison({
+          compatible,
+          changedPixels: 0,
+          dimensionChanged: false,
+          leftStatus: "passed",
+          rightStatus: "passed",
+        }),
+      /Comparability must be a boolean/
+    );
+  }
+});
 test("image dimension drift rejects even a transparent padded match", () =>
   assert.equal(
     classifyComparison({

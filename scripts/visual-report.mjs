@@ -141,6 +141,14 @@ export function classifyComparison({
   leftStatus,
   rightStatus,
 }) {
+  assert.equal(typeof compatible, "boolean", "Comparability must be a boolean");
+  if (compatible) {
+    assert(
+      Number.isSafeInteger(changedPixels) && changedPixels >= 0,
+      "Changed pixels must be a nonnegative safe integer"
+    );
+    assert.equal(typeof dimensionChanged, "boolean", "Dimension change must be a boolean");
+  }
   const reasons = [];
   if (leftStatus !== "passed" || rightStatus !== "passed") reasons.push("browser-assertion-failed");
   if (!compatible) reasons.push("pixel-inputs-incomparable");
