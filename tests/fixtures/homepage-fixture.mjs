@@ -3,8 +3,10 @@ import { fixture, pack } from "./archive-import-fixture.mjs";
 /** Original test data, independent of all private producer/source material. */
 export function homepageFixture(mode = "available") {
   const value = fixture({ version: "original-home-v1" });
-  if (mode === "empty") {
-    for (const rows of Object.values(value.rows)) rows.length = 0;
+  if (mode === "empty" || mode === "categories-only") {
+    for (const [name, rows] of Object.entries(value.rows)) {
+      if (mode !== "categories-only" || name !== "categories") rows.length = 0;
+    }
     value.blobs.clear();
     return pack(value);
   }

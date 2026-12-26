@@ -14,3 +14,8 @@ export async function loadHomepageView(
 }
 
 export type HomepageView = Awaited<ReturnType<typeof loadHomepageView>>;
+
+export function homepageDisplayState(view: HomepageView) {
+  if (view.status !== "available") return view.status;
+  return Object.values(view.totals).every(count => count === 0) ? "empty" : "available";
+}

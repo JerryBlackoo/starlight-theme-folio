@@ -3,7 +3,7 @@ import { test } from "node:test";
 import fs from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { loadHomepageView } from "../src/lib/homepage-view.ts";
+import { homepageDisplayState, loadHomepageView } from "../src/lib/homepage-view.ts";
 import { activateArchive } from "../scripts/import-archive.mjs";
 import { homepageFixture } from "./fixtures/homepage-fixture.mjs";
 import { writePackage } from "./fixtures/archive-import-fixture.mjs";
@@ -23,7 +23,7 @@ test("configured invalid paths remain errors instead of unknown or zero totals",
 test("real current reads distinguish inactive, valid empty and nonempty original archives", async t => {
   const root = await fs.mkdtemp(join(tmpdir(), "folio-home-view-"));
   t.after(() => fs.rm(root, { recursive: true, force: true }));
-  for (const mode of ["inactive", "empty", "available"]) {
+  for (const mode of ["inactive", "empty", "available", "categories-only"]) {
     const storeDirectory = join(root, mode);
     await fs.mkdir(storeDirectory, { mode: 0o700 });
     if (mode !== "inactive") {
@@ -44,10 +44,13 @@ test("real current reads distinguish inactive, valid empty and nonempty original
     if (view.status !== "available") throw new Error("Expected available model");
     assert.deepEqual(
       view.totals,
-      mode === "empty"
-        ? { documents: 0, categories: 0, occurrences: 0, uniqueQuestions: 0 }
-        : { documents: 6, categories: 5, occurrences: 3, uniqueQuestions: 1 }
+      mode === "categories-only"
+        ? { documents: 0, categories: 2, occurrences: 0, uniqueQuestions: 0 }
+        : mode === "empty"
+          ? { documents: 0, categories: 0, occurrences: 0, uniqueQuestions: 0 }
+          : { documents: 6, categories: 5, occurrences: 3, uniqueQuestions: 1 }
     );
+    assert.equal(homepageDisplayState(view), mode === "empty" ? "empty" : "available");
     assert.equal(view.recentUpdates.status, "unavailable");
     assert.equal(JSON.stringify(view).includes(storeDirectory), false);
   }

@@ -1,15 +1,15 @@
 ---
 import StudyStats from "./StudyStats.astro";
-import { loadHomepageView } from "../lib/homepage-view";
+import { homepageDisplayState, loadHomepageView } from "../lib/homepage-view";
 
 const view = await loadHomepageView();
 const available = view.status === "available";
-const state = available && view.totals.documents === 0 ? "empty" : view.status;
+const state = homepageDisplayState(view);
 const heading =
   state === "available"
     ? "A clear view of your study library"
     : state === "empty"
-      ? "Your archive is empty"
+      ? "Your document collection is empty"
       : state === "no-active-archive"
         ? "No archive is active yet"
         : "Your study desk is ready";
@@ -17,7 +17,7 @@ const introduction =
   state === "available"
     ? "Explore the registered collection, then choose where to study next."
     : state === "empty"
-      ? "This active archive contains no documents. Its zero totals are verified, and your study samples are still available."
+      ? "This active archive has no registered documents, categories, occurrences or questions. Your original study samples are still available."
       : state === "no-active-archive"
         ? "A library store is connected, but no archive has been activated. Browse the original samples while you prepare your collection."
         : "No library is connected to this site build. Start with an original reading sample; your archive totals will appear here when one is connected.";
