@@ -17,6 +17,8 @@
     "test:e2e:feature": "playwright test --grep",
     "test:e2e:gate": "node scripts/verify-browser-gate.mjs",
     "test:e2e:gate:unit": "node --test tests/verification/browser-gate.test.mjs",
+    "test:visual:phase": "node scripts/visual-capture-bundle.mjs run-phase",
+    "test:visual:unit": "node --test tests/verification/visual-capture-bundle.test.mjs",
     "check:e2e": "tsc --project tsconfig.e2e.json",
     "build:mindmap-runtime": "node scripts/build-mindmap-html-runtime.mjs",
     "check": "astro check",

@@ -20,6 +20,8 @@ English | [中文](index.md)
 
 For independent cloud browser tests and evidence rules for the learning site, see [`learning-site-browser-tests.en.md`](learning-site-browser-tests.en.md).
 
+For synthetic reference, before and after captures and the change ledger, see [`learning-site-visual-evidence.en.md`](learning-site-visual-evidence.en.md).
+
 ```bash
 bun install
 bun run check

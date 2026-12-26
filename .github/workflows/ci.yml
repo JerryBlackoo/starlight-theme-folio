@@ -4,7 +4,8 @@ on:
   push:
     branches: [main, demo, learning-site]
   pull_request:
-    branches: [main, demo, learning-site, feat/f004-synthetic-learning-site]
+    branches:
+      [main, demo, learning-site, feat/f004-synthetic-learning-site, test/f041-cloud-browser-gates]
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}

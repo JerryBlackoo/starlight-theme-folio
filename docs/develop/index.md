@@ -20,6 +20,8 @@
 
 学习站独立云端浏览器测试与证据规则见 [`learning-site-browser-tests.md`](learning-site-browser-tests.md)。
 
+参考、修改前、修改后三阶段合成截图与变更台账见 [`learning-site-visual-evidence.md`](learning-site-visual-evidence.md)。
+
 ```bash
 bun install
 bun run check

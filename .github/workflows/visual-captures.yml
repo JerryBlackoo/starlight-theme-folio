@@ -1,0 +1,107 @@
+name: Folio visual capture custody
+
+on:
+  pull_request:
+    branches: [learning-site, test/f041-cloud-browser-gates]
+  workflow_dispatch:
+    inputs:
+      baseline_commit:
+        description: Full commit SHA for the original synthetic baseline
+        required: true
+        default: 0e8030b287d5010349b527e5878f1892901a6ef4
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  captures:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      FOLIO_BASELINE_COMMIT: ${{ github.event.pull_request.base.sha || inputs.baseline_commit }}
+      FOLIO_CANDIDATE_COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
+    steps:
+      - name: Require immutable source identities
+        run: |
+          [[ "$FOLIO_BASELINE_COMMIT" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$FOLIO_CANDIDATE_COMMIT" =~ ^[0-9a-f]{40}$ ]]
+
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.FOLIO_CANDIDATE_COMMIT }}
+          path: candidate
+          persist-credentials: false
+
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.FOLIO_BASELINE_COMMIT }}
+          path: baseline
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.4.4"
+
+      - name: Install candidate dependencies
+        working-directory: candidate
+        run: bun install --frozen-lockfile
+
+      - name: Install baseline dependencies
+        working-directory: baseline
+        run: bun install --frozen-lockfile
+
+      - name: Typecheck browser harness and test evidence rejection
+        working-directory: candidate
+        run: |
+          bun run check:e2e
+          bun run test:visual:unit
+
+      - name: Install Chromium
+        working-directory: candidate
+        run: bunx playwright install --with-deps chromium
+
+      - name: Build fixed baseline
+        working-directory: baseline
+        run: bun run build
+
+      - name: Build candidate
+        working-directory: candidate
+        run: bun run build
+
+      - name: Initialize a new three-stage evidence bundle
+        working-directory: candidate
+        run: |
+          FOLIO_ROOT="$RUNNER_TEMP/folio-visual-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          echo "FOLIO_VISUAL_ROOT=$FOLIO_ROOT" >> "$GITHUB_ENV"
+          node scripts/visual-capture-bundle.mjs init "$FOLIO_ROOT" \
+            "$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" "$FOLIO_BASELINE_COMMIT" "$FOLIO_CANDIDATE_COMMIT" \
+            "$GITHUB_WORKSPACE/baseline" "$GITHUB_WORKSPACE/candidate"
+
+      - name: Capture synthetic reference from the fixed baseline
+        run: node candidate/scripts/visual-capture-bundle.mjs run-phase "$FOLIO_VISUAL_ROOT" reference "$GITHUB_WORKSPACE/baseline"
+
+      - name: Capture before from the fixed baseline in fresh contexts
+        run: node candidate/scripts/visual-capture-bundle.mjs run-phase "$FOLIO_VISUAL_ROOT" before "$GITHUB_WORKSPACE/baseline"
+
+      - name: Capture after from the candidate in fresh contexts
+        run: node candidate/scripts/visual-capture-bundle.mjs run-phase "$FOLIO_VISUAL_ROOT" after "$GITHUB_WORKSPACE/candidate"
+
+      - name: Validate actual files and compile the change ledger
+        run: node candidate/scripts/visual-capture-bundle.mjs compile "$FOLIO_VISUAL_ROOT"
+
+      - name: Preserve original evidence and failure diagnostics
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: folio-visual-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/folio-visual-${{ github.run_id }}-${{ github.run_attempt }}
+          retention-days: 30
+          if-no-files-found: error
