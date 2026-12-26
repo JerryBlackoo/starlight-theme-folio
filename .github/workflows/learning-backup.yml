@@ -1,0 +1,74 @@
+name: Local learning backup
+on:
+  pull_request:
+    paths:
+      - "src/lib/learning/storage.ts"
+      - "src/components/LearningBackup.astro"
+      - "src/pages/fixtures/learning-backup.astro"
+      - "tests/browser/learning-backup-smoke.mjs"
+      - ".github/workflows/learning-backup.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  backup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      FOLIO_BACKUP_SCREENSHOT: /tmp/folio-learning-backup-synthetic.png
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          path: candidate
+      - uses: actions/checkout@v4
+        with:
+          ref: 5ddcf75ae142aec851d478121a8789b47d8fe6da
+          path: harness
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.4.4"
+      - name: Build actual candidate and check storage types
+        working-directory: candidate
+        run: |
+          git rev-parse HEAD > "$RUNNER_TEMP/folio-backup-source.txt"
+          git rev-parse HEAD^{tree} >> "$RUNNER_TEMP/folio-backup-source.txt"
+          bun install --frozen-lockfile
+          node node_modules/typescript/bin/tsc --ignoreConfig --noEmit --target ES2022 --module ESNext --moduleResolution bundler --strict --skipLibCheck --lib ES2022,DOM src/lib/learning/storage.ts
+          bun run build
+      - name: Install existing frozen browser harness
+        working-directory: harness
+        run: |
+          bun install --frozen-lockfile
+          bunx playwright install --with-deps chromium
+      - name: Actual browser-local roundtrip and merge-only conflict smoke
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd candidate
+          bun run preview --host 127.0.0.1 --port 4176 > "$RUNNER_TEMP/folio-backup-preview.log" 2>&1 &
+          preview_pid=$!
+          trap 'kill "$preview_pid" 2>/dev/null || true' EXIT
+          for i in {1..25}; do
+            if curl --silent --fail http://127.0.0.1:4176/fixtures/learning-backup/ >/dev/null; then break; fi
+            sleep 1
+          done
+          curl --silent --fail http://127.0.0.1:4176/fixtures/learning-backup/ >/dev/null
+          cd ../harness
+          cp ../candidate/tests/browser/learning-backup-smoke.mjs ./learning-backup-smoke.mjs
+          node ./learning-backup-smoke.mjs
+      - name: Preserve only synthetic screenshot and source identity
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: folio-learning-backup-synthetic
+          path: |
+            ${{ env.FOLIO_BACKUP_SCREENSHOT }}
+            ${{ runner.temp }}/folio-backup-source.txt
+          if-no-files-found: error
+          retention-days: 7

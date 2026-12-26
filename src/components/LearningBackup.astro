@@ -1,0 +1,199 @@
+<section class="not-content folio-learning-backup" data-folio-learning-backup>
+  <h2>Backup and restore</h2>
+  <p>Keep the JSON file private. It includes your locally saved attempts, mistakes and notes.</p>
+  <p>Restoring adds missing records only. Existing records are never overwritten or deleted.</p>
+  <div class="folio-backup-actions">
+    <button type="button" data-backup-export>Export local JSON backup</button>
+    <label>
+      Choose backup JSON
+      <input type="file" accept=".json,application/json" data-backup-input />
+    </label>
+    <button type="button" data-backup-restore disabled>Restore missing records</button>
+  </div>
+  <p role="status" aria-live="polite" data-backup-status>
+    Choose a file to preview, or export your local records.
+  </p>
+</section>
+
+<script>
+  import {
+    learningBackupMaxBytes,
+    openLearningStorage,
+    validateLearningBackup,
+    type BackupImportSummary,
+    type LearningBackup,
+  } from "../lib/learning/storage";
+
+  const mounted = new WeakSet<HTMLElement>();
+
+  function mount(root: HTMLElement) {
+    if (mounted.has(root)) return;
+    mounted.add(root);
+    const exportButton = root.querySelector<HTMLButtonElement>("[data-backup-export]");
+    const input = root.querySelector<HTMLInputElement>("[data-backup-input]");
+    const restore = root.querySelector<HTMLButtonElement>("[data-backup-restore]");
+    const status = root.querySelector<HTMLElement>("[data-backup-status]");
+    if (!exportButton || !input || !restore || !status) return;
+    let selected: LearningBackup | null = null;
+    let preview: BackupImportSummary | null = null;
+    let busy = false;
+    const notify = (message: string) => {
+      if (root.isConnected) status.textContent = message;
+    };
+    function controls() {
+      exportButton!.disabled = busy;
+      input!.disabled = busy;
+      restore!.disabled = busy || !selected || !preview || preview.conflictingRecords > 0;
+    }
+    const listeners = new AbortController();
+    const options = { signal: listeners.signal };
+    document.addEventListener("astro:before-swap", () => listeners.abort(), { once: true });
+
+    exportButton.addEventListener(
+      "click",
+      async () => {
+        if (busy) return;
+        busy = true;
+        controls();
+        try {
+          const store = await openLearningStorage();
+          let backup: LearningBackup;
+          try {
+            backup = await store.exportBackup();
+          } finally {
+            store.close();
+          }
+          if (!root.isConnected) return;
+          const json = JSON.stringify(backup, null, 2);
+          if (new TextEncoder().encode(json).byteLength > learningBackupMaxBytes)
+            throw new Error("Backup exceeds local file limit");
+          const url = URL.createObjectURL(new Blob([json], { type: "application/json" }));
+          const link = document.createElement("a");
+          link.href = url;
+          link.download = "folio-learning-backup-v1.json";
+          document.body.append(link);
+          link.click();
+          link.remove();
+          setTimeout(() => URL.revokeObjectURL(url), 1000);
+          const count = backup.attempts.length + backup.mistakes.length + backup.notes.length;
+          notify(`Exported ${count} records locally. Keep the downloaded backup private.`);
+        } catch {
+          notify("Export failed. Your local records are unchanged.");
+        } finally {
+          busy = false;
+          controls();
+        }
+      },
+      options
+    );
+
+    input.addEventListener(
+      "change",
+      async () => {
+        selected = null;
+        preview = null;
+        const file = input.files?.[0];
+        if (!file) {
+          notify("No backup selected.");
+          controls();
+          return;
+        }
+        busy = true;
+        controls();
+        try {
+          if (file.size > learningBackupMaxBytes)
+            throw new Error("Backup exceeds local file limit");
+          const backup = validateLearningBackup(JSON.parse(await file.text()));
+          const store = await openLearningStorage();
+          const result = await store.previewBackup(backup).finally(() => store.close());
+          if (!root.isConnected) return;
+          selected = backup;
+          preview = result;
+          const { newRecords, matchingRecords, conflictingRecords } = result;
+          notify(
+            `Preview: ${newRecords} new, ${matchingRecords} matching, ${conflictingRecords} conflicting. ${conflictingRecords ? "Conflicts must be resolved separately; nothing will be imported." : "Confirm restore to add missing records."}`
+          );
+        } catch {
+          notify("Backup rejected. No records were changed.");
+        } finally {
+          busy = false;
+          controls();
+        }
+      },
+      options
+    );
+
+    restore.addEventListener(
+      "click",
+      async () => {
+        if (busy || !selected || !preview || preview.conflictingRecords > 0) return;
+        busy = true;
+        controls();
+        try {
+          const store = await openLearningStorage();
+          const result = await store.restoreBackup(selected).finally(() => store.close());
+          notify(
+            `Restored ${result.newRecords} records; kept ${result.matchingRecords} matching records. No records were overwritten.`
+          );
+        } catch {
+          notify("Restore failed or conflicts changed. No records were imported.");
+        } finally {
+          input.value = "";
+          selected = null;
+          preview = null;
+          busy = false;
+          controls();
+        }
+      },
+      options
+    );
+  }
+
+  function mountAll() {
+    document.querySelectorAll<HTMLElement>("[data-folio-learning-backup]").forEach(mount);
+  }
+  mountAll();
+  document.addEventListener("astro:page-load", mountAll);
+</script>
+
+<style>
+  .folio-learning-backup {
+    display: grid;
+    gap: 0.75rem;
+    padding: 1rem;
+    border: 1px solid var(--sl-color-gray-5);
+    border-radius: var(--folio-radius-xl, 0.6rem);
+    background: var(--sl-color-gray-6);
+  }
+  .folio-learning-backup h2,
+  .folio-learning-backup p,
+  .folio-learning-backup label,
+  .folio-learning-backup button {
+    margin: 0 !important;
+  }
+  .folio-backup-actions {
+    display: grid;
+    justify-items: start;
+    gap: 0.7rem;
+  }
+  .folio-backup-actions label {
+    display: grid;
+    gap: 0.25rem;
+    max-width: 100%;
+  }
+  .folio-backup-actions input {
+    font: inherit;
+    max-width: 100%;
+  }
+  .folio-backup-actions button {
+    color: var(--sl-color-text);
+    background: var(--sl-color-bg);
+    border: 1px solid var(--sl-color-gray-4);
+    border-radius: 0.4rem;
+    padding: 0.45rem 0.7rem;
+    font: inherit;
+  }
+  .folio-backup-actions button:disabled {
+    opacity: 0.6;
+  }
+</style>

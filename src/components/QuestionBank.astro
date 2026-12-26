@@ -1,0 +1,48 @@
+---
+import { questionFixtureIndex } from "../lib/question-search-fixture";
+---
+
+<section class="folio-question-bank not-content" aria-label="自创题目">
+  <p>
+    本页仅含自创的检索示例，非真实考试题库。 <a href="/fixtures/question-search/">返回题目检索</a>。
+  </p>
+  {
+    questionFixtureIndex.map(entry => (
+      <article id={entry.anchor} class="folio-question-bank-entry">
+        <h2>{entry.prompt}</h2>
+        <p>{[entry.subject, entry.year, entry.questionType].filter(Boolean).join(" / ")}</p>
+        <p>
+          来源：{entry.documentId} / {entry.sourceVersion}
+        </p>
+        <a href={entry.href}>该题的固定链接</a>
+      </article>
+    ))
+  }
+</section>
+
+<style>
+  .folio-question-bank {
+    display: grid;
+    gap: 1rem;
+  }
+  .folio-question-bank-entry {
+    display: grid;
+    gap: 0.45rem;
+    padding: 1rem;
+    border: 1px solid var(--folio-border, var(--sl-color-gray-5));
+    border-radius: 0.75rem;
+    background: var(--folio-surface, var(--sl-color-bg));
+    scroll-margin-top: 5rem;
+  }
+  .folio-question-bank-entry:target {
+    outline: 2px solid var(--sl-color-accent);
+    outline-offset: 0.15rem;
+  }
+  .folio-question-bank h2,
+  .folio-question-bank p {
+    margin: 0 !important;
+  }
+  .folio-question-bank h2 {
+    font-size: var(--sl-text-h3);
+  }
+</style>

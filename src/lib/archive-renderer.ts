@@ -21,6 +21,7 @@ type Node = {
   type: string;
   value?: string;
   lang?: string | null;
+  url?: string;
   children?: Node[];
   data?: { hName?: string; hProperties?: Record<string, unknown> };
 };
@@ -65,7 +66,7 @@ function require(ok: unknown, code: string): asserts ok {
   if (!ok) throw new ArchiveRenderError(code);
 }
 
-async function markdownParts(source: string) {
+async function markdownParts(source: string, readingIds: ReadonlyMap<string, string | null>) {
   const code: { code: string; lang: string }[] = [];
   const fallbacks = new Set<string>();
   // Only the audited, no-I/O subset of the theme's existing plugin factory.
@@ -105,6 +106,10 @@ async function markdownParts(source: string) {
           "mdxJsxFlowElement",
           "mdxJsxTextElement",
         ].includes(node.type), "UNADMITTED_NODE");
+        if ((node.type === "link" || node.type === "definition") && node.url) {
+          const targetId = readingIds.get(node.url);
+          if (targetId) node.url = `../${encodeURIComponent(targetId)}/`;
+        }
         if (node.type === "code") {
           require(code.length < LIMITS.codeBlocks, "CODE_LIMIT");
           const originalLang = node.lang?.toLowerCase() || "text";
@@ -194,6 +199,22 @@ export async function renderCurrentArchive({ storeDirectory }: { storeDirectory:
     rows<ValidatedDocumentRow>("documents").map(row => [row.id, row] as const)
   );
   const rights = new Map(rows<ValidatedRightsRow>("rights").map(row => [row.id, row] as const));
+  const questionDocuments = new Set(catalog.occurrences.map(row => row.documentId));
+  const mayParse = (documentId: string) =>
+    rights.get(rawDocuments.get(documentId)!.rightsId)!.grants.includes("parse_body");
+  // The reading pages are siblings under the same Astro route. Match literal
+  // catalog URLs so source variants, unproven anchors and queries stay intact.
+  const readingIds = new Map<string, string | null>();
+  for (const document of catalog.documents) {
+    const available =
+      document.bodyIncluded && mayParse(document.id) && !questionDocuments.has(document.id);
+    readingIds.set(
+      document.sourceUrl,
+      available && !readingIds.has(document.sourceUrl) ? document.id : null
+    );
+  }
+  for (const asset of catalog.assets) readingIds.set(asset.sourceUrl, null);
+
   const documents: ArchiveRenderedDocument[] = [];
   let totalBodyBytes = 0;
   const fixedPin = Object.freeze({ ...pin }) as TrustedArchivePin;
@@ -222,13 +243,13 @@ export async function renderCurrentArchive({ storeDirectory }: { storeDirectory:
       continue;
     }
     const row = rawDocuments.get(document.id)!;
-    if (!rights.get(row.rightsId)!.grants.includes("parse_body")) {
+    if (!mayParse(document.id)) {
       documents.push(unavailable("parse-body-not-permitted"));
       continue;
     }
     // Wire 0.1 does not separate answers from question bodies. Do not invent an
     // answer parser or expose a registered question through an ordinary note page.
-    if (catalog.occurrences.some(o => o.documentId === document.id)) {
+    if (questionDocuments.has(document.id)) {
       documents.push(unavailable("question-structure-required"));
       continue;
     }
@@ -246,7 +267,7 @@ export async function renderCurrentArchive({ storeDirectory }: { storeDirectory:
             parts: Object.freeze([Object.freeze({ kind: "plain" as const, text: source })]),
             fallbackLanguages: Object.freeze([]),
           }
-        : await markdownParts(source);
+        : await markdownParts(source, readingIds);
     documents.push(
       Object.freeze({
         ...base,

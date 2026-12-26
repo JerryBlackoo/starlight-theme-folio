@@ -1,0 +1,266 @@
+---
+import { createQuestionStudyFixture } from "../lib/question-study.ts";
+import QuestionGrading from "./QuestionGrading.astro";
+
+const questions = createQuestionStudyFixture();
+const labels = {
+  "single-choice": "Single choice",
+  "multiple-choice": "Multiple choice",
+  "true-false": "True / false",
+  "fill-blank": "Fill in the blank",
+  subjective: "Subjective",
+  proof: "Proof",
+  programming: "Programming",
+} as const;
+---
+
+<div class="folio-summary-shell not-content" data-pagefind-ignore data-folio-summary-shell>
+  <section
+    class="folio-answer-card"
+    id="folio-answer-card"
+    aria-labelledby="folio-answer-card-heading"
+  >
+    <h2 id="folio-answer-card-heading">Answer card and progress</h2>
+    <p id="folio-answer-progress-label" data-folio-answer-progress aria-live="polite">
+      0 of {questions.length} source responses checked or revealed
+    </p>
+    <progress
+      max={questions.length}
+      value="0"
+      aria-labelledby="folio-answer-progress-label"
+      data-folio-answer-progress-bar></progress>
+    <p>
+      Choose a question to locate it. Source responses appear here only after an explicit check or
+      reveal.
+    </p>
+    <ol class="folio-answer-grid">
+      {
+        questions.map((question, index) => (
+          <li class="folio-answer-summary-row" data-folio-summary-for={question.id}>
+            <a href={"#folio-answer-question-" + question.id} data-folio-summary-link={question.id}>
+              {index + 1}. {labels[question.questionType]}
+            </a>
+            <p data-folio-summary-status>Not checked</p>
+            <dl data-folio-summary-details hidden>
+              <dt>Your response</dt>
+              <dd data-folio-summary-attempt />
+              <dt>Source answer</dt>
+              <dd data-folio-summary-source />
+            </dl>
+            <p data-folio-summary-self />
+          </li>
+        ))
+      }
+    </ol>
+    <p>Checked/revealed is a progress count, not a score or academic correctness claim.</p>
+  </section>
+  <QuestionGrading />
+</div>
+
+<script>
+  import { createQuestionStudyFixture } from "../lib/question-study.ts";
+
+  const descriptions: Record<string, string> = {
+    match: "Matches source",
+    different: "Differs from source",
+    "self-review": "Self-review",
+    incomplete: "Response needed",
+    unavailable: "Not comparable",
+  };
+
+  function bindSummary() {
+    const questions = new Map(
+      createQuestionStudyFixture().map(question => [question.id, question])
+    );
+    for (const shell of document.querySelectorAll<HTMLElement>("[data-folio-summary-shell]")) {
+      if (shell.dataset.folioSummaryBound) continue;
+      const progressText = shell.querySelector<HTMLElement>("[data-folio-answer-progress]");
+      const progressBar = shell.querySelector<HTMLProgressElement>(
+        "[data-folio-answer-progress-bar]"
+      );
+      if (!progressText || !progressBar) continue;
+      const rows = new Map(
+        [...shell.querySelectorAll<HTMLElement>("[data-folio-summary-for]")].map(row => [
+          row.dataset.folioSummaryFor ?? "",
+          row,
+        ])
+      );
+      const forms = new Map(
+        [...shell.querySelectorAll<HTMLFormElement>("form[data-folio-grading-card]")].map(form => [
+          form.dataset.folioGradingCard ?? "",
+          form,
+        ])
+      );
+      if (
+        rows.size !== questions.size ||
+        forms.size !== questions.size ||
+        [...questions.keys()].some(id => !rows.has(id) || !forms.has(id))
+      )
+        continue;
+      shell.dataset.folioSummaryBound = "true";
+
+      const recount = () => {
+        const count = [...rows.values()].filter(
+          row => row.dataset.folioSummaryChecked === "true"
+        ).length;
+        progressBar.value = count;
+        progressText.textContent =
+          count + " of " + questions.size + " source responses checked or revealed";
+      };
+
+      const sync = (form: HTMLFormElement) => {
+        const id = form.dataset.folioGradingCard ?? "";
+        const question = questions.get(id);
+        const row = rows.get(id);
+        if (!question || !row || forms.get(id) !== form) return;
+        const status = row.querySelector<HTMLElement>("[data-folio-summary-status]");
+        const details = row.querySelector<HTMLElement>("[data-folio-summary-details]");
+        const attempt = row.querySelector<HTMLElement>("[data-folio-summary-attempt]");
+        const source = row.querySelector<HTMLElement>("[data-folio-summary-source]");
+        const self = row.querySelector<HTMLElement>("[data-folio-summary-self]");
+        if (!status || !details || !attempt || !source || !self) return;
+
+        // Consume the actual form's source-comparison/reveal result without
+        // duplicating grading or promoting an unchecked source response.
+        const comparison =
+          form.querySelector<HTMLElement>("[data-folio-grading-verdict]")?.dataset.comparison ?? "";
+        const response = form.querySelector<HTMLElement>("[data-folio-grading-response]");
+        const supplied = form.querySelector<HTMLElement>("[data-folio-source-answer]")?.textContent;
+        const checked =
+          ["match", "different", "self-review"].includes(comparison) &&
+          response !== null &&
+          !response.hidden &&
+          supplied === question.answer.sourceText;
+        row.dataset.folioSummaryChecked = String(checked);
+        status.textContent =
+          descriptions[comparison] &&
+          (checked || comparison === "incomplete" || comparison === "unavailable")
+            ? descriptions[comparison]
+            : "Not checked";
+        details.hidden = !checked;
+        if (checked) {
+          const data = new FormData(form);
+          if (
+            question.questionType === "single-choice" ||
+            question.questionType === "multiple-choice"
+          ) {
+            attempt.textContent = data.getAll("option").map(String).join(", ");
+          } else if (question.questionType === "true-false") {
+            attempt.textContent = data.get("boolean") === "true" ? "True" : "False";
+          } else {
+            attempt.textContent = String(data.get("response") ?? "") || "No response entered";
+          }
+          source.textContent = supplied ?? "";
+          self.textContent =
+            comparison === "self-review"
+              ? (form.querySelector<HTMLElement>("[data-folio-self-result]")?.textContent ?? "")
+              : "";
+        } else {
+          attempt.textContent = "";
+          source.textContent = "";
+          self.textContent = "";
+        }
+        recount();
+      };
+
+      for (const [id, form] of forms) {
+        form.id = "folio-answer-question-" + id;
+        form.tabIndex = -1;
+        const returnLink = document.createElement("a");
+        returnLink.href = "#folio-answer-card";
+        returnLink.className = "folio-answer-return";
+        returnLink.textContent = "Back to answer card";
+        form.append(returnLink);
+        sync(form);
+      }
+
+      // Source form listeners run first on their own controls. A bubbling
+      // event then observes the completed result (or reset) in this wrapper.
+      const observe = (event: Event) => {
+        const target = event.target;
+        if (!(target instanceof Element)) return;
+        if (event.type === "click" && !target.closest("[data-folio-self-assessment]")) return;
+        const form = target.closest<HTMLFormElement>("form[data-folio-grading-card]");
+        if (form && shell.contains(form)) sync(form);
+      };
+      for (const eventName of ["submit", "input", "reset", "click"]) {
+        shell.addEventListener(eventName, observe);
+      }
+    }
+  }
+  bindSummary();
+  document.addEventListener("astro:page-load", bindSummary);
+</script>
+
+<style>
+  .folio-summary-shell {
+    display: grid;
+    gap: 1.5rem;
+    min-width: 0;
+  }
+  .folio-answer-card {
+    display: grid;
+    gap: 0.7rem;
+    min-width: 0;
+    padding: 1rem;
+    border: 1px solid var(--folio-border);
+    border-radius: 0.7rem;
+    background: var(--folio-surface);
+    scroll-margin-top: 5rem;
+  }
+  .folio-answer-card :is(h2, p, ol, li, dt, dd, dl) {
+    margin: 0 !important;
+  }
+  .folio-answer-card h2 {
+    font-size: var(--sl-text-lg);
+  }
+  .folio-answer-card progress {
+    width: 100%;
+    accent-color: var(--sl-color-accent);
+  }
+  .folio-answer-grid {
+    list-style: none;
+    padding: 0;
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+    gap: 0.5rem;
+  }
+  .folio-answer-summary-row {
+    padding: 0.65rem;
+    border: 1px solid var(--folio-border);
+    border-radius: 0.4rem;
+    min-width: 0;
+    overflow-wrap: anywhere;
+    background: var(--sl-color-bg);
+  }
+  .folio-answer-summary-row a {
+    text-decoration: none !important;
+    color: var(--sl-color-accent-high);
+    font-weight: 600;
+  }
+  .folio-answer-summary-row p,
+  .folio-answer-summary-row dl {
+    font-size: var(--sl-text-sm);
+  }
+  .folio-answer-summary-row dl {
+    display: grid;
+    gap: 0.2rem;
+    margin-block-start: 0.4rem !important;
+  }
+  .folio-answer-summary-row dt {
+    color: var(--folio-muted);
+  }
+  .folio-answer-summary-row dd {
+    white-space: pre-wrap;
+  }
+  .folio-answer-card [hidden] {
+    display: none !important;
+  }
+  .folio-summary-shell :global([data-folio-grading-card]) {
+    scroll-margin-top: 5rem;
+  }
+  .folio-summary-shell :global(.folio-answer-return) {
+    font-size: var(--sl-text-sm);
+    margin: 0 !important;
+  }
+</style>

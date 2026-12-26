@@ -1,0 +1,65 @@
+---
+interface Props {
+  mode: "reading" | "practice";
+}
+const { mode } = Astro.props;
+const base = import.meta.env.BASE_URL.replace(/\/$/, "");
+---
+
+<nav
+  class="folio-study-mode-switch not-content"
+  data-folio-study-mode={mode}
+  aria-label="Study mode"
+>
+  <a href={`${base}/fixtures/reading/`} aria-current={mode === "reading" ? "page" : undefined}>
+    {mode === "practice" ? "Exit practice" : "Reading modes"}
+  </a>
+  <a href={`${base}/fixtures/practice/`} aria-current={mode === "practice" ? "page" : undefined}>
+    Practice mode
+  </a>
+  <span
+    >{
+      mode === "reading"
+        ? "Use reading settings for the four answer display modes."
+        : "Answers appear after submitting a response."
+    }</span
+  >
+</nav>
+
+<style>
+  .folio-study-mode-switch {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    color: var(--folio-muted);
+    margin-block: 0.8rem 1rem;
+    font-size: var(--sl-text-sm);
+  }
+  .folio-study-mode-switch a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 2.5rem;
+    padding-inline: 0.8rem;
+    border: 1px solid var(--folio-border);
+    border-radius: 0.5rem;
+    background: var(--folio-surface);
+    color: var(--folio-fg);
+    text-decoration: none !important;
+  }
+  .folio-study-mode-switch a[aria-current="page"] {
+    border-color: var(--folio-accent);
+    color: var(--folio-accent-fg);
+    background: var(--folio-accent);
+    font-weight: 600;
+  }
+  .folio-study-mode-switch a:focus-visible {
+    outline: 2px solid var(--folio-accent);
+    outline-offset: 3px;
+  }
+  @media print {
+    .folio-study-mode-switch {
+      display: none;
+    }
+  }
+</style>

@@ -86,3 +86,9 @@ node node_modules/typescript/bin/tsc --ignoreConfig --noEmit --strict --skipLibC
 The explicit TypeScript invocation is necessary because the inherited root `tsconfig.json` includes theme files, not application files or these tests. TypeScript 6 requires `--ignoreConfig` when files are supplied directly. The dedicated workflow also runs the unchanged repository gates, package dry-run and original application build. This is non-UI work: no new reference screenshots, browser sessions, source downloads, study records, deployment or full Issue acceptance are claimed. F-005 and the original browser/visual prerequisites remain open.
 
 Rollback: restore the previous `src/content.config.ts` and remove this schema helper, its tests, its dedicated workflow and this documentation section together. There is no stored-data migration or change to theme-package defaults.
+
+## F-010 archive reading links
+
+A validated Markdown link to the exact source URL of an available document opens its sibling reading page in the current archive. Anchor-only links, alternate source URLs, queries, fragments, and destinations with no matching readable document keep the source href allowed by the importer. Catalog-only and question-structure records do not become reading targets. The route does not fetch a destination or guess a source alias.
+
+For the original examples, run `FOLIO_ARCHIVE_LINK_FIXTURE=1 bun run build` and open `/fixtures/archive/doc-math/` in the preview. The normal fixture keeps its original manifest and text. The archive reading link workflow supplies identical synthetic input to the fixed parent and candidate and records browser screenshots for both. The reference website is outside this evidence. To revert the feature, revert the reading link commit.

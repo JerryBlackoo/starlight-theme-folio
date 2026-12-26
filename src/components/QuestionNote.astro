@@ -1,0 +1,253 @@
+---
+interface Props {
+  questionId: string;
+  contentRevision: string;
+  occurrenceId?: string;
+}
+const { questionId, contentRevision, occurrenceId } = Astro.props;
+---
+
+<section
+  class="not-content folio-question-note"
+  data-folio-question-note
+  data-question-id={questionId}
+  data-content-revision={contentRevision}
+  data-occurrence-id={occurrenceId ?? ""}
+>
+  <h2>Personal question note</h2>
+  <p>Saved only in this browser. Original questions and published material are unchanged.</p>
+  <form>
+    <fieldset disabled>
+      <label>
+        Note (plain text)
+        <textarea data-note-text rows="5" maxlength="20000"></textarea>
+      </label>
+      <div class="folio-question-note-flags">
+        <label><input data-note-favorite type="checkbox" /> Favorite</label>
+        <label><input data-note-marked type="checkbox" /> Mark for review</label>
+      </div>
+      <div class="folio-question-note-actions">
+        <button type="submit">Save note</button>
+        <button type="button" data-note-delete>Delete note</button>
+        <button type="button" data-note-confirm hidden>Confirm delete</button>
+        <button type="button" data-note-cancel hidden>Cancel</button>
+      </div>
+    </fieldset>
+  </form>
+  <p role="status" aria-live="polite" data-note-status>Opening local storage…</p>
+</section>
+
+<script>
+  import { openLearningStorage } from "../lib/learning/storage";
+
+  const mounted = new WeakSet<HTMLElement>();
+
+  async function mount(root: HTMLElement) {
+    if (mounted.has(root)) return;
+    mounted.add(root);
+    const form = root.querySelector<HTMLFormElement>("form");
+    const fieldset = root.querySelector<HTMLFieldSetElement>("fieldset");
+    const text = root.querySelector<HTMLTextAreaElement>("[data-note-text]");
+    const favorite = root.querySelector<HTMLInputElement>("[data-note-favorite]");
+    const marked = root.querySelector<HTMLInputElement>("[data-note-marked]");
+    const del = root.querySelector<HTMLButtonElement>("[data-note-delete]");
+    const confirm = root.querySelector<HTMLButtonElement>("[data-note-confirm]");
+    const cancel = root.querySelector<HTMLButtonElement>("[data-note-cancel]");
+    const status = root.querySelector<HTMLElement>("[data-note-status]");
+    const questionId = root.dataset.questionId;
+    const contentRevision = root.dataset.contentRevision;
+    if (
+      !form ||
+      !fieldset ||
+      !text ||
+      !favorite ||
+      !marked ||
+      !del ||
+      !confirm ||
+      !cancel ||
+      !status ||
+      !questionId ||
+      !contentRevision
+    )
+      return;
+    const occurrenceId = root.dataset.occurrenceId || null;
+    const notify = (message: string) => {
+      status.textContent = message;
+    };
+    let store;
+    try {
+      store = await openLearningStorage();
+      if (!root.isConnected) {
+        store.close();
+        return;
+      }
+      const record = await store.getNote(questionId, contentRevision);
+      if (!root.isConnected) {
+        store.close();
+        return;
+      }
+      text.value = record?.text ?? "";
+      favorite.checked = record?.favorite ?? false;
+      marked.checked = record?.marked ?? false;
+      notify(record ? "Local note loaded." : "No saved note yet.");
+    } catch {
+      store?.close();
+      notify("Local learning storage is unavailable. Nothing was saved.");
+      return;
+    }
+    const db = store;
+    const listeners = new AbortController();
+    const options = { signal: listeners.signal };
+    const hideConfirm = () => {
+      del.hidden = false;
+      confirm.hidden = true;
+      cancel.hidden = true;
+    };
+    const finish = () => {
+      if (root.isConnected) fieldset.disabled = false;
+    };
+    fieldset.disabled = false;
+    document.addEventListener(
+      "astro:before-swap",
+      () => {
+        listeners.abort();
+        db.close();
+      },
+      { once: true }
+    );
+    form.addEventListener(
+      "submit",
+      async event => {
+        event.preventDefault();
+        if (fieldset.disabled) return;
+        fieldset.disabled = true;
+        hideConfirm();
+        try {
+          await db.saveNote({
+            questionId,
+            contentRevision,
+            occurrenceId,
+            text: text.value,
+            favorite: favorite.checked,
+            marked: marked.checked,
+            updatedAt: Date.now(),
+          });
+          notify("Saved locally.");
+        } catch {
+          notify("Save failed. Your visible draft is unchanged.");
+        } finally {
+          finish();
+        }
+      },
+      options
+    );
+    del.addEventListener(
+      "click",
+      () => {
+        del.hidden = true;
+        confirm.hidden = false;
+        cancel.hidden = false;
+        notify("Confirm removal of this note and its flags.");
+      },
+      options
+    );
+    cancel.addEventListener(
+      "click",
+      () => {
+        hideConfirm();
+        notify("Deletion cancelled.");
+      },
+      options
+    );
+    confirm.addEventListener(
+      "click",
+      async () => {
+        if (fieldset.disabled) return;
+        fieldset.disabled = true;
+        try {
+          await db.deleteNote(questionId, contentRevision);
+          text.value = "";
+          favorite.checked = false;
+          marked.checked = false;
+          hideConfirm();
+          notify("Deleted locally.");
+        } catch {
+          notify("Delete failed. Your visible draft is unchanged.");
+        } finally {
+          finish();
+        }
+      },
+      options
+    );
+  }
+
+  function mountAll() {
+    document.querySelectorAll<HTMLElement>("[data-folio-question-note]").forEach(root => {
+      void mount(root);
+    });
+  }
+
+  mountAll();
+  document.addEventListener("astro:page-load", mountAll);
+</script>
+
+<style>
+  .folio-question-note {
+    display: grid;
+    gap: 0.65rem;
+    padding: 1rem;
+    border: 1px solid var(--sl-color-gray-5);
+    border-radius: 0.6rem;
+    background: var(--sl-color-gray-6);
+  }
+  .folio-question-note h2,
+  .folio-question-note p,
+  .folio-question-note label,
+  .folio-question-note button {
+    margin: 0 !important;
+  }
+  .folio-question-note fieldset {
+    border: 0;
+    padding: 0;
+    min-width: 0;
+    display: grid;
+    gap: 1rem;
+  }
+  .folio-question-note textarea {
+    box-sizing: border-box;
+    display: block;
+    width: 100%;
+    min-height: 7rem;
+    padding: 0.5rem;
+    color: var(--sl-color-text);
+    background: var(--sl-color-bg);
+    border: 1px solid var(--sl-color-gray-4);
+    border-radius: 0.4rem;
+    font: inherit;
+  }
+  .folio-question-note-flags,
+  .folio-question-note-actions {
+    display: flex;
+    gap: 0.75rem;
+    flex-wrap: wrap;
+  }
+  .folio-question-note button {
+    color: var(--sl-color-text);
+    background: var(--sl-color-bg);
+    border: 1px solid var(--sl-color-gray-4);
+    border-radius: 0.4rem;
+    padding: 0.4rem 0.65rem;
+    font: inherit;
+  }
+  .folio-question-note button[type="submit"] {
+    background: var(--sl-color-accent);
+    border-color: var(--sl-color-accent);
+    color: var(--sl-color-white);
+  }
+  .folio-question-note button[hidden] {
+    display: none;
+  }
+  .folio-question-note fieldset:disabled {
+    opacity: 0.65;
+  }
+</style>

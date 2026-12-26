@@ -14,10 +14,6 @@ const lang = localeCtx.lang;
 const labels = getFolioLabels(lang);
 
 const rawBasePath = tagsCfg ? tagsCfg.basePath : "/tags";
-const basePath = localizePath(rawBasePath, localeCtx, folioConfig.site, baseUrl).replace(
-  /\/+$/,
-  ""
-);
 
 const docs = filterDocsForFeed((await getCollection("docs")) as ArchiveTagDoc[], {
   localeCode: localeCtx.code,
@@ -61,7 +57,12 @@ const morphForHref = (href: string): string | undefined => {
       buckets.length > 0 && (
         <ul class="folio-tag-list">
           {buckets.map(bucket => {
-            const href = `${basePath}/${bucket.slug}`;
+            const href = localizePath(
+              `${rawBasePath}/${bucket.slug}`,
+              localeCtx,
+              folioConfig.site,
+              baseUrl
+            );
             const vt = morphForHref(href);
             return (
               <li>

@@ -1,0 +1,19 @@
+---
+import StarlightPage from "@astrojs/starlight/components/StarlightPage.astro";
+import QuestionNote from "../../components/QuestionNote.astro";
+---
+
+<StarlightPage
+  frontmatter={{
+    title: "Local learning note fixture",
+    description: "Original synthetic learning note, favorite and review-mark controls.",
+    pagefind: false,
+    prev: false,
+    next: false,
+    head: [{ tag: "meta", attrs: { name: "robots", content: "noindex, nofollow" } }],
+  }}
+>
+  <p>Original synthetic question: Add two and three.</p>
+  <QuestionNote questionId="synthetic-note-question" contentRevision="fixture-revision-1" />
+  <p><a href="/fixtures/learning-backup/">Back up local learning records</a></p>
+</StarlightPage>

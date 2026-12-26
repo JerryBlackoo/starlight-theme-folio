@@ -1,0 +1,72 @@
+name: Local question notes
+
+on:
+  pull_request:
+    paths:
+      - "src/lib/learning/storage.ts"
+      - "src/components/QuestionNote.astro"
+      - "src/pages/fixtures/learning-note.astro"
+      - "tests/browser/learning-note-smoke.mjs"
+      - ".github/workflows/learning-notes.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  note:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      FOLIO_NOTE_SCREENSHOT: /tmp/folio-question-note-fixture.png
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          path: candidate
+      - uses: actions/checkout@v4
+        with:
+          ref: 5ddcf75ae142aec851d478121a8789b47d8fe6da
+          path: harness
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.4.4"
+      - name: Install frozen existing browser harness
+        working-directory: harness
+        run: |
+          bun install --frozen-lockfile
+          bunx playwright install --with-deps chromium
+      - name: Build actual current synthetic fixture application
+        working-directory: candidate
+        run: |
+          git rev-parse HEAD
+          git rev-parse HEAD^{tree}
+          bun install --frozen-lockfile
+          bun run build
+      - name: Run real note UI smoke
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd candidate
+          bun run preview --host 127.0.0.1 --port 4175 > "$RUNNER_TEMP/folio-note-preview.log" 2>&1 &
+          preview_pid=$!
+          trap 'kill "$preview_pid" 2>/dev/null || true' EXIT
+          for i in {1..25}; do
+            if curl --silent --fail http://127.0.0.1:4175/fixtures/learning-note/ >/dev/null; then break; fi
+            sleep 1
+          done
+          curl --silent --fail http://127.0.0.1:4175/fixtures/learning-note/ >/dev/null
+          cd ../harness
+          cp ../candidate/tests/browser/learning-note-smoke.mjs ./learning-note-smoke.mjs
+          node ./learning-note-smoke.mjs
+      - name: Preserve one synthetic UI screenshot
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: folio-question-note-synthetic
+          path: ${{ env.FOLIO_NOTE_SCREENSHOT }}
+          if-no-files-found: error
+          retention-days: 7

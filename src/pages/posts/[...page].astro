@@ -1,0 +1,169 @@
+---
+import type { GetStaticPaths, Page } from "astro";
+import { getCollection } from "astro:content";
+import StarlightPage from "@astrojs/starlight/components/StarlightPage.astro";
+import folioConfig from "virtual:starlight-theme-folio/config";
+import PostRows from "starlight-theme-folio/components/PostRows.astro";
+import { getFolioLabels } from "starlight-theme-folio/i18n";
+import { toTransitionName } from "starlight-theme-folio/categories";
+import { getLocaleContextByCode, normalizeBaseUrl } from "starlight-theme-folio/locale";
+import {
+  filterDocsForFeed,
+  mapDocToPostRow,
+  type ArchiveTagDoc,
+} from "starlight-theme-folio/lib/tags.ts";
+import { learningRoutes } from "../../config/learning-navigation.mjs";
+
+export const getStaticPaths = (async ({ paginate }) => {
+  const archives = folioConfig.archives;
+  const locale = getLocaleContextByCode(folioConfig.site.defaultLocale, folioConfig.site);
+  const documents = filterDocsForFeed((await getCollection("docs")) as ArchiveTagDoc[], {
+    localeCode: locale.code,
+    site: folioConfig.site,
+    contentPrefix: archives ? archives.contentPrefix : "",
+    skipTopLevel: archives ? archives.skipTopLevel : [],
+  });
+  // Only the original synthetic browser fixture uses a smaller page size.
+  const size = process.env.FOLIO_ARTICLE_FIXTURE_PAGINATION === "1" ? 2 : 24;
+  return paginate(documents, { pageSize: size });
+}) satisfies GetStaticPaths;
+
+interface Props {
+  page: Page<ArchiveTagDoc>;
+}
+
+const { page } = Astro.props;
+const locale = getLocaleContextByCode(folioConfig.site.defaultLocale, folioConfig.site);
+const base = normalizeBaseUrl(import.meta.env.BASE_URL);
+const labels = getFolioLabels(locale.lang);
+const pageTitle = page.currentPage === 1 ? "Articles" : `Articles — page ${page.currentPage}`;
+const rows = page.data.map(post => mapDocToPostRow(post, base, locale.lang, folioConfig));
+const transition = toTransitionName(Astro.url.pathname);
+const sections = [learningRoutes.categories, learningRoutes.tags, learningRoutes.archives];
+---
+
+<StarlightPage
+  lang={locale.lang}
+  dir={locale.dir}
+  frontmatter={{
+    title: pageTitle,
+    template: "splash",
+    description: "Dated and undated reading notes, grouped in chronological order.",
+    pagefind: false,
+    head: [{ tag: "meta", attrs: { name: "robots", content: "noindex, nofollow" } }],
+  }}
+>
+  <div class="folio-articles-shell not-content" data-pagefind-ignore>
+    <h1 transition:name={transition} transition:animate="initial">Articles</h1>
+    <p class="folio-articles-summary" data-folio-articles-summary>
+      {`${page.total} ${page.total === 1 ? "article" : "articles"}`}
+      {
+        page.total > 0 && (
+          <span>
+            {" "}
+            • Showing {page.start + 1}–{page.end + 1}
+          </span>
+        )
+      }
+    </p>
+    <nav class="folio-articles-sections" aria-label="Browse by">
+      {sections.map(section => <a href={section.href}>{section.label}</a>)}
+    </nav>
+    {
+      rows.length ? (
+        <PostRows
+          posts={rows}
+          showCategory={Boolean(folioConfig.categories)}
+          latest={page.currentPage === 1}
+          latestLabel={labels["folio.postRows.latest"]}
+          undatedLabel={labels["folio.postRows.undated"]}
+          lang={locale.lang}
+          morph
+          skipMorph={[transition]}
+        />
+      ) : (
+        <p class="folio-articles-empty">No articles are available in this collection.</p>
+      )
+    }
+    <nav class="folio-articles-pages" aria-label="Article pages">
+      {
+        page.url.prev ? (
+          <a rel="prev" href={page.url.prev}>
+            Previous
+          </a>
+        ) : (
+          <span aria-disabled="true">Previous</span>
+        )
+      }
+      <span aria-current="page">{`Page ${page.currentPage} of ${page.lastPage}`}</span>
+      {
+        page.url.next ? (
+          <a rel="next" href={page.url.next}>
+            Next
+          </a>
+        ) : (
+          <span aria-disabled="true">Next</span>
+        )
+      }
+    </nav>
+  </div>
+</StarlightPage>
+
+<style>
+  .folio-articles-shell h1 {
+    margin: 0 0 0.375rem !important;
+    font-size: var(--sl-text-h1);
+    line-height: var(--sl-line-height-headings);
+    font-weight: 600;
+    color: var(--sl-color-white);
+  }
+
+  .folio-articles-summary,
+  .folio-articles-empty {
+    margin: 0 0 1rem !important;
+    color: var(--sl-color-gray-3);
+    font-size: var(--sl-text-sm);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .folio-articles-sections,
+  .folio-articles-pages {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.625rem;
+    margin: 0 0 1.25rem !important;
+    color: var(--sl-color-gray-3);
+    font-size: var(--sl-text-sm);
+  }
+
+  .folio-articles-pages {
+    justify-content: center;
+    margin: 1.25rem 0 0 !important;
+  }
+
+  .folio-articles-sections a,
+  .folio-articles-pages a,
+  .folio-articles-pages [aria-disabled="true"] {
+    border: 1px solid var(--sl-color-gray-5);
+    border-radius: var(--folio-radius-full, 9999px);
+    padding: 0.35rem 0.75rem;
+    text-decoration: none !important;
+  }
+
+  .folio-articles-pages [aria-current="page"] {
+    font-variant-numeric: tabular-nums;
+  }
+
+  .folio-articles-sections a:hover,
+  .folio-articles-pages a:hover,
+  .folio-articles-sections a:focus-visible,
+  .folio-articles-pages a:focus-visible {
+    border-color: var(--sl-color-text-accent);
+    color: var(--sl-color-text-accent);
+  }
+
+  .folio-articles-pages [aria-disabled="true"] {
+    opacity: 0.6;
+  }
+</style>
