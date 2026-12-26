@@ -86,9 +86,7 @@ try {
     "href",
     "/fixtures/wrongbook-source/#difference"
   );
-  console.log(
-    "PASS: actual Starlight wrongbook empty state, three persisted records, open/resolved and search filters, exact source anchor and unknown-location omission"
-  );
+  process.stdout.write("PASS: actual Starlight wrongbook empty state, three persisted records, open/resolved and search filters, exact source anchor and unknown-location omission\n");
 } finally {
   await context.close();
   await browser.close();
