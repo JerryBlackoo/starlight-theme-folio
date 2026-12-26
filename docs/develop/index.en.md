@@ -20,6 +20,8 @@ English | [中文](index.md)
 
 - [Public archive staging and atomic activation](learning-site-archive-import.en.md): F-006 original-byte validation, inert-text admission, version switching, and failure recovery.
 
+- [Controlled archive bodies and MathML pages](learning-site-archive-render.en.md): F-009 observed-version reading, the existing Markdown pipeline, readable states, and actual browser verification.
+
 ## Common commands
 
 ```bash

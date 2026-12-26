@@ -20,6 +20,8 @@
 
 - [公开数据包暂存与原子激活](learning-site-archive-import.md)：F-006 的原始字节校验、惰性文本准入、版本切换与故障恢复。
 
+- [受控归档正文与 MathML 页面](learning-site-archive-render.md)：F-009 的当前版本读取、既有 Markdown 管线、可读状态和真实浏览器验收。
+
 ## 常用命令
 
 ```bash
