@@ -16,6 +16,10 @@ English | [中文](index.md)
 3. Run the verification gates in [`testing.en.md`](testing.en.md) for your branch.
 4. Split commits by feature or module using Conventional Commits.
 
+## Learning-site data import
+
+- [Public archive staging and atomic activation](learning-site-archive-import.en.md): F-006 original-byte validation, inert-text admission, version switching, and failure recovery.
+
 ## Common commands
 
 ```bash
