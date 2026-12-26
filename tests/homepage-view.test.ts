@@ -31,6 +31,7 @@ test("real current reads distinguish inactive, valid empty and nonempty original
       const inputDirectory = join(root, `input-${mode}`);
       await writePackage(inputDirectory, input.files);
       const result = await activateArchive({ inputDirectory, storeDirectory, pin: input.pin });
+      assert.ok(result);
       assert.equal(result.status, "ACTIVATED");
     }
     const view = await loadHomepageView({ FOLIO_HOME_STORE_DIRECTORY: storeDirectory });
