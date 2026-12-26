@@ -12,16 +12,41 @@ permissions:
   actions: read
 
 jobs:
-  inspect:
-    name: "Original reading PNG (${{ matrix.width }})"
+  compare:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
-    strategy:
-      fail-fast: false
-      matrix:
-        width: [1152, 1279, 1280]
+    timeout-minutes: 8
+    outputs:
+      images: ${{ steps.compare.outputs.images }}
+      count: ${{ steps.compare.outputs.count }}
     steps:
-      - name: Download the fixed public synthetic artifact
+      - name: Download fixed old-before artifact
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          artifact-ids: "17900131076"
+          run-id: "51916545487"
+          repository: "JerryBlackoo/starlight-theme-folio"
+          github-token: ${{ github.token }}
+          merge-multiple: true
+          path: old-before
+      - name: Download fixed old-after artifact
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          artifact-ids: "17899403964"
+          run-id: "51916545487"
+          repository: "JerryBlackoo/starlight-theme-folio"
+          github-token: ${{ github.token }}
+          merge-multiple: true
+          path: old-after
+      - name: Download fixed new-before artifact
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          artifact-ids: "17900481207"
+          run-id: "51917464532"
+          repository: "JerryBlackoo/starlight-theme-folio"
+          github-token: ${{ github.token }}
+          merge-multiple: true
+          path: new-before
+      - name: Download fixed new-after artifact
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:
           artifact-ids: "17900287238"
@@ -29,122 +54,305 @@ jobs:
           repository: "JerryBlackoo/starlight-theme-folio"
           github-token: ${{ github.token }}
           merge-multiple: true
-          path: artifact
-      - name: Verify source and emit one original PNG
+          path: new-after
+      - name: Authenticate and compare only primary original PNG bytes
+        id: compare
         shell: bash
         run: |
-          python3 - "${{ matrix.width }}" <<'PY'
-          import base64, hashlib, json, struct, sys, zlib
+          python3 - <<'PY'
+          import base64, hashlib, io, json, os, re, struct, sys, zipfile, zlib
           from pathlib import Path
+          from urllib.parse import urlsplit
           
-          SOURCE = "7ca1c7e5814dd8a97d26c5460026d6ccaaa0704f"
-          TREE = "f3276b6a93a26faff9b36313f13379243bd0acfa"
-          WIDTH = int(sys.argv[1])
-          assert WIDTH in (1152, 1279, 1280)
-          ROOT = Path("artifact").resolve()
+          CONFIGS = {"old-before":{"artifact":17900131076,"run":"51916545487","head":"bdc322b851bc6275e3dfb3d79fce2d579badfe9d","tree":"4be115dc3b0239d04a9d70566cc7942bb210a4c7","scenario":"68e0424b81e0bbb6095c9339b4b7c554a29e3fc6","scenario_sha":"da3cc2fd60c26e4ae46bab51ce43551b5f2040b6700fb1d9e2aa2bc0cbed5297","phase":"before","count":30},"old-after":{"artifact":17899403964,"run":"51916545487","head":"68e0424b81e0bbb6095c9339b4b7c554a29e3fc6","tree":"4a26966ecde3a8b56c7d5e9926fe4c84aa10cb0d","scenario":"68e0424b81e0bbb6095c9339b4b7c554a29e3fc6","scenario_sha":"da3cc2fd60c26e4ae46bab51ce43551b5f2040b6700fb1d9e2aa2bc0cbed5297","phase":"after","count":50},"new-before":{"artifact":17900481207,"run":"51917464532","head":"bdc322b851bc6275e3dfb3d79fce2d579badfe9d","tree":"4be115dc3b0239d04a9d70566cc7942bb210a4c7","scenario":"7ca1c7e5814dd8a97d26c5460026d6ccaaa0704f","scenario_sha":"e3ca571dbf676733fb05a415c905516fe757c32dbdf0a2f902ed03e310b6a40a","phase":"before","count":34},"new-after":{"artifact":17900287238,"run":"51917464532","head":"7ca1c7e5814dd8a97d26c5460026d6ccaaa0704f","tree":"f3276b6a93a26faff9b36313f13379243bd0acfa","scenario":"7ca1c7e5814dd8a97d26c5460026d6ccaaa0704f","scenario_sha":"e3ca571dbf676733fb05a415c905516fe757c32dbdf0a2f902ed03e310b6a40a","phase":"after","count":54}}
           FIXTURES = {"astro.config.mjs":"335fe1be5a1c909bd93b5f0ad141160066d599063fa4e12080ac06b2fbeba192","src/content.config.ts":"354fd79dd153aba962a6c0883cc3858d0fc3bd7460fcdda1c3ef8853356294a0","src/content/docs/index.mdx":"d63d176ac8d64e7117ebde1ef760ac99a65bd3b926ac0621588539a6f02fc7e5","src/content/docs/fixtures/reading.mdx":"725aa7a4e12fd49c7cb2f086721be8242736b6b75b90f64b7a22f869f65d080a"}
-          SCENARIO_SHA = "e3ca571dbf676733fb05a415c905516fe757c32dbdf0a2f902ed03e310b6a40a"
-          
-          def read_bytes(relative, maximum=262144):
-              p = ROOT / relative
-              assert p.is_file() and not p.is_symlink()
-              assert p.resolve().is_relative_to(ROOT)
-              assert p.stat().st_size <= maximum
-              value = p.read_bytes()
-              assert len(value) <= maximum
-              return value
-          
-          def read_json(relative, maximum=262144):
-              return json.loads(read_bytes(relative, maximum))
+          BASE_ASTRO_SHA = "d7cc8cd11f1598f4247c1a893c7a3a54057f320b2f922e58703dd9ab94981f8e"
+          HELPER_SHA = "3d0ea630a3d2b067486aa1099b9a76589d7f9fe0c80fddd595fb9a2edfc45f4a"
+          PROJECTS = ("desktop-light", "desktop-dark", "mobile-light", "mobile-dark")
           
           def sha(value):
               return hashlib.sha256(value).hexdigest()
           
-          source = read_json("source.json")
-          assert source["sourceCommit"] == source["scenarioCommit"] == SOURCE
-          assert source["sourceTree"] == TREE and source["scenarioSha256"] == SCENARIO_SHA
-          assert source["runId"] == "51917464532" and source["runAttempt"] == "1"
-          assert source["phase"] == "after" and source["featureId"] == "F012"
-          assert source["harnessCommit"] == "5ddcf75ae142aec851d478121a8789b47d8fe6da"
-          assert source["harnessHashes"] == {"playwright.config.ts": "eb2b9a1218d8f09dfe3f7c03f0ac87c00b6444bb250aae5fcb250cd07887f957", "tests/e2e/helpers.ts": "3d0ea630a3d2b067486aa1099b9a76589d7f9fe0c80fddd595fb9a2edfc45f4a"}
-          assert source["adapterSha256"] == sha(read_bytes("navigation.config.mts", 65536))
-          assert source["mergeAllowed"] is False and source["issueClosureAllowed"] is False
-          folder = Path("tests/learning-navigation--F012--d8cbf--the-real-shell-breakpoints-desktop-light")
-          name = f"F012.after-reading-width-{WIDTH}"
-          meta = read_json(folder / (name + ".json"))
-          assert meta["sourceCommit"] == SOURCE and meta["fixtureHashes"] == FIXTURES
-          assert meta["evidenceClass"] == "original-synthetic-fixture"
-          assert meta["featureId"] == "F012.after" and meta["phase"] == f"reading-width-{WIDTH}"
-          assert meta["project"] == "desktop-light" and meta["theme"] == "gray"
-          assert meta["url"] == "http://127.0.0.1:4173/fixtures/reading/"
-          assert meta["viewport"] == {"width": WIDTH, "height": 900}
-          assert meta["scroll"] == {"x": 0, "y": 0}
-          assert meta["screenshot"]["name"] == name + ".png" and meta["screenshot"]["area"] == "viewport"
-          assert meta["stabilization"]["captureProof"] == f"capture-attempts/{name}/index.json"
-          png = read_bytes(folder / (name + ".png"), 1048576)
-          digest = sha(png)
-          assert digest == meta["screenshot"]["sha256"]
-          assert png[:8] == bytes((137, 80, 78, 71, 13, 10, 26, 10))
-          position, kinds = 8, []
-          while position < len(png):
-              assert position + 12 <= len(png)
-              size = struct.unpack(">I", png[position:position + 4])[0]
-              kind = png[position + 4:position + 8]
-              end = position + 12 + size
-              assert end <= len(png)
-              body = png[position + 8:position + 8 + size]
-              crc = struct.unpack(">I", png[position + 8 + size:end])[0]
-              assert zlib.crc32(kind + body) & 0xffffffff == crc
-              if not kinds:
-                  assert kind == b"IHDR" and size == 13
-                  assert struct.unpack(">II", body[:8]) == (WIDTH, 900)
-              kinds.append(kind)
-              position = end
-          assert position == len(png) and kinds[-1] == b"IEND" and b"IDAT" in kinds
-          stable = read_json(folder / f"capture-attempts/{name}/index.json")
-          assert stable["sourceCommit"] == SOURCE and stable["stable"] is True
-          assert stable["requiredConsecutiveIdenticalImages"] == 2 and stable["animationFramesBeforeEachImage"] == 2
-          assert stable["renderer"]["readyState"] == "complete" and stable["renderer"]["fontStatus"] == "loaded"
-          assert stable["renderer"]["reducedMotion"] is True and stable["renderer"]["themeTransition"] is False
-          attempts = stable["attempts"]
-          assert 2 <= len(attempts) <= 6
-          last = []
-          for index, item in enumerate(attempts, 1):
-              path = f"capture-attempts/{name}/attempt-{index}.png"
-              assert item["path"] == path
-              value = read_bytes(folder / path, 1048576)
-              assert sha(value) == item["sha256"]
-              last.append(value)
-          assert last[-1] == last[-2] == png
-          results = read_json("results.json", 4194304)
-          assert results["errors"] == []
-          counts = {k: results["stats"][k] for k in ("expected", "skipped", "unexpected", "flaky")}
-          assert counts == {"expected": 9, "skipped": 3, "unexpected": 0, "flaky": 0}
+          def raw(root, relative, limit=262144):
+              rel = Path(relative)
+              assert not rel.is_absolute() and ".." not in rel.parts
+              path = root / rel
+              assert path.is_file() and not path.is_symlink() and path.resolve().is_relative_to(root)
+              assert path.stat().st_size <= limit
+              data = path.read_bytes()
+              assert len(data) <= limit
+              return data
           
-          def specs(value):
-              yield from value.get("specs", [])
-              for child in value.get("suites", []):
-                  yield from specs(child)
+          def obj(root, relative, limit=262144):
+              return json.loads(raw(root, relative, limit))
           
-          tests = [t for s in specs(results) if "breakpoints" in s["title"] for t in s["tests"] if t["projectName"] == "desktop-light"]
-          assert len(tests) == 1 and tests[0]["expectedStatus"] == "passed" and len(tests[0]["results"]) == 1
-          outcome = tests[0]["results"][0]
-          assert outcome["status"] == "passed" and not outcome.get("error") and not outcome.get("errors")
-          items = [a for a in outcome["attachments"] if a["name"] == f"reading-header-geometry-{WIDTH}"]
-          assert len(items) == 1 and items[0]["contentType"] == "application/json"
-          geometry = json.loads(base64.b64decode(items[0]["body"], validate=True))
-          assert geometry["width"] == WIDTH
-          assert all(geometry["clipLeft"] - 1 <= x["left"] <= x["right"] <= geometry["clipRight"] + 1 for x in geometry["links"])
-          assert all(-1 <= x["left"] <= x["right"] <= WIDTH + 1 for x in geometry["controls"])
-          title = geometry["title"]
-          assert title["textLeft"] >= max(title["boxLeft"], geometry["clipLeft"]) - 1
-          assert title["textRight"] <= min(title["boxRight"], geometry["clipRight"]) + 1
-          assert [x["label"] for x in geometry["links"]] == ([] if WIDTH < 1280 else ["Reading sample", "Categories", "Tags", "Archives"])
-          encoded = base64.b64encode(png).decode("ascii")
-          chunks = [encoded[i:i + 4096] for i in range(0, len(encoded), 4096)]
-          proof = {"schemaVersion": 1, "reviewWorkflowCommit": "${{ github.sha }}", "sourceCommit": SOURCE, "sourceTree": TREE, "sourceRun": 51917464532, "artifactId": 17900287238, "artifactDigestDeclaredByGitHub": "sha256:9969811cb062c264f7dd6e1cc8477f24e349b26aa1a02c7b47f15f974dadad9c", "pngPath": str(folder / (name + ".png")), "pngSha256": digest, "pngBytes": len(png), "pngChunkCrcVerified": True, "evidenceClass": meta["evidenceClass"], "viewport": meta["viewport"], "theme": meta["theme"], "fixtureHashes": FIXTURES, "scenarioSha256": SCENARIO_SHA, "captureStable": True, "captureAttemptCount": len(attempts), "geometry": geometry, "originalRunResult": counts, "base64Chunks": len(chunks), "referenceEquivalenceAccepted": False, "issueClosureAllowed": False}
+          def open_source(group, location):
+              root = Path(location).resolve()
+              cfg = CONFIGS[group]
+              value = obj(root, "source.json")
+              assert value["sourceCommit"] == cfg["head"] and value["sourceTree"] == cfg["tree"]
+              assert value["scenarioCommit"] == cfg["scenario"] and value["scenarioSha256"] == cfg["scenario_sha"]
+              assert value["runId"] == cfg["run"] and value["runAttempt"] == "1"
+              assert value["phase"] == cfg["phase"] and value["featureId"] == "F012"
+              assert value["harnessCommit"] == "5ddcf75ae142aec851d478121a8789b47d8fe6da"
+              assert value["harnessHashes"] == {"playwright.config.ts": "eb2b9a1218d8f09dfe3f7c03f0ac87c00b6444bb250aae5fcb250cd07887f957", "tests/e2e/helpers.ts": HELPER_SHA}
+              assert value["adapterSha256"] == sha(raw(root, "navigation.config.mts", 65536))
+              assert value["mergeAllowed"] is False and value["issueClosureAllowed"] is False
+              return root, cfg
+          
+          def image_bytes(root, cfg, relative):
+              assert re.fullmatch(r"tests/[A-Za-z0-9_.-]+/F012\.(before|after)-[A-Za-z0-9_.-]+\.png", relative)
+              path = Path(relative)
+              meta = obj(root, path.with_suffix(".json"))
+              assert meta["sourceCommit"] == cfg["head"]
+              expected = dict(FIXTURES)
+              if cfg["phase"] == "before":
+                  expected["astro.config.mjs"] = BASE_ASTRO_SHA
+              assert meta["fixtureHashes"] == expected and meta["evidenceClass"] == "original-synthetic-fixture"
+              assert meta["featureId"] == "F012." + cfg["phase"]
+              assert path.name == meta["screenshot"]["name"] == meta["featureId"] + "-" + meta["phase"] + ".png"
+              assert meta["project"] in PROJECTS
+              assert meta["theme"] == ("dark" if meta["project"].endswith("-dark") else "gray")
+              url = urlsplit(meta["url"])
+              assert url.scheme == "http" and url.netloc == "127.0.0.1:4173"
+              assert url.path in ("/", "/fixtures/reading/", "/categories/", "/tags/", "/archives/", "/search/")
+              data = raw(root, path, 2097152)
+              digest = sha(data)
+              assert digest == meta["screenshot"]["sha256"]
+              assert data[:8] == bytes((137,80,78,71,13,10,26,10))
+              pos, kinds, dimensions = 8, [], None
+              while pos < len(data):
+                  assert pos + 12 <= len(data)
+                  length = struct.unpack(">I", data[pos:pos+4])[0]
+                  kind = data[pos+4:pos+8]
+                  end = pos + 12 + length
+                  assert end <= len(data)
+                  body = data[pos+8:pos+8+length]
+                  crc = struct.unpack(">I", data[pos+8+length:end])[0]
+                  assert zlib.crc32(kind+body) & 0xffffffff == crc
+                  if not kinds:
+                      assert kind == b"IHDR" and length == 13
+                      dimensions = struct.unpack(">II", body[:8])
+                  kinds.append(kind)
+                  pos = end
+              assert pos == len(data) and kinds[-1] == b"IEND" and b"IDAT" in kinds
+              assert dimensions[0] == meta["viewport"]["width"]
+              if meta["screenshot"]["area"] == "viewport":
+                  assert dimensions[1] == meta["viewport"]["height"]
+              else:
+                  assert meta["screenshot"]["area"] == "full-page" and dimensions[1] >= meta["viewport"]["height"]
+              proof_path = f"capture-attempts/{path.stem}/index.json"
+              assert meta["stabilization"]["captureProof"] == proof_path
+              stable = obj(root, path.parent / proof_path)
+              assert stable["sourceCommit"] == cfg["head"] and stable["stable"] is True
+              assert stable["requiredConsecutiveIdenticalImages"] == 2 and stable["animationFramesBeforeEachImage"] == 2
+              renderer = stable["renderer"]
+              assert renderer["readyState"] == "complete" and renderer["fontStatus"] == "loaded"
+              assert renderer["reducedMotion"] is True and renderer["themeTransition"] is False
+              attempts = stable["attempts"]
+              assert 2 <= len(attempts) <= 6
+              previous = []
+              for index, attempt in enumerate(attempts, 1):
+                  expected_path = f"capture-attempts/{path.stem}/attempt-{index}.png"
+                  assert attempt["path"] == expected_path
+                  sample = raw(root, path.parent / expected_path, 2097152)
+                  assert sha(sample) == attempt["sha256"]
+                  previous.append(sample)
+              assert previous[-1] == previous[-2] == data
+              record = {"relative": relative, "sha256": digest, "bytes": len(data), "dimensions": list(dimensions), "project": meta["project"], "state": meta["phase"], "sourceCommit": cfg["head"], "sourceRun": cfg["run"], "artifact": cfg["artifact"], "evidenceClass": meta["evidenceClass"], "captureAttemptCount": len(attempts), "pngCrcVerified": True}
+              return record, data
+          
+          old_by_sha = {}
+          for group in ("old-before", "old-after"):
+              root, cfg = open_source(group, group)
+              paths = sorted((root / "tests").glob("*/F012.*.png"))
+              assert len(paths) == cfg["count"]
+              for path in paths:
+                  record, data = image_bytes(root, cfg, str(path.relative_to(root)))
+                  old_by_sha.setdefault(record["sha256"], []).append({"group": group, "relative": record["relative"]})
+          
+          viewed = {"8e134751ce2e2ec959681662b57245ffb1668deb6d75f46a4202d898d01aa26b":"tests/learning-navigation--F012--d8cbf--the-real-shell-breakpoints-desktop-light/F012.after-reading-width-1152.png","40c3563048c31bba88e334acd4ac165239553d8fa8b286b3c81c027d373016a0":"tests/learning-navigation--F012--d8cbf--the-real-shell-breakpoints-desktop-light/F012.after-reading-width-1279.png","d8710475936ff1e411ba146eba82a6d74fe23b67b97a7efbd1d879d7fb049b61":"tests/learning-navigation--F012--d8cbf--the-real-shell-breakpoints-desktop-light/F012.after-reading-width-1280.png"}
+          records, changed, traces = [], [], []
+          for group in ("new-before", "new-after"):
+              root, cfg = open_source(group, group)
+              paths = sorted((root / "tests").glob("*/F012.*.png"))
+              assert len(paths) == cfg["count"]
+              result = obj(root, "results.json", 4194304)
+              assert result["errors"] == []
+              assert {k: result["stats"][k] for k in ("expected", "skipped", "unexpected", "flaky")} == {"expected": 9, "skipped": 3, "unexpected": 0, "flaky": 0}
+              for path in paths:
+                  record, data = image_bytes(root, cfg, str(path.relative_to(root)))
+                  record["group"] = group
+                  if record["sha256"] in old_by_sha:
+                      record["reviewBasis"] = "exact-byte-identity-to-reviewed-68-run-image"
+                      record["previousImages"] = old_by_sha[record["sha256"]]
+                  elif record["sha256"] in viewed:
+                      record["reviewBasis"] = "directly-reviewed-by-fixed-three-PNG-workflow"
+                      record["previousImages"] = [{"workflowRun":51918570544, "relative":viewed[record["sha256"]]}]
+                  else:
+                      record["reviewBasis"] = "requires-direct-image-review"
+                      changed.append({"group":group, "relative":record["relative"], "sha256":record["sha256"], "artifact":cfg["artifact"], "width":record["dimensions"][0]})
+                  records.append(record)
+              trace_paths = sorted((root / "tests").glob("*/trace.zip"))
+              assert len(trace_paths) == 12
+              for path in trace_paths:
+                  data = raw(root, str(path.relative_to(root)), 16777216)
+                  with zipfile.ZipFile(io.BytesIO(data)) as archive:
+                      assert archive.testzip() is None
+                      hashes = {sha(archive.read(n)) for n in archive.namelist() if n.startswith("src/")}
+                      skipped = "breakpoints" in path.parent.name and not path.parent.name.endswith("desktop-light")
+                      assert HELPER_SHA in hashes
+                      if not skipped:
+                          assert cfg["scenario_sha"] in hashes
+                      traces.append({"group":group, "relative":str(path.relative_to(root)), "sha256":sha(data), "crcVerified":True, "declaredSkipped":skipped, "scenarioVerified":not skipped})
+          assert len(records) == 88 and len(traces) == 24
+          summary = {"schemaVersion":1, "reviewWorkflowCommit":"${{ github.sha }}", "previousRun":51916545487, "currentRun":51917464532, "sourceCommit":"7ca1c7e5814dd8a97d26c5460026d6ccaaa0704f", "oldReviewedImages":80, "currentImages":88, "unchangedFromReviewedOldBytes":sum(r["reviewBasis"].startswith("exact") for r in records), "alreadyViewedThreeImageBridge":sum(r["reviewBasis"].startswith("directly") for r in records), "requiresDirectReview":len(changed), "currentTraceArchives":24, "executedTraces":sum(not r["declaredSkipped"] for r in traces), "issueClosureAllowed":False, "referenceEquivalenceAccepted":False}
+          print("F012_DIFF_SUMMARY " + json.dumps(summary, sort_keys=True, separators=(",", ":")), flush=True)
+          for record in records:
+              print("F012_DIFF_RECORD " + json.dumps(record, sort_keys=True, separators=(",", ":")), flush=True)
+          for trace in traces:
+              print("F012_TRACE_RECORD " + json.dumps(trace, sort_keys=True, separators=(",", ":")), flush=True)
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+              output.write("count=" + str(len(changed)) + "\n")
+              output.write("images=" + json.dumps(changed, separators=(",", ":")) + "\n")
+          PY
+  inspect:
+    needs: compare
+    if: ${{ needs.compare.outputs.count != '0' }}
+    name: "Review new image ${{ strategy.job-index }}"
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        image: ${{ fromJSON(needs.compare.outputs.images) }}
+    steps:
+      - name: Download the fixed candidate artifact
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          artifact-ids: ${{ matrix.image.artifact }}
+          run-id: "51917464532"
+          repository: "JerryBlackoo/starlight-theme-folio"
+          github-token: ${{ github.token }}
+          merge-multiple: true
+          path: candidate
+      - name: Emit one verified new original image
+        shell: bash
+        run: |
+          python3 - "${{ matrix.image.group }}" "${{ matrix.image.relative }}" "${{ matrix.image.sha256 }}" <<'PY'
+          import base64, hashlib, io, json, os, re, struct, sys, zipfile, zlib
+          from pathlib import Path
+          from urllib.parse import urlsplit
+          
+          CONFIGS = {"old-before":{"artifact":17900131076,"run":"51916545487","head":"bdc322b851bc6275e3dfb3d79fce2d579badfe9d","tree":"4be115dc3b0239d04a9d70566cc7942bb210a4c7","scenario":"68e0424b81e0bbb6095c9339b4b7c554a29e3fc6","scenario_sha":"da3cc2fd60c26e4ae46bab51ce43551b5f2040b6700fb1d9e2aa2bc0cbed5297","phase":"before","count":30},"old-after":{"artifact":17899403964,"run":"51916545487","head":"68e0424b81e0bbb6095c9339b4b7c554a29e3fc6","tree":"4a26966ecde3a8b56c7d5e9926fe4c84aa10cb0d","scenario":"68e0424b81e0bbb6095c9339b4b7c554a29e3fc6","scenario_sha":"da3cc2fd60c26e4ae46bab51ce43551b5f2040b6700fb1d9e2aa2bc0cbed5297","phase":"after","count":50},"new-before":{"artifact":17900481207,"run":"51917464532","head":"bdc322b851bc6275e3dfb3d79fce2d579badfe9d","tree":"4be115dc3b0239d04a9d70566cc7942bb210a4c7","scenario":"7ca1c7e5814dd8a97d26c5460026d6ccaaa0704f","scenario_sha":"e3ca571dbf676733fb05a415c905516fe757c32dbdf0a2f902ed03e310b6a40a","phase":"before","count":34},"new-after":{"artifact":17900287238,"run":"51917464532","head":"7ca1c7e5814dd8a97d26c5460026d6ccaaa0704f","tree":"f3276b6a93a26faff9b36313f13379243bd0acfa","scenario":"7ca1c7e5814dd8a97d26c5460026d6ccaaa0704f","scenario_sha":"e3ca571dbf676733fb05a415c905516fe757c32dbdf0a2f902ed03e310b6a40a","phase":"after","count":54}}
+          FIXTURES = {"astro.config.mjs":"335fe1be5a1c909bd93b5f0ad141160066d599063fa4e12080ac06b2fbeba192","src/content.config.ts":"354fd79dd153aba962a6c0883cc3858d0fc3bd7460fcdda1c3ef8853356294a0","src/content/docs/index.mdx":"d63d176ac8d64e7117ebde1ef760ac99a65bd3b926ac0621588539a6f02fc7e5","src/content/docs/fixtures/reading.mdx":"725aa7a4e12fd49c7cb2f086721be8242736b6b75b90f64b7a22f869f65d080a"}
+          BASE_ASTRO_SHA = "d7cc8cd11f1598f4247c1a893c7a3a54057f320b2f922e58703dd9ab94981f8e"
+          HELPER_SHA = "3d0ea630a3d2b067486aa1099b9a76589d7f9fe0c80fddd595fb9a2edfc45f4a"
+          PROJECTS = ("desktop-light", "desktop-dark", "mobile-light", "mobile-dark")
+          
+          def sha(value):
+              return hashlib.sha256(value).hexdigest()
+          
+          def raw(root, relative, limit=262144):
+              rel = Path(relative)
+              assert not rel.is_absolute() and ".." not in rel.parts
+              path = root / rel
+              assert path.is_file() and not path.is_symlink() and path.resolve().is_relative_to(root)
+              assert path.stat().st_size <= limit
+              data = path.read_bytes()
+              assert len(data) <= limit
+              return data
+          
+          def obj(root, relative, limit=262144):
+              return json.loads(raw(root, relative, limit))
+          
+          def open_source(group, location):
+              root = Path(location).resolve()
+              cfg = CONFIGS[group]
+              value = obj(root, "source.json")
+              assert value["sourceCommit"] == cfg["head"] and value["sourceTree"] == cfg["tree"]
+              assert value["scenarioCommit"] == cfg["scenario"] and value["scenarioSha256"] == cfg["scenario_sha"]
+              assert value["runId"] == cfg["run"] and value["runAttempt"] == "1"
+              assert value["phase"] == cfg["phase"] and value["featureId"] == "F012"
+              assert value["harnessCommit"] == "5ddcf75ae142aec851d478121a8789b47d8fe6da"
+              assert value["harnessHashes"] == {"playwright.config.ts": "eb2b9a1218d8f09dfe3f7c03f0ac87c00b6444bb250aae5fcb250cd07887f957", "tests/e2e/helpers.ts": HELPER_SHA}
+              assert value["adapterSha256"] == sha(raw(root, "navigation.config.mts", 65536))
+              assert value["mergeAllowed"] is False and value["issueClosureAllowed"] is False
+              return root, cfg
+          
+          def image_bytes(root, cfg, relative):
+              assert re.fullmatch(r"tests/[A-Za-z0-9_.-]+/F012\.(before|after)-[A-Za-z0-9_.-]+\.png", relative)
+              path = Path(relative)
+              meta = obj(root, path.with_suffix(".json"))
+              assert meta["sourceCommit"] == cfg["head"]
+              expected = dict(FIXTURES)
+              if cfg["phase"] == "before":
+                  expected["astro.config.mjs"] = BASE_ASTRO_SHA
+              assert meta["fixtureHashes"] == expected and meta["evidenceClass"] == "original-synthetic-fixture"
+              assert meta["featureId"] == "F012." + cfg["phase"]
+              assert path.name == meta["screenshot"]["name"] == meta["featureId"] + "-" + meta["phase"] + ".png"
+              assert meta["project"] in PROJECTS
+              assert meta["theme"] == ("dark" if meta["project"].endswith("-dark") else "gray")
+              url = urlsplit(meta["url"])
+              assert url.scheme == "http" and url.netloc == "127.0.0.1:4173"
+              assert url.path in ("/", "/fixtures/reading/", "/categories/", "/tags/", "/archives/", "/search/")
+              data = raw(root, path, 2097152)
+              digest = sha(data)
+              assert digest == meta["screenshot"]["sha256"]
+              assert data[:8] == bytes((137,80,78,71,13,10,26,10))
+              pos, kinds, dimensions = 8, [], None
+              while pos < len(data):
+                  assert pos + 12 <= len(data)
+                  length = struct.unpack(">I", data[pos:pos+4])[0]
+                  kind = data[pos+4:pos+8]
+                  end = pos + 12 + length
+                  assert end <= len(data)
+                  body = data[pos+8:pos+8+length]
+                  crc = struct.unpack(">I", data[pos+8+length:end])[0]
+                  assert zlib.crc32(kind+body) & 0xffffffff == crc
+                  if not kinds:
+                      assert kind == b"IHDR" and length == 13
+                      dimensions = struct.unpack(">II", body[:8])
+                  kinds.append(kind)
+                  pos = end
+              assert pos == len(data) and kinds[-1] == b"IEND" and b"IDAT" in kinds
+              assert dimensions[0] == meta["viewport"]["width"]
+              if meta["screenshot"]["area"] == "viewport":
+                  assert dimensions[1] == meta["viewport"]["height"]
+              else:
+                  assert meta["screenshot"]["area"] == "full-page" and dimensions[1] >= meta["viewport"]["height"]
+              proof_path = f"capture-attempts/{path.stem}/index.json"
+              assert meta["stabilization"]["captureProof"] == proof_path
+              stable = obj(root, path.parent / proof_path)
+              assert stable["sourceCommit"] == cfg["head"] and stable["stable"] is True
+              assert stable["requiredConsecutiveIdenticalImages"] == 2 and stable["animationFramesBeforeEachImage"] == 2
+              renderer = stable["renderer"]
+              assert renderer["readyState"] == "complete" and renderer["fontStatus"] == "loaded"
+              assert renderer["reducedMotion"] is True and renderer["themeTransition"] is False
+              attempts = stable["attempts"]
+              assert 2 <= len(attempts) <= 6
+              previous = []
+              for index, attempt in enumerate(attempts, 1):
+                  expected_path = f"capture-attempts/{path.stem}/attempt-{index}.png"
+                  assert attempt["path"] == expected_path
+                  sample = raw(root, path.parent / expected_path, 2097152)
+                  assert sha(sample) == attempt["sha256"]
+                  previous.append(sample)
+              assert previous[-1] == previous[-2] == data
+              record = {"relative": relative, "sha256": digest, "bytes": len(data), "dimensions": list(dimensions), "project": meta["project"], "state": meta["phase"], "sourceCommit": cfg["head"], "sourceRun": cfg["run"], "artifact": cfg["artifact"], "evidenceClass": meta["evidenceClass"], "captureAttemptCount": len(attempts), "pngCrcVerified": True}
+              return record, data
+          
+          group, relative, expected_sha = sys.argv[1:4]
+          assert group in ("new-before", "new-after")
+          root, cfg = open_source(group, "candidate")
+          record, data = image_bytes(root, cfg, relative)
+          assert record["sha256"] == expected_sha
+          encoded = base64.b64encode(data).decode("ascii")
+          chunks = [encoded[i:i+4096] for i in range(0, len(encoded), 4096)]
+          proof = {"reviewWorkflowCommit":"${{ github.sha }}", "group":group, "image":record, "base64Chunks":len(chunks), "referenceEquivalenceAccepted":False, "issueClosureAllowed":False}
           print("F012_PROOF_BEGIN " + json.dumps(proof, sort_keys=True, separators=(",", ":")), flush=True)
           for index, chunk in enumerate(chunks, 1):
               print(f"F012_PNG_CHUNK {index}/{len(chunks)} {chunk}", flush=True)
-          print("F012_PROOF_END " + digest, flush=True)
+          print("F012_PROOF_END " + record["sha256"], flush=True)
           PY
