@@ -70,3 +70,96 @@ test("F011 original sample entry is real and is not labelled imported content", 
     state
   );
 });
+
+test("F011 real category navigation preserves child, overlap, empty and unclassified counts", async ({
+  page,
+}, testInfo) => {
+  await page.goto("/");
+  await choosePalette(page, palette(testInfo));
+  const overview = page.locator("#folio-home-categories-heading");
+  await overview.scrollIntoViewIfNeeded();
+  if (mode !== "available") {
+    await expect(page.locator("[data-folio-root-category]")).toHaveCount(0);
+    await expect(page.locator("[data-folio-category]")).toHaveCount(0);
+    await expect(page.locator("[data-folio-unclassified-entry]")).toHaveCount(0);
+    await expect(page.locator("[data-folio-category-state]")).toHaveAttribute(
+      "data-folio-category-state",
+      mode === "empty" ? "empty" : "unavailable"
+    );
+    await capture(page, testInfo, "F011.categories", `${mode}-no-category-records`, {
+      fullPage: false,
+    });
+    return;
+  }
+
+  const original = page.locator('[data-folio-category="cat-original"]');
+  const addition = page.locator('[data-folio-category="cat-addition"]');
+  const practice = page.locator('[data-folio-category="cat-practice"]');
+  const empty = page.locator('[data-folio-category="cat-empty"]');
+  const rootLink = page.locator('[data-folio-root-category="cat-original"]');
+  await expect(page.locator("[data-folio-root-category]")).toHaveCount(2);
+  await expect(page.locator("[data-folio-category]")).toHaveCount(5);
+  await expect(rootLink.locator("[data-folio-root-total]")).toHaveText(["2", "3", "1"]);
+  await expect(
+    page.locator('[data-folio-root-category="cat-tools"] [data-folio-root-total]')
+  ).toHaveText(["1", "2", "1"]);
+  await expect(page.locator("[data-folio-unclassified-entry] [data-folio-root-total]")).toHaveText([
+    "4",
+    "0",
+    "0",
+  ]);
+  // Two root groups overlap in doc-lesson. Do not sum their counts into a fake
+  // global total: this original fixture has six, not seven, documents.
+  await expect(page.locator('[data-folio-total="documents"]')).toHaveText("6");
+  expect(
+    await page.locator(".folio-home-categories a").evaluateAll(links =>
+      links.every(link => {
+        const href = link.getAttribute("href");
+        return href?.startsWith("#folio-home-") && document.getElementById(href.slice(1)) !== null;
+      })
+    )
+  ).toBe(true);
+  await capture(page, testInfo, "F011.categories", "available-overview", { fullPage: false });
+
+  // Use native keyboard activation and real fragment/focus movement; no
+  // fabricated category route or client-side rewrite of current is involved.
+  await rootLink.focus();
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(/#folio-home-cat-original$/);
+  await expect(original).toBeFocused();
+  await expect(original.locator("[data-folio-subtree-total]")).toHaveText(["2", "3", "1"]);
+  await expect(original.locator("[data-folio-direct-total]")).toHaveText(["1", "2", "1"]);
+  await capture(page, testInfo, "F011.categories", "available-root", { fullPage: false });
+
+  await original.locator('[data-folio-child-category="cat-addition"]').click();
+  await expect(page).toHaveURL(/#folio-home-cat-addition$/);
+  await expect(addition).toBeFocused();
+  await expect(addition.locator("[data-folio-subtree-total]")).toHaveText(["2", "3", "1"]);
+  await expect(addition.locator("[data-folio-direct-total]")).toHaveText(["1", "2", "1"]);
+  await addition.locator('[data-folio-child-category="cat-practice"]').click();
+  await expect(page).toHaveURL(/#folio-home-cat-practice$/);
+  await expect(practice).toBeFocused();
+  await expect(practice.locator("[data-folio-subtree-total]")).toHaveText(["1", "1", "1"]);
+  await capture(page, testInfo, "F011.categories", "available-child", { fullPage: false });
+  await practice.getByRole("link", { name: "Parent: Addition", exact: true }).click();
+  await addition.getByRole("link", { name: "Parent: Original", exact: true }).click();
+  await original.locator('[data-folio-child-category="cat-empty"]').click();
+  await expect(page).toHaveURL(/#folio-home-cat-empty$/);
+  await expect(empty).toBeFocused();
+  await expect(empty.locator("[data-folio-subtree-total]")).toHaveText(["0", "0", "0"]);
+  await expect(empty.locator("[data-folio-empty-category]")).toBeVisible();
+  await capture(page, testInfo, "F011.categories", "available-empty-category", { fullPage: false });
+
+  await empty.getByRole("link", { name: "Back to category groups", exact: true }).click();
+  await expect(overview).toBeFocused();
+  await page.locator("[data-folio-unclassified-entry]").click();
+  await expect(page).toHaveURL(/#folio-home-unclassified$/);
+  await expect(page.locator("[data-folio-unclassified]")).toBeFocused();
+  await expect(page.locator("[data-folio-unclassified-total]")).toHaveText(["4", "0", "0"]);
+  await capture(page, testInfo, "F011.categories", "available-unclassified", { fullPage: false });
+  await page.goBack();
+  await expect(page).toHaveURL(/#folio-home-categories-heading$/);
+  await expect(rootLink).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await expect(page.locator("[data-folio-total]")).toHaveText(values);
+});
