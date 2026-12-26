@@ -23,6 +23,7 @@ English | [中文](index.md)
 ## Homepage data
 
 - [Public homepage catalog data](learning-site-home-data.en.md): category deduplication, registered-question statistics, unavailable timestamps, and catalog comparison from verified snapshots.
+- [Current archive homepage](learning-site-homepage.en.md): actual current-store statistics, distinct empty states, real learning entry and per-state captures.
 
 ## Common commands
 
