@@ -118,11 +118,17 @@
 | [`F-025.transaction`](https://github.com/JerryBlackoo/starlight-theme-folio/issues/26) | 双标签页合成试卷 | `NOT_TESTED` | — | 双击提交，在两个标签页重试并中断事务，核对作答和错题记录的原子性。 | 在隔离数据库中重放同一作答编号。 |
 | [`F-029.backup`](https://github.com/JerryBlackoo/starlight-theme-folio/issues/30) | 两个隔离配置 | `OBSERVED_DOM_NO_CAPTURE` | F001-CLOUD-05 + F001-CLOUD-KBD-01 | 此前已观察到导出、恢复和清理入口。菜单按 `Esc` 后等待隐藏超时，单击触发器关闭通过。适用的文件操作、安全校验和视觉取证待办。 | 用损坏与不兼容备份验证回滚，不覆盖真实记录。 |
 
+### 背词计划首次使用
+
+`F001-CLOUD-07` 于 2026-12-26 12:55—12:58（UTC+8）在独立云浏览器完成。访问 `/posts/graduate-entrance/english/2027-words/`，灰色主题，实际视口 1363 × 936 CSS px，DPR 1。弹窗提供四种词书选择和四档目标。默认选中英语一速成及 7 天目标，数值为 60 分钟和 7 天。实际点击英语二速成及 14 天目标后，选中状态和两个数值同步变为 40 分钟、14 天。随后恢复默认选择。整个过程停在预览，未提交计划。
+
+已查看并保留两张 1353 × 929 私有截图。对照确认词书高亮、目标高亮和数值均随选择更新。初始图 SHA-256 为 `2b9f387ddef8f03380c5780c099fde450593176326cfab55780f12f13a82dfd0`。改变选项后的图为 `fb9713758e4b8f9ea72f2cec0f27795692874028917709f04c6d7a816e0a9de8`。键盘、窄屏、深色、启动后状态、跨日调度和恢复仍待验证。
+
 ## 专项学习与内容接口
 
 | 功能与任务 | 路由或拟议测试环境 | 参考状态 | 证据 | 观察或待执行检查 | 后备方案 |
 | --- | --- | --- | --- | --- | --- |
-| [`F-034.plan`](https://github.com/JerryBlackoo/starlight-theme-folio/issues/35) | `/posts/graduate-entrance/english/2027-words/` | `LINK_OR_INDEX_ONLY` | IDX-03 | 从词书设定每日目标，分段学习后跨日检查欠账与进度。 | 在合成词表中推进测试时钟。调度算法未核实。 |
+| [`F-034.plan`](https://github.com/JerryBlackoo/starlight-theme-folio/issues/35) | `/posts/graduate-entrance/english/2027-words/` | `OBSERVED_PARTIAL` | IDX-03 + F001-CLOUD-07 | 实测切换词书和时长预设，界面随选择更新。未启动计划，保存、分段进度、跨日欠账及调度未核实。 | 用合成词表单测预设联动，再推进测试时钟验证持久化及跨日；保留原记录。 |
 | [`F-034.card`](https://github.com/JerryBlackoo/starlight-theme-folio/issues/35) | `/posts/graduate-entrance/english/2027-words/` | `LINK_OR_INDEX_ONLY` | IDX-03 | 逐项检查释义、例句、评级、撤销、快捷键、朗读与恢复。 | 无语音设备时保留文字并标记朗读阻塞。 |
 | [`F-035.select`](https://github.com/JerryBlackoo/starlight-theme-folio/issues/36) | `/posts/graduate-entrance/politics/2027-xiao4/daibei/` | `LINK_OR_INDEX_ONLY` | IDX-04 | 选择套卷、题号与小问，检查切换和全屏返回后的定位。 | 用多级合成题核对联动，未知重置规则单列。 |
 | [`F-035.voice`](https://github.com/JerryBlackoo/starlight-theme-folio/issues/36) | `/posts/graduate-entrance/politics/2027-xiao4/daibei/` | `LINK_OR_INDEX_ONLY` | IDX-04 | 逐句跳转、暂停、变速、重复并离开页面。检查进度恢复和停止播放。 | 仅使用获准文本与音频，拒绝权限时检查错误提示。 |
