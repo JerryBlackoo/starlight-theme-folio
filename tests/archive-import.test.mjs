@@ -497,7 +497,7 @@ test("detects file mutation during bounded reading before any activation", async
   await absent(join(context.storeDirectory, "current.json"));
 });
 
-test("pre-commit I/O failure keeps A active and a complete orphan B can be retried", async t => {
+test("a rename error with old A still observed is uncertain, and complete orphan B can be retried", async t => {
   const context = await setup(t);
   await activateArchive(context);
   const pointer = await fs.readFile(join(context.storeDirectory, "current.json"));
@@ -508,8 +508,17 @@ test("pre-commit I/O failure keeps A active and a complete orphan B can be retri
       throw Object.assign(new Error("Original synthetic write fault"), { code: "EIO" });
     return rename(source, destination);
   });
-  await assert.rejects(activateArchive(next), { code: "FILESYSTEM_OR_PARSER_ERROR" });
+  const outcome = await activateArchive(next);
+  assert.equal(outcome.status, "COMMIT_OUTCOME_UNKNOWN");
+  assert.equal(outcome.durability, "UNKNOWN_COMMIT_RESULT");
+  assert.equal(outcome.currentObservation, "PREVIOUS_REVALIDATED");
+  assert.equal(outcome.writeBarrier, "RETAINED_FOR_RECOVERY");
   fault.mock.restore();
+  assert.deepEqual(await fs.readFile(join(context.storeDirectory, "current.json")), pointer);
+  assert.equal((await readCurrentArchive(context)).pin.manifestSha256, context.pin.manifestSha256);
+  await assert.rejects(activateArchive(next), { code: "STORE_LOCKED" });
+  // Explicit simulated operator recovery after checking this known fault.
+  await fs.unlink(join(context.storeDirectory, ".activation.lock"));
   await unchanged(context.storeDirectory, pointer, context.pin.manifestSha256);
   assert.ok(
     (await fs.readdir(join(context.storeDirectory, "versions"))).includes(next.pin.manifestSha256)
@@ -517,6 +526,120 @@ test("pre-commit I/O failure keeps A active and a complete orphan B can be retri
   assert.equal((await activateArchive(next)).status, "ACTIVATED");
   assert.equal((await readCurrentArchive(context)).pin.manifestSha256, next.pin.manifestSha256);
 });
+
+test("a successful pointer rename followed by a lost-response error is revalidated as committed", async t => {
+  const context = await setup(t);
+  await activateArchive(context);
+  const next = await nextPackage(context);
+  const originalRename = fs.rename.bind(fs);
+  const fault = t.mock.method(fs, "rename", async (...args) => {
+    const result = await originalRename(...args);
+    if (String(args[1]).endsWith("/current.json"))
+      throw Object.assign(new Error("Original lost-response fault"), { code: "EIO" });
+    return result;
+  });
+  const result = await activateArchive(next);
+  fault.mock.restore();
+  assert.equal(result.status, "ACTIVATED");
+  assert.equal(result.durability, "UNKNOWN_AFTER_COMMIT");
+  assert.equal(result.currentObservation, "CANDIDATE_REVALIDATED");
+  assert.equal(result.cleanupStatus, "COMPLETE");
+  assert.equal((await readCurrentArchive(context)).pin.manifestSha256, next.pin.manifestSha256);
+  const report = JSON.parse(
+    await fs.readFile(join(context.storeDirectory, result.reportPath), "utf8")
+  );
+  assert.equal(report.status, "ACTIVATED");
+  assert.equal(report.code, "COMMIT_RENAME_ERROR");
+  assert.deepEqual(await fs.readdir(join(context.storeDirectory, "staging")), []);
+});
+
+test("lost rename response plus unreadable current remains explicitly unknown rather than rejected", async t => {
+  const context = await setup(t);
+  await activateArchive(context);
+  const next = await nextPackage(context);
+  const originalRename = fs.rename.bind(fs);
+  const originalOpen = fs.open.bind(fs);
+  let afterRename = false;
+  const renameFault = t.mock.method(fs, "rename", async (...args) => {
+    const result = await originalRename(...args);
+    if (String(args[1]).endsWith("/current.json")) {
+      afterRename = true;
+      throw Object.assign(new Error("Original lost-response fault"), { code: "EIO" });
+    }
+    return result;
+  });
+  const readFault = t.mock.method(fs, "open", async (...args) => {
+    if (afterRename && String(args[0]).endsWith("/current.json"))
+      throw Object.assign(new Error("Original current read fault"), { code: "EIO" });
+    return originalOpen(...args);
+  });
+  const result = await activateArchive(next);
+  renameFault.mock.restore();
+  readFault.mock.restore();
+  assert.equal(result.status, "COMMIT_OUTCOME_UNKNOWN");
+  assert.equal(result.durability, "UNKNOWN_COMMIT_RESULT");
+  assert.equal(result.currentObservation, "UNREADABLE");
+  assert.equal(result.cleanupStatus, "COMPLETE");
+  assert.equal(result.writeBarrier, "RETAINED_FOR_RECOVERY");
+  assert.equal((await readCurrentArchive(context)).pin.manifestSha256, next.pin.manifestSha256);
+  await assert.rejects(activateArchive(next), { code: "STORE_LOCKED" });
+  const report = JSON.parse(
+    await fs.readFile(join(context.storeDirectory, result.reportPath), "utf8")
+  );
+  assert.equal(report.status, "COMMIT_OUTCOME_UNKNOWN");
+  assert.deepEqual(await fs.readdir(join(context.storeDirectory, "staging")), []);
+});
+
+test("first activation with a rename error and no observed current also has an unknown outcome", async t => {
+  const context = await setup(t);
+  const rename = fs.rename.bind(fs);
+  const fault = t.mock.method(fs, "rename", async (...args) => {
+    if (String(args[1]).endsWith("/current.json"))
+      throw Object.assign(new Error("Original first activation rename fault"), { code: "EIO" });
+    return rename(...args);
+  });
+  const result = await activateArchive(context);
+  fault.mock.restore();
+  assert.equal(result.status, "COMMIT_OUTCOME_UNKNOWN");
+  assert.equal(result.currentObservation, "NO_CURRENT_OBSERVED");
+  assert.equal(result.writeBarrier, "RETAINED_FOR_RECOVERY");
+  assert.equal(await readCurrentArchive(context), null);
+  await assert.rejects(activateArchive(context), { code: "STORE_LOCKED" });
+  // Explicit simulated recovery; the importer does not remove an unknown lock.
+  await fs.unlink(join(context.storeDirectory, ".activation.lock"));
+  assert.equal((await activateArchive(context)).status, "ACTIVATED");
+});
+
+for (const method of ["writeFile", "sync"]) {
+  test(`pending pointer ${method} failure removes the file already created by this attempt`, async t => {
+    const context = await setup(t);
+    await activateArchive(context);
+    const pointer = await fs.readFile(join(context.storeDirectory, "current.json"));
+    const next = await nextPackage(context);
+    const originalOpen = fs.open.bind(fs);
+    let injected = false;
+    const fault = t.mock.method(fs, "open", async (...args) => {
+      const handle = await originalOpen(...args);
+      if (String(args[0]).endsWith(".current.json")) {
+        handle[method] = async () => {
+          injected = true;
+          throw Object.assign(new Error("Original pending pointer fault"), { code: "EIO" });
+        };
+      }
+      return handle;
+    });
+    await assert.rejects(activateArchive(next), error => {
+      assert.equal(error.code, "FILESYSTEM_OR_PARSER_ERROR");
+      assert.equal(error.cleanupStatus, "COMPLETE");
+      return true;
+    });
+    fault.mock.restore();
+    assert.equal(injected, true);
+    await unchanged(context.storeDirectory, pointer, context.pin.manifestSha256);
+    assert.equal((await activateArchive(next)).status, "ACTIVATED");
+    assert.equal((await readCurrentArchive(context)).pin.manifestSha256, next.pin.manifestSha256);
+  });
+}
 
 test("a post-commit directory-sync fault reports committed uncertainty, never a false rollback", async t => {
   const context = await setup(t);

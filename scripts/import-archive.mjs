@@ -262,13 +262,15 @@ async function validate(files, pin, limits) {
   return { catalog, catalogBytes: jsonBytes(catalog) };
 }
 
-async function writeFile(directory, name, bytes) {
+async function writeFile(directory, name, bytes, onCreated = () => {}) {
   const handle = await fs.open(
     at(directory, name),
     constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW,
     0o600
   );
   try {
+    // Ownership begins when O_EXCL succeeds, even if writing or syncing fails.
+    onCreated();
     await handle.writeFile(bytes);
     await handle.sync();
   } finally {
@@ -401,10 +403,12 @@ export async function activateArchive({
   limits: overrides,
 } = {}) {
   const attemptId = randomUUID();
-  let input, store, directories, lock, stage, packageDirectory;
+  let input, store, directories, lock, stage, packageDirectory, limits, previous, pointerBytes;
   let staged = false,
     moved = false,
     pointerTemporary = false,
+    pointerRenameAttempted = false,
+    retainLock = false,
     committed = false;
   let receipt, failure;
   try {
@@ -422,7 +426,7 @@ export async function activateArchive({
       pin.audience !== "public"
     )
       reject("INVALID_PIN");
-    const limits = limitsFor(overrides);
+    limits = limitsFor(overrides);
     input = await openRoot(inputDirectory);
     store = await openStoreRoot(storeDirectory);
     if (
@@ -443,7 +447,7 @@ export async function activateArchive({
     }
     await lock.writeFile(jsonBytes({ attemptId, pid: process.pid }));
     await lock.sync();
-    const previous = await currentVersion(store.directory, directories.versions, limits);
+    previous = await currentVersion(store.directory, directories.versions, limits);
     // Remember the observed active version before attempting another commit.
     // A complete orphan left by a pre-commit fault is retryable; a version
     // actually superseded by a later activation remains blocked.
@@ -523,8 +527,11 @@ export async function activateArchive({
     // cannot silently reactivate an older stored version.
     if ((await namesIn(directories.history)).includes(`${pin.manifestSha256}.json`))
       reject("HISTORICAL_ACTIVATION_REQUIRES_REVIEW");
-    await writeFile(directories.staging, `${attemptId}.current.json`, jsonBytes(pointer));
-    pointerTemporary = true;
+    pointerBytes = jsonBytes(pointer);
+    await writeFile(directories.staging, `${attemptId}.current.json`, pointerBytes, () => {
+      pointerTemporary = true;
+    });
+    pointerRenameAttempted = true;
     await fs.rename(
       at(directories.staging, `${attemptId}.current.json`),
       at(store.directory, "current.json")
@@ -541,6 +548,51 @@ export async function activateArchive({
     }
     return receipt;
   } catch (error) {
+    if (pointerRenameAttempted && !committed) {
+      // A rename error is not proof of non-commit (for example, a lost backend
+      // response). Keep the lock and revalidate actual current state. Even an
+      // observed old value is not promoted into a guaranteed rollback claim.
+      receipt.status = "COMMIT_OUTCOME_UNKNOWN";
+      receipt.durability = "UNKNOWN_COMMIT_RESULT";
+      receipt.currentObservation = "UNREADABLE";
+      try {
+        const current = await currentVersion(store.directory, directories.versions, limits);
+        if (current?.raw.equals(pointerBytes)) {
+          committed = true;
+          receipt.status = "ACTIVATED";
+          receipt.durability = "UNKNOWN_AFTER_COMMIT";
+          receipt.currentObservation = "CANDIDATE_REVALIDATED";
+        } else if (!current) receipt.currentObservation = "NO_CURRENT_OBSERVED";
+        else if (previous?.raw.equals(current.raw))
+          receipt.currentObservation = "PREVIOUS_REVALIDATED";
+        else receipt.currentObservation = "OTHER_REVALIDATED";
+      } catch {
+        /* Preserve the explicit unknown result if revalidation fails. */
+      }
+      retainLock = receipt.status === "COMMIT_OUTCOME_UNKNOWN";
+      if (retainLock) receipt.writeBarrier = "RETAINED_FOR_RECOVERY";
+      const name = `${attemptId}.json`;
+      try {
+        await writeFile(
+          directories.rejections,
+          name,
+          jsonBytes({
+            schemaVersion: 1,
+            attemptId,
+            status: receipt.status,
+            code: "COMMIT_RENAME_ERROR",
+            currentObservation: receipt.currentObservation,
+            writeBarrier: receipt.writeBarrier ?? null,
+            recordedAt: new Date().toISOString(),
+          })
+        );
+        await directories.rejections.sync();
+        receipt.reportPath = `rejections/${name}`;
+      } catch {
+        /* Reporting cannot resolve an uncertain commit outcome. */
+      }
+      return receipt;
+    }
     if (committed) {
       receipt.durability = "UNKNOWN_AFTER_COMMIT";
       return receipt;
@@ -584,10 +636,16 @@ export async function activateArchive({
         fs.rm(at(directories.staging, attemptId), { recursive: true, force: true })
       );
     if (directories && pointerTemporary)
-      await cleanup(() => fs.unlink(at(directories.staging, `${attemptId}.current.json`)));
+      await cleanup(async () => {
+        try {
+          await fs.unlink(at(directories.staging, `${attemptId}.current.json`));
+        } catch (error) {
+          if (error.code !== "ENOENT") throw error;
+        }
+      });
     if (lock) {
       await cleanup(() => lock.close());
-      await cleanup(() => fs.unlink(at(store.directory, ".activation.lock")));
+      if (!retainLock) await cleanup(() => fs.unlink(at(store.directory, ".activation.lock")));
     }
     if (directories)
       for (const handle of Object.values(directories)) await cleanup(() => handle.close());
