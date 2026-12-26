@@ -146,3 +146,18 @@ test("uses owned checked bytes and verifies the pinned manifest before inspectin
     /manifest-pin/u
   );
 });
+
+test("keeps character-reference carriage returns stable when reparsing SVG proof bytes", async () => {
+  const canonical =
+    '<svg height="12" viewBox="0 0 12 12" width="12" xmlns="http://www.w3.org/2000/svg">' +
+    "<title>Seed&#13;shape</title></svg>";
+  const { files, pin } = fixture([
+    { id: "asset-first-pass", source: svgHeader + "<title>Seed&#13;shape</title></svg>", parse: true },
+    { id: "asset-reparse", source: canonical, parse: true },
+  ]);
+  const result = await auditArchiveSvgAssets(files, pin);
+  for (const proof of result.assets) {
+    assert.equal(proof.state, "sanitized-svg");
+    assert.equal(proof.normalizedSha256, hash(Buffer.from(canonical)));
+  }
+});
