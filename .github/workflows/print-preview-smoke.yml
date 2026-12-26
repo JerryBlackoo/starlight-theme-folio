@@ -1,0 +1,81 @@
+name: Printable synthetic reading smoke
+
+on:
+  pull_request:
+    paths:
+      - "packages/starlight-theme-folio/routes/print.astro"
+      - "tests/print-preview-smoke.mjs"
+      - ".github/workflows/print-preview-smoke.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  print-preview:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      ASTRO_TELEMETRY_DISABLED: "1"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          path: application
+          persist-credentials: false
+      - name: Reuse existing fixed F041 browser harness
+        uses: actions/checkout@v4
+        with:
+          ref: 5ddcf75ae142aec851d478121a8789b47d8fe6da
+          path: harness
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.4.4"
+      - name: Build only the original synthetic application
+        working-directory: application
+        run: |
+          bun install --frozen-lockfile
+          bun run build
+      - name: Install the frozen browser harness
+        working-directory: harness
+        run: |
+          bun install --frozen-lockfile
+          bunx playwright install --with-deps chromium
+      - name: Real browser print media check on loopback
+        working-directory: application
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p node_modules/@playwright
+          test ! -e node_modules/@playwright/test
+          ln -s "$GITHUB_WORKSPACE/harness/node_modules/@playwright/test" node_modules/@playwright/test
+          mkdir -p "$RUNNER_TEMP/folio-print-smoke"
+          bun run preview --host 127.0.0.1 --port 4379 >"$RUNNER_TEMP/folio-print-preview.log" 2>&1 &
+          preview_pid=$!
+          trap 'kill "$preview_pid" 2>/dev/null || true' EXIT
+          ready=0
+          for _ in $(seq 1 45); do
+            if curl --fail --silent --output /dev/null http://127.0.0.1:4379/print/fixtures/reading/; then
+              ready=1
+              break
+            fi
+            sleep 1
+          done
+          if [ "$ready" != 1 ]; then
+            cat "$RUNNER_TEMP/folio-print-preview.log"
+            exit 1
+          fi
+          FOLIO_PRINT_SMOKE_ORIGIN=http://127.0.0.1:4379 \
+          FOLIO_PRINT_SCREENSHOT="$RUNNER_TEMP/folio-print-smoke/print-media-synthetic.png" \
+          node tests/print-preview-smoke.mjs
+          sha256sum "$RUNNER_TEMP/folio-print-smoke/print-media-synthetic.png"
+      - name: Preserve representative synthetic print-media screenshot
+        uses: actions/upload-artifact@v4
+        with:
+          name: printable-synthetic-reading
+          path: ${{ runner.temp }}/folio-print-smoke/print-media-synthetic.png
+          if-no-files-found: error
+          retention-days: 7
