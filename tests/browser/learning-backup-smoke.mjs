@@ -234,7 +234,9 @@ try {
     attempts: [attempt, ungraded],
     notes: [concurrentlyChanged],
   });
-  console.log("PASS: separate graded histories conflict in both directions; ungraded merge remains valid");
+  console.log(
+    "PASS: separate graded histories conflict in both directions; ungraded merge remains valid"
+  );
   console.log(
     "PASS: actual UI local JSON export, fresh-version restore, reload, repeat, invalid schema, preview conflict and atomic stale-preview refusal; no external transfer"
   );
