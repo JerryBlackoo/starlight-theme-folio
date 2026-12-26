@@ -5,7 +5,14 @@ on:
     branches: [main, demo, learning-site]
   pull_request:
     branches:
-      [main, demo, learning-site, feat/f004-synthetic-learning-site, test/f041-cloud-browser-gates]
+      [
+        main,
+        demo,
+        learning-site,
+        feat/f004-synthetic-learning-site,
+        test/f041-cloud-browser-gates,
+        test/f042-visual-capture-custody,
+      ]
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}

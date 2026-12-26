@@ -1,0 +1,99 @@
+name: Folio visual difference report
+
+on:
+  pull_request:
+    branches: [learning-site, test/f042-visual-capture-custody]
+  workflow_dispatch:
+    inputs:
+      baseline_commit:
+        description: Full commit SHA for the independently reviewed synthetic baseline
+        required: true
+        default: 1b0edab1281465f3447611346c4c3f2a26075373
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  visual-report:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      FOLIO_BASELINE_COMMIT: ${{ github.event.pull_request.base.sha || inputs.baseline_commit }}
+      FOLIO_CANDIDATE_COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
+    steps:
+      - name: Require immutable source identities
+        run: |
+          [[ "$FOLIO_BASELINE_COMMIT" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$FOLIO_CANDIDATE_COMMIT" =~ ^[0-9a-f]{40}$ ]]
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.FOLIO_CANDIDATE_COMMIT }}
+          path: candidate
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.FOLIO_BASELINE_COMMIT }}
+          path: baseline
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.4.4"
+      - name: Install locked candidate dependencies
+        working-directory: candidate
+        run: bun install --frozen-lockfile
+      - name: Install locked baseline dependencies
+        working-directory: baseline
+        run: bun install --frozen-lockfile
+      - name: Typecheck and exercise strict report contracts
+        working-directory: candidate
+        run: |
+          bun run check:e2e
+          bun run test:visual:unit
+          bun run test:visual:report:unit
+      - name: Install Chromium
+        working-directory: candidate
+        run: bunx playwright install --with-deps chromium
+      - name: Build actual baseline
+        working-directory: baseline
+        run: bun run build
+      - name: Build actual candidate
+        working-directory: candidate
+        run: bun run build
+      - name: Initialize exclusive report evidence
+        run: |
+          FOLIO_ROOT="$RUNNER_TEMP/folio-report-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+          echo "FOLIO_REPORT_ROOT=$FOLIO_ROOT" >> "$GITHUB_ENV"
+          node candidate/scripts/visual-report.mjs init "$FOLIO_ROOT" \
+            "$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" "$FOLIO_BASELINE_COMMIT" "$FOLIO_CANDIDATE_COMMIT" \
+            "$GITHUB_WORKSPACE/baseline" "$GITHUB_WORKSPACE/candidate"
+      - name: Capture clean synthetic reference
+        run: node candidate/scripts/visual-report.mjs run-phase "$FOLIO_REPORT_ROOT" reference "$GITHUB_WORKSPACE/baseline"
+      - name: Capture clean before in fresh browser contexts
+        run: node candidate/scripts/visual-report.mjs run-phase "$FOLIO_REPORT_ROOT" before "$GITHUB_WORKSPACE/baseline"
+      - name: Introduce the synthetic layout defect
+        run: node candidate/scripts/visual-report.mjs run-phase "$FOLIO_REPORT_ROOT" layout-defect "$GITHUB_WORKSPACE/candidate"
+      - name: Require actual pixel rejection of the layout defect
+        run: node candidate/scripts/visual-report.mjs detect "$FOLIO_REPORT_ROOT" layout-defect
+      - name: Introduce the synthetic interaction defect
+        run: node candidate/scripts/visual-report.mjs run-phase "$FOLIO_REPORT_ROOT" interaction-defect "$GITHUB_WORKSPACE/candidate"
+      - name: Require actual browser assertion rejection
+        run: node candidate/scripts/visual-report.mjs detect "$FOLIO_REPORT_ROOT" interaction-defect
+      - name: Repair by removing injection in fresh contexts and repeat all operations
+        run: node candidate/scripts/visual-report.mjs run-phase "$FOLIO_REPORT_ROOT" after "$GITHUB_WORKSPACE/candidate"
+      - name: Compile three-stage evidence and reject unresolved repaired differences
+        run: node candidate/scripts/visual-report.mjs compile "$FOLIO_REPORT_ROOT"
+      - name: Preserve original images, failed probes, differences, and all traces
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: folio-report-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/folio-report-${{ github.run_id }}-${{ github.run_attempt }}
+          retention-days: 30
+          if-no-files-found: error

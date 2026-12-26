@@ -22,6 +22,8 @@ For independent cloud browser tests and evidence rules for the learning site, se
 
 For synthetic reference, before and after captures and the change ledger, see [`learning-site-visual-evidence.en.md`](learning-site-visual-evidence.en.md).
 
+For per-feature differences, real fault detection, and repair reports, see [`learning-site-visual-reports.en.md`](learning-site-visual-reports.en.md).
+
 ```bash
 bun install
 bun run check

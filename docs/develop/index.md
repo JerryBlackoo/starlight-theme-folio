@@ -22,6 +22,8 @@
 
 参考、修改前、修改后三阶段合成截图与变更台账见 [`learning-site-visual-evidence.md`](learning-site-visual-evidence.md)。
 
+逐功能差异、真实故障检出与修复报告见 [`learning-site-visual-reports.md`](learning-site-visual-reports.md)。
+
 ```bash
 bun install
 bun run check

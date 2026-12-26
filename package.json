@@ -32,7 +32,9 @@
     "check:docs": "node scripts/i18n-check.mjs --check && node scripts/check-cjk.mjs && node scripts/check-answers.mjs && node scripts/check-icons.mjs && node scripts/check-select.mjs && node scripts/check-descriptions.mjs",
     "format:check": "prettier --check .",
     "format": "prettier --write .",
-    "lint": "eslint ."
+    "lint": "eslint .",
+    "test:visual:report": "node scripts/visual-report.mjs",
+    "test:visual:report:unit": "node --test tests/verification/visual-report.test.mjs"
   },
   "dependencies": {
     "starlight-theme-folio": "workspace:*"

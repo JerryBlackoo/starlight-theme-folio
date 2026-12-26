@@ -1,9 +1,12 @@
 {
   "extends": "./tsconfig.json",
-  "compilerOptions": { "lib": ["ES2022", "DOM", "DOM.Iterable"] },
+  "compilerOptions": {
+    "lib": ["ES2022", "DOM", "DOM.Iterable"]
+  },
   "include": [
     "playwright.config.ts",
     "playwright.visual.config.ts",
+    "playwright.visual-report.config.ts",
     "tests/e2e/**/*.ts",
     "tests/visual/**/*.ts"
   ],
