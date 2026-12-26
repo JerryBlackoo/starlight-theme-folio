@@ -20,7 +20,9 @@ const pngMedia = "image/png";
 async function fixture() {
   const png = await sharp({
     create: { width: 2, height: 3, channels: 3, background: "#334455" },
-  }).png().toBuffer();
+  })
+    .png()
+    .toBuffer();
 
   const inputs = [
     ["asset-svg", vector, svgMedia, true],

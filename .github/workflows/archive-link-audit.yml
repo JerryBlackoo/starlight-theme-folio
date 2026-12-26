@@ -43,12 +43,7 @@ jobs:
           src/lib/archive-link-audit.ts tests/archive-link-audit.test.ts tests/archive-svg-proof.test.ts tests/archive-media-release.test.ts
       - name: Check formatting and documentation
         run: |
-          RELEASE_FILES='src/lib/archive-adapter.ts src/lib/archive-media-release.ts src/lib/archive-png-proof.ts src/lib/archive-svg-proof.ts tests/archive-media-release.test.ts src/README.md'
-          if ! bun run format:check; then
-            node node_modules/prettier/bin/prettier.cjs --write $RELEASE_FILES
-            git -c core.quotePath=false --no-pager diff -- $RELEASE_FILES
-            exit 1
-          fi
+          bun run format:check
           bun run lint
           bun run check:docs
       - name: Check and build the original application

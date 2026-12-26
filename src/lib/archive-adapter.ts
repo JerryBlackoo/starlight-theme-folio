@@ -404,15 +404,19 @@ export async function auditArchiveSvgAssets(
 const mediaReleaseSchema = z.strictObject({
   schemaVersion: z.literal("archive-media-release/v1"),
   packageManifestSha256: hash,
-  assets: z.array(z.strictObject({
-    assetId: id("asset"),
-    resourceVersion: version,
-    originalSha256: hash,
-    normalizedSha256: hash,
-    evidenceId: id("proof"),
-    profile: z.enum(["normalized-png-v1", "static-svg-v1"]),
-    redistributeDerivative: z.literal(true),
-  })).max(128),
+  assets: z
+    .array(
+      z.strictObject({
+        assetId: id("asset"),
+        resourceVersion: version,
+        originalSha256: hash,
+        normalizedSha256: hash,
+        evidenceId: id("proof"),
+        profile: z.enum(["normalized-png-v1", "static-svg-v1"]),
+        redistributeDerivative: z.literal(true),
+      })
+    )
+    .max(128),
 });
 
 export interface TrustedMediaReleasePin {
@@ -427,20 +431,26 @@ export async function prepareArchiveMediaRelease(
   releasePin: TrustedMediaReleasePin
 ) {
   const releaseSha256 = releasePin?.sha256;
-  require(
-    releaseBytes instanceof Uint8Array &&
-      releaseBytes.byteLength <= 128 * 1024 &&
-      typeof releaseSha256 === "string" &&
-      digestPattern.test(releaseSha256),
-    "media-release-pin"
-  );
+  require(releaseBytes instanceof Uint8Array &&
+    releaseBytes.byteLength <= 128 * 1024 &&
+    typeof releaseSha256 === "string" &&
+    digestPattern.test(releaseSha256), "media-release-pin");
   const releaseSnapshot = new Uint8Array(releaseBytes);
   require(sha(releaseSnapshot) === releaseSha256, "media-release-pin");
-  const release: ArchiveMediaRelease = checked(mediaReleaseSchema, releaseSnapshot, "media-release");
+  const release: ArchiveMediaRelease = checked(
+    mediaReleaseSchema,
+    releaseSnapshot,
+    "media-release"
+  );
   require(release.packageManifestSha256 === pin?.manifestSha256, "media-release-package");
   const ids = new Set(release.assets.map(approval => approval.assetId));
   require(ids.size === release.assets.length, "media-release-duplicate-asset");
-  const { catalog, mediaCandidates } = inspectArchiveSnapshot(input, pin, undefined, "media-release");
+  const { catalog, mediaCandidates } = inspectArchiveSnapshot(
+    input,
+    pin,
+    undefined,
+    "media-release"
+  );
   const { materializeArchiveMedia } = await import("./archive-media-release.ts");
   return {
     manifestSha256: catalog.manifestSha256,

@@ -104,7 +104,9 @@ export async function materializeArchiveMedia(
       localUrl: links.get(candidate.assetId) ?? null,
       state: dispositions.get(candidate.assetId) ?? "not-approved",
     })),
-    unknownAssetIds: release.assets.filter(approval => !byId.has(approval.assetId)).map(approval => approval.assetId),
+    unknownAssetIds: release.assets
+      .filter(approval => !byId.has(approval.assetId))
+      .map(approval => approval.assetId),
     files: [...files.values()].sort((left, right) => (left.localUrl < right.localUrl ? -1 : 1)),
   };
 }
