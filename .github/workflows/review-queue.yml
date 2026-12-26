@@ -1,0 +1,88 @@
+name: Original wrong-question review queue
+
+on:
+  pull_request:
+    paths:
+      - "src/components/ReviewQueue.astro"
+      - "src/pages/fixtures/review-queue.astro"
+      - "src/lib/learning/review-queue.ts"
+      - "tests/e2e/review-queue.spec.ts"
+      - "src/lib/learning/review-queue.md"
+      - "src/pages/mistakes/index.astro"
+      - ".github/workflows/review-queue.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  basic:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      FOLIO_REVIEW_REPORT: /tmp/folio-review-queue-${{ github.run_id }}-${{ github.run_attempt }}
+    defaults:
+      run:
+        working-directory: application
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          path: application
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.4.4"
+      - name: Build current wrongbook and original review queue
+        shell: bash
+        run: |
+          set -eo pipefail
+          mkdir "$FOLIO_REVIEW_REPORT"
+          git rev-parse HEAD HEAD^{tree} > "$FOLIO_REVIEW_REPORT/source.txt"
+          bun install --frozen-lockfile
+          bunx prettier --check src/lib/learning/review-queue.ts src/components/ReviewQueue.astro src/pages/fixtures/review-queue.astro tests/e2e/review-queue.spec.ts src/lib/learning/review-queue.md src/pages/mistakes/index.astro .github/workflows/review-queue.yml
+          bunx eslint src/lib/learning/review-queue.ts src/components/ReviewQueue.astro src/pages/fixtures/review-queue.astro tests/e2e/review-queue.spec.ts src/pages/mistakes/index.astro
+          bun run build | tee "$FOLIO_REVIEW_REPORT/build.log"
+          bunx tsc --ignoreConfig --skipLibCheck --target ES2022 --module ESNext --moduleResolution bundler --lib ES2022,DOM --outDir "$FOLIO_REVIEW_REPORT/seed" src/lib/learning/storage.ts src/lib/learning/wrongbook-fixture.ts
+      - name: Reuse the pinned original screenshot and browser harness
+        uses: actions/checkout@v4
+        with:
+          ref: 5ddcf75ae142aec851d478121a8789b47d8fe6da
+          path: harness
+      - name: Install the frozen browser harness
+        working-directory: harness
+        run: |
+          bun install --frozen-lockfile
+          bunx playwright install --with-deps chromium
+      - name: Bind the actual candidate and browser test
+        shell: bash
+        run: |
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs';
+          import path from 'node:path';
+          import {pathToFileURL} from 'node:url';
+          import {createHash} from 'node:crypto';
+          import {execFileSync} from 'node:child_process';
+          const app=process.cwd(), harness=path.join(process.env.GITHUB_WORKSPACE,'harness'), out=process.env.FOLIO_REVIEW_REPORT;
+          const git=(cwd,...args)=>execFileSync('git',args,{cwd,encoding:'utf8'}).trim();
+          if(git(harness,'rev-parse','HEAD')!=='5ddcf75ae142aec851d478121a8789b47d8fe6da') throw Error('Harness identity mismatch');
+          const scenario='tests/e2e/review-queue.spec.ts';
+          fs.copyFileSync(path.join(app,scenario),path.join(harness,scenario));
+          const paths=['src/lib/learning/storage.ts','src/lib/learning/wrongbook-fixture.ts','src/lib/learning/review-queue.ts','src/components/ReviewQueue.astro','src/pages/fixtures/review-queue.astro','src/pages/mistakes/index.astro',scenario];
+          const hashes=Object.fromEntries(paths.map(p=>[p,createHash('sha256').update(fs.readFileSync(path.join(app,p))).digest('hex')]));
+          const destination=path.join(out,'review.config.mts');
+          const overrides={testDir:path.join(harness,'tests/e2e'),testMatch:'review-queue.spec.ts',outputDir:path.join(out,'tests'),reporter:[['list'],['json',{outputFile:path.join(out,'results.json')}]]};
+          fs.writeFileSync(destination,'import base from '+JSON.stringify(pathToFileURL(path.join(harness,'playwright.config.ts')).href)+';\nexport default {...base,...'+JSON.stringify(overrides)+',webServer:{...base.webServer,cwd:'+JSON.stringify(app)+'}};\n');
+          fs.writeFileSync(path.join(out,'receipt.json'),JSON.stringify({sourceCommit:git(app,'rev-parse','HEAD'),sourceTree:git(app,'rev-parse','HEAD^{tree}'),sourceHashes:hashes,fixtureClass:'original-self-authored',node:process.version},null,2)+'\n');
+          NODE
+      - name: Actual stored mistake retry and representative original screenshot
+        run: ../harness/node_modules/.bin/playwright test --config "$FOLIO_REVIEW_REPORT/review.config.mts" --project desktop-light
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: folio-review-queue-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ env.FOLIO_REVIEW_REPORT }}
+          if-no-files-found: error
+          retention-days: 14

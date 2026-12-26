@@ -1,0 +1,41 @@
+---
+title: 专项组件适配
+description: 已登记专项组件的本地入口、来源定位与未知组件降级。
+pagefind: false
+printable: false
+head:
+  - tag: meta
+    attrs:
+      name: robots
+      content: noindex, nofollow
+---
+
+import SpecialtyAdapter from "../../../components/SpecialtyAdapter.astro";
+
+此页展示显式专项组件声明的实际处理方式，不会载入原站程序。
+
+## 本地实现
+
+### 图表与学习组件
+
+<SpecialtyAdapter descriptor={{ kind: "visual-study" }} />
+
+### 英语词汇
+
+<SpecialtyAdapter descriptor={{ kind: "word-atlas" }} />
+
+### 逐句带背
+
+<SpecialtyAdapter descriptor={{ kind: "recitation" }} />
+
+## 仅保留来源定位
+
+原站数构实验室设有独立章节，尚未引入其中的交互程序。此处以实验室首页和线性表章节为例。
+
+<SpecialtyAdapter descriptor={{ kind: "algorithm-lab", source: "index" }} />
+
+<SpecialtyAdapter descriptor={{ kind: "algorithm-lab", source: "chapter-2" }} />
+
+## 未登记组件
+
+<SpecialtyAdapter descriptor={{ kind: "unregistered-synthetic-fixture" }} />

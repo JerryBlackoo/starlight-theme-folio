@@ -1,0 +1,18 @@
+---
+import StarlightPage from "@astrojs/starlight/components/StarlightPage.astro";
+import ReviewQueue from "../../components/ReviewQueue.astro";
+---
+
+<StarlightPage
+  frontmatter={{
+    title: "Wrong-question review queue",
+    description:
+      "Local open mistakes, exact original fixture question identities and retry responses.",
+    pagefind: false,
+    prev: false,
+    next: false,
+    head: [{ tag: "meta", attrs: { name: "robots", content: "noindex, nofollow" } }],
+  }}
+>
+  <ReviewQueue />
+</StarlightPage>
