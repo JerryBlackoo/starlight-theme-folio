@@ -1,0 +1,27 @@
+{
+  "schema": "folio.independent-review-evidence/v1",
+  "feature_id": "F-044.gate",
+  "evidence_kind": "non_ui",
+  "required_checks": ["verify"],
+  "test_assertions": [
+    {
+      "id": "T-044-positive",
+      "name": "complete synthetic evidence with external current-head approval and successful CI is accepted",
+      "result": "passed"
+    },
+    {
+      "id": "T-044-negative",
+      "name": "missing screenshots, assertions, independent approval, successful CI, or resolved differences are rejected",
+      "result": "passed"
+    }
+  ],
+  "evidence_artifacts": [
+    {
+      "evidence_id": "F044-SYNTHETIC-TESTS",
+      "sha256": "b4341be6ae6f3ce5535d9318f1770b51f635af8dd8b50a94c7f1ebc6132a13bb"
+    }
+  ],
+  "differences": [],
+  "blockers": [],
+  "scope_note": "Synthetic data proves the review gate contract only; it does not prove BrushUP reference-site equivalence."
+}
