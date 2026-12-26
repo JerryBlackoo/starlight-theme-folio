@@ -1,0 +1,38 @@
+name: Local synthetic private fixture isolation
+
+on:
+  pull_request:
+    paths:
+      - "scripts/private-fixture-preview.ts"
+      - "tests/private-fixture-preview.test.ts"
+      - "docs/private-fixture-preview.md"
+      - "docs/private-fixture-preview.en.md"
+      - "docs/private-fixture-preview.i18n.yaml"
+      - ".github/workflows/private-fixture-preview.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  private-fixture-isolation:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      ASTRO_TELEMETRY_DISABLED: "1"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.4.4"
+      - name: Build the unchanged public synthetic demo
+        run: |
+          bun install --frozen-lockfile
+          bun run build
+      - name: Verify real local fixture access and public-output separation
+        run: FOLIO_PUBLIC_FIXTURE_DIST="$PWD/dist" node --test tests/private-fixture-preview.test.ts
