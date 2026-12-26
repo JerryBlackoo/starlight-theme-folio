@@ -1,0 +1,224 @@
+name: Fixed F011 original artifact review
+
+on:
+  push:
+    branches:
+      - "review/f011-fixed-artifacts-20261226-74f6"
+    paths:
+      - ".github/workflows/f011-original-artifact-review.yml"
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  inspect:
+    name: "Original homepage ${{ matrix.mode }} / ${{ matrix.project }}"
+    runs-on: ubuntu-latest
+    timeout-minutes: 7
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        mode: [available, empty, inactive, unconfigured]
+        project: [desktop-light, desktop-dark, mobile-light, mobile-dark]
+        include:
+          - mode: available
+            artifact: "17899798777"
+            digest: "ef05b3d1d97a954ed0810ed117b2484269a563ff71464aa4910fb564409940f7"
+          - mode: empty
+            artifact: "17899667666"
+            digest: "ee552316ae9e7c83a3ce07bc887c28ed75707719922b5220b4d99656e654984b"
+          - mode: inactive
+            artifact: "17899684245"
+            digest: "21271dd66f609e8a4339b62344b23840f1aad1c3ee7b236699b775bb44164667"
+          - mode: unconfigured
+            artifact: "17900132290"
+            digest: "d7ebb2d1f73ac996e4e0cdc883b42984773f2aec76f30f38554fe5ab287a6316"
+    steps:
+      - name: Read only the fixed application source
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          ref: da9e2988ae7bada00b2236cc08c0665b364ea925
+          path: source
+          persist-credentials: false
+      - name: Download only the fixed public synthetic artifact
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          artifact-ids: "${{ matrix.artifact }}"
+          run-id: "51917372179"
+          repository: "JerryBlackoo/starlight-theme-folio"
+          github-token: ${{ github.token }}
+          merge-multiple: true
+          path: artifact
+      - name: Authenticate original source captures and traces
+        shell: bash
+        env:
+          REVIEW_MODE: ${{ matrix.mode }}
+          REVIEW_PROJECT: ${{ matrix.project }}
+          REVIEW_ARTIFACT: ${{ matrix.artifact }}
+          REVIEW_DIGEST: ${{ matrix.digest }}
+          REVIEW_COMMIT: ${{ github.sha }}
+        run: |
+          python3 - <<'PY'
+          import base64, hashlib, io, json, os, stat, struct, subprocess, zlib, zipfile
+          from pathlib import Path
+          
+          SOURCE="da9e2988ae7bada00b2236cc08c0665b364ea925"
+          TREE="8f38f0c8c90d0d14a2464fd7b4a45b8a2c7299be"
+          RUN="51917372179"
+          MODE, PROJECT=os.environ["REVIEW_MODE"],os.environ["REVIEW_PROJECT"]
+          assert MODE in ("available","empty","inactive","unconfigured")
+          assert PROJECT in ("desktop-light","desktop-dark","mobile-light","mobile-dark")
+          ROOT,APP=Path("artifact").resolve(),Path("source").resolve()
+          assert subprocess.check_output(["git","-C",str(APP),"rev-parse","HEAD"],text=True).strip()==SOURCE
+          assert subprocess.check_output(["git","-C",str(APP),"rev-parse","HEAD^{tree}"],text=True).strip()==TREE
+          WIDTH,HEIGHT=(390,844) if PROJECT.startswith("mobile") else (1440,900)
+          THEME="dark" if PROJECT.endswith("dark") else "gray"
+          HARNESS={"playwright.config.ts":"eb2b9a1218d8f09dfe3f7c03f0ac87c00b6444bb250aae5fcb250cd07887f957","tests/e2e/helpers.ts":"3d0ea630a3d2b067486aa1099b9a76589d7f9fe0c80fddd595fb9a2edfc45f4a"}
+          SOURCE_PATHS=["src/components/HomePage.astro","src/components/StudyStats.astro","src/lib/homepage-view.ts","src/lib/learning-home-data.ts","src/content/docs/index.mdx","tests/fixtures/homepage-fixture.mjs","tests/fixtures/prepare-homepage.mjs","tests/e2e/homepage.spec.ts"]
+          FIXTURE_PATHS=["astro.config.mjs","src/content.config.ts","src/content/docs/index.mdx","src/content/docs/fixtures/reading.mdx"]
+          
+          def sha(raw): return hashlib.sha256(raw).hexdigest()
+          def compact(value): return json.dumps(value,sort_keys=True,separators=(",",":"))
+          def read_bytes(relative,maximum=262144):
+              relative=Path(relative)
+              assert not relative.is_absolute() and ".." not in relative.parts
+              path=ROOT/relative
+              assert path.is_file() and not path.is_symlink() and path.resolve().is_relative_to(ROOT)
+              assert path.stat().st_size<=maximum
+              raw=path.read_bytes()
+              assert len(raw)<=maximum
+              return raw
+          def read_json(relative,maximum=262144): return json.loads(read_bytes(relative,maximum))
+          
+          source=read_json("source.json")
+          source_hashes={p:sha((APP/p).read_bytes()) for p in SOURCE_PATHS}
+          fixture_hashes={p:sha((APP/p).read_bytes()) for p in FIXTURE_PATHS}
+          assert source["sourceCommit"]==SOURCE and source["sourceTree"]==TREE
+          assert source["runId"]==RUN and source["runAttempt"]=="1"
+          assert source["featureId"]=="F011.homepage" and source["mode"]==MODE
+          assert source["sourceHashes"]==source_hashes
+          assert source["harnessCommit"]=="5ddcf75ae142aec851d478121a8789b47d8fe6da" and source["harnessHashes"]==HARNESS
+          assert source["configSha256"]==sha(read_bytes("homepage.config.mts",65536))
+          assert source["fixtureClass"]=="original-public-synthetic" and source["externalReference"]=="unavailable"
+          assert source["mergeAllowed"] is False and source["issueClosureAllowed"] is False
+          assert source_hashes["tests/e2e/homepage.spec.ts"]=="73ff6f43ffa83d251b60d11ea2a022ce5c7adabd27f64556daa3e88c6cabfc36"
+          results=read_json("results.json",4194304)
+          counts={k:results["stats"][k] for k in ("expected","skipped","unexpected","flaky")}
+          assert results["errors"]==[] and counts=={"expected":12,"skipped":0,"unexpected":0,"flaky":0}
+          def specs(value):
+              yield from value.get("specs",[])
+              for child in value.get("suites",[]): yield from specs(child)
+          project_tests=[(s["title"],t) for s in specs(results) for t in s["tests"] if t["projectName"]==PROJECT]
+          assert len(project_tests)==3
+          outcomes=[]
+          for title,test in project_tests:
+              assert test["expectedStatus"]=="passed" and len(test["results"])==1
+              outcome=test["results"][0]
+              assert outcome["status"]=="passed" and not outcome.get("error") and not outcome.get("errors")
+              assert outcome.get("retry",0)==0
+              outcomes.append({"title":title,"status":outcome["status"],"duration":outcome["duration"],"startTime":outcome["startTime"]})
+          
+          expected=[("F011.stats",MODE),("F011.updates",MODE+"-after-refresh"),("F011.entry",MODE+"-before-click"),("F011.entry",MODE+"-reading")]
+          if MODE=="available":
+              expected += [("F011.categories","available-"+p) for p in ("overview","root","child","empty-category","unclassified")]
+          else: expected.append(("F011.categories",MODE+"-no-category-records"))
+          all_json=list((ROOT/"tests").rglob("*.json"))
+          assert len(all_json)<=2000
+          selected={}
+          for path in all_json:
+              if "capture-attempts" in path.parts: continue
+              meta=read_json(path.relative_to(ROOT))
+              if not isinstance(meta,dict) or meta.get("project")!=PROJECT or meta.get("featureId") not in {"F011.stats","F011.updates","F011.entry","F011.categories"}: continue
+              key=(meta["featureId"],meta["phase"])
+              assert key in expected and key not in selected
+              selected[key]=(path.relative_to(ROOT),meta)
+          assert set(selected)==set(expected)
+          folders={p.parent for p,meta in selected.values()}
+          assert len(folders)==3
+          trace_proofs=[]
+          for folder in sorted(folders):
+              raw=read_bytes(folder/"trace.zip",67108864)
+              with zipfile.ZipFile(io.BytesIO(raw)) as archive:
+                  members=archive.infolist()
+                  assert 1<=len(members)<=10000 and len({m.filename for m in members})==len(members)
+                  assert sum(m.file_size for m in members)<=268435456
+                  assert all(not stat.S_ISLNK(m.external_attr>>16) for m in members)
+                  assert archive.testzip() is None
+                  source_members=[m for m in members if m.filename.startswith("resources/src@") and m.file_size<=1048576]
+                  source_digests={sha(archive.read(m)) for m in source_members}
+                  assert source_hashes["tests/e2e/homepage.spec.ts"] in source_digests
+                  assert HARNESS["tests/e2e/helpers.ts"] in source_digests
+                  action_counts={}
+                  for member in members:
+                      if not member.filename.endswith(".trace"): continue
+                      assert member.file_size<=16777216
+                      for line in archive.read(member).splitlines():
+                          event=json.loads(line)
+                          if event.get("type")=="before":
+                              name=event.get("apiName",event.get("method","unknown"))
+                              action_counts[name]=action_counts.get(name,0)+1
+              trace_proofs.append({"path":str(folder/"trace.zip"),"bytes":len(raw),"sha256":sha(raw),"memberCount":len(members),"crcVerified":True,"fixedScenarioAndHelperIncluded":True,"actionCounts":action_counts})
+          
+          proofs=[]
+          for feature,phase in expected:
+              relative,meta=selected[(feature,phase)]
+              name=feature+"-"+phase
+              assert meta["sourceCommit"]==SOURCE and meta["fixtureHashes"]==fixture_hashes
+              assert meta["evidenceClass"]=="original-synthetic-fixture"
+              assert meta["theme"]==THEME and meta["viewport"]=={"width":WIDTH,"height":HEIGHT}
+              assert meta["screenshot"]["name"]==name+".png"
+              assert meta["screenshot"]["area"]==("full-page" if feature=="F011.stats" else "viewport")
+              assert meta["stabilization"]["captureProof"]==f"capture-attempts/{name}/index.json"
+              assert meta["stabilization"]["fontReady"] is True and meta["stabilization"]["reducedMotion"]=="reduce"
+              assert meta["url"].startswith("http://127.0.0.1:4173/")
+              if feature=="F011.entry" and phase.endswith("-reading"): assert meta["url"]=="http://127.0.0.1:4173/fixtures/reading/"
+              png_path=relative.parent/(name+".png")
+              png=read_bytes(png_path,4194304)
+              digest=sha(png)
+              assert digest==meta["screenshot"]["sha256"]
+              assert png[:8]==bytes((137,80,78,71,13,10,26,10))
+              position,kinds,dimensions=8,[],None
+              while position<len(png):
+                  assert position+12<=len(png)
+                  size=struct.unpack(">I",png[position:position+4])[0]
+                  kind=png[position+4:position+8]
+                  end=position+size+12
+                  assert end<=len(png)
+                  body=png[position+8:position+8+size]
+                  assert zlib.crc32(kind+body)&0xffffffff==struct.unpack(">I",png[position+8+size:end])[0]
+                  if not kinds:
+                      assert kind==b"IHDR" and size==13
+                      dimensions=struct.unpack(">II",body[:8])
+                      assert dimensions[0]==WIDTH
+                      if feature=="F011.stats": assert dimensions[1]>=HEIGHT
+                      else: assert dimensions[1]==HEIGHT
+                  kinds.append(kind)
+                  position=end
+              assert position==len(png) and kinds[-1]==b"IEND" and b"IDAT" in kinds
+              stable=read_json(relative.parent/f"capture-attempts/{name}/index.json")
+              assert stable["sourceCommit"]==SOURCE and stable["stable"] is True
+              assert stable["requiredConsecutiveIdenticalImages"]==2 and stable["animationFramesBeforeEachImage"]==2
+              assert stable["renderer"]["readyState"]=="complete" and stable["renderer"]["fontStatus"]=="loaded"
+              assert stable["renderer"]["reducedMotion"] is True and stable["renderer"]["themeTransition"] is False
+              attempts=stable["attempts"]
+              assert 2<=len(attempts)<=6
+              last=[]
+              for index,item in enumerate(attempts,1):
+                  attempt_path=f"capture-attempts/{name}/attempt-{index}.png"
+                  assert item["path"]==attempt_path
+                  value=read_bytes(relative.parent/attempt_path,4194304)
+                  assert sha(value)==item["sha256"]
+                  last.append(value)
+              assert last[-1]==last[-2]==png
+              encoded=base64.b64encode(png).decode("ascii")
+              chunks=[encoded[i:i+4096] for i in range(0,len(encoded),4096)]
+              proof={"schemaVersion":1,"reviewWorkflowCommit":os.environ["REVIEW_COMMIT"],"sourceCommit":SOURCE,"sourceTree":TREE,"sourceRun":int(RUN),"artifactId":int(os.environ["REVIEW_ARTIFACT"]),"artifactDigestDeclaredByGitHub":"sha256:"+os.environ["REVIEW_DIGEST"],"mode":MODE,"project":PROJECT,"featureId":feature,"phase":phase,"pngPath":str(png_path),"pngSha256":digest,"pngBytes":len(png),"pngDimensions":list(dimensions),"pngChunkCrcVerified":True,"metadata":meta,"captureStable":True,"captureAttemptCount":len(attempts),"base64Chunks":len(chunks),"referenceEquivalenceAccepted":False,"issueClosureAllowed":False}
+              print("F011_PROOF_BEGIN "+compact(proof),flush=True)
+              for index,chunk in enumerate(chunks,1): print(f"F011_PNG_CHUNK {index}/{len(chunks)} {chunk}",flush=True)
+              print("F011_PROOF_END "+digest,flush=True)
+              proofs.append({k:proof[k] for k in ("featureId","phase","pngPath","pngSha256","pngBytes","pngDimensions","captureAttemptCount")})
+          summary={"schemaVersion":1,"reviewWorkflowCommit":os.environ["REVIEW_COMMIT"],"mode":MODE,"project":PROJECT,"sourceCommit":SOURCE,"sourceTree":TREE,"sourceRun":int(RUN),"sourceHashes":source_hashes,"fixtureHashes":fixture_hashes,"originalRunResult":counts,"originalProjectTests":outcomes,"traces":trace_proofs,"captures":proofs,"metadataImageInspectionStillRequired":True,"referenceEquivalenceAccepted":False,"mergeAllowed":False,"issueClosureAllowed":False}
+          print("F011_REVIEW_SUMMARY "+compact(summary),flush=True)
+          PY
