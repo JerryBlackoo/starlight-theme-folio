@@ -38,6 +38,14 @@ Hashes establish byte identity, not signatures, authentication, or independent w
 
 The PR template requires each feature's reference / before / after, operations, assertions, differences, failures, independent review, exact commit, and unmet dependencies. Exceptions retain their concrete reason and scope; unaccepted items remain blocked. A passing mechanical demonstration does not approve a feature, parent PR, or whole Issue.
 
+## Current GitHub state collection
+
+`acceptance-github-state.mjs` reuses and consolidates the read-only collection responsibilities of PR #56 at `b31498e3de12933485d3dc376029372d22a02540` within the same demonstration workflow. It reads the PR and its actual base branch `git/ref/heads` reference before and after collecting review events, check runs, and changed files. The reference name, commit type, and SHA must match each corresponding PR snapshot, and both reference reads must agree. Even two identical old `base.sha` values are rejected when the actual base branch has advanced. A changed head, base, open state, or file count fails the demonstration. A next-page link, the one-hundred-row page boundary, a count mismatch, or duplicate identities rejects an incomplete observation rather than treating missing records as empty.
+
+The parent demonstration observes PR #53 and its fixed evidence commit, separately from the current implementation commit. A new `github-state.json` receipt and its byte identity enter the provenance; original images, assertions, difference policy, and the three expected blockers stay unchanged. The workflow adds only `checks: read` for check-run observations; it does not change repository permission settings.
+
+`CURRENT_HEAD_OBSERVATION_COLLECTED` means only that this bounded observation is complete. Failed CI and review opinions remain in the raw records. Account approval, actual independent Agent work, and repository required-review rules are separate evidence. The collector does not infer an approval count: rules remain `NOT_VERIFIED` and the required count is `null`. An unreadable rules API does not mean no rules exist. Mechanical results still grant no merge or closure authority. The operator must verify actual rules and collaboration, and refresh live state before merging. Two PR and base-reference reads cannot guarantee that later reviews or branch state will not change.
+
 ## Real rejection of the fixed parent artifact
 
 `scripts/acceptance-parent-demo.mjs` reads the existing real F-043 artifact into a fresh exclusive directory and fetches actual GitHub CI, independent-comment, and dependency state. It does not reopen a page or take a screenshot. Its applicable page is the original synthetic reading page, retaining `F042.capture`. The workflow separately checks that this PR has not changed application, fixture, font, capture-helper, or dependency inputs. Parent evidence must not be presented as a new browser run.
@@ -71,7 +79,7 @@ Node unit tests use explicitly synthetic receipts, solid-color PNGs, and trace-h
 Run these commands only in an independent cloud checkout. The real demonstration uses the workflow's read-only `GH_TOKEN`, without user devices or local services.
 
 ```bash
-node --test tests/verification/acceptance-gate.test.mjs
+node --test tests/verification/acceptance-gate.test.mjs tests/verification/acceptance-github-state.test.mjs
 node scripts/acceptance-gate.mjs "$EVIDENCE_ROOT" "$PACKET" "$OPERATOR_CONTEXT" "$NEW_RESULT"
 node scripts/acceptance-parent-demo.mjs "$FRESH_ROOT" "$IMPLEMENTATION_SHA"
 ```

@@ -38,6 +38,14 @@
 
 PR 模板要求记录每个功能的参考 / 前 / 后、操作断言、差异、失败尝试、独立审阅、精确提交和未满足依赖。例外保留具体原因和影响范围；未验收项保持阻塞。机械合同演示通过不等于功能、父 PR 或整个 Issue 已被批准。
 
+## 实时 GitHub 状态采集
+
+`acceptance-github-state.mjs` 沿用并收敛 PR #56 固定提交 `b31498e3de12933485d3dc376029372d22a02540` 的只读采集职责，由同一演示工作流调用。采集先后各读取一次 PR 和对应基分支的 `git/ref/heads` 真实引用，并保存 review 事件、check-run 和变更文件。引用名称、commit 类型与 SHA 必须匹配对应 PR 快照，前后引用也必须一致；即使两个 PR 对象的旧 `base.sha` 相同，只要真实基分支已前进就拒绝。head、base、开放状态或文件计数变化会使演示失败。出现下一页链接、达到单页一百条边界、计数不符或重复身份时拒绝不完整观察，不把缺失记录解释为空。
+
+父制品演示的观察对象是 PR #53 与固定证据提交，仍与当前设施实现提交分开记录。新增 `github-state.json` 收据及其字节身份写入 provenance；它不改动原图片、功能断言、差异策略或三类预期阻塞。工作流只增加读取 check-run 所需的 `checks: read`，不改变仓库权限设置。
+
+`CURRENT_HEAD_OBSERVATION_COLLECTED` 只表示这次有界观察完整，失败 CI 和 review 意见照实保留。账号审批、实际独立 Agent 工作和仓库 required-review 规则是不同证据。采集器不推断所需批准数，规则状态为 `NOT_VERIFIED`、所需批准数为 `null`；规则接口不可读也不等于没有规则。机械结果继续没有合并或关闭权限，操作者必须核对实际规则与协作，并在合并前刷新实时状态。前后两次 PR 与基分支引用读取不能保证之后的 review 或分支状态不再变化。
+
 ## 固定父制品的真实拒绝演示
 
 `scripts/acceptance-parent-demo.mjs` 在全新独占目录读取已经存在的 F-043 真制品，再读取 GitHub 的实际 CI、独立评论及依赖状态。它没有重新打开页面或拍摄截图，适用页面是原合成阅读页，保留 `F042.capture` 捕获标识。工作流另外核对本 PR 没有改变应用、fixture、字体、捕获器和依赖，不能把父制品假称为本轮新浏览器运行。
@@ -71,7 +79,7 @@ Node 单元测试使用明确标记的合成收据、纯色 PNG 与 trace 标头
 仅在独立云端 checkout 中执行以下命令。真实演示使用工作流的只读 `GH_TOKEN`，不会依赖用户设备或本地服务。
 
 ```bash
-node --test tests/verification/acceptance-gate.test.mjs
+node --test tests/verification/acceptance-gate.test.mjs tests/verification/acceptance-github-state.test.mjs
 node scripts/acceptance-gate.mjs "$EVIDENCE_ROOT" "$PACKET" "$OPERATOR_CONTEXT" "$NEW_RESULT"
 node scripts/acceptance-parent-demo.mjs "$FRESH_ROOT" "$IMPLEMENTATION_SHA"
 ```

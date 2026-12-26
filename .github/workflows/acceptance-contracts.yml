@@ -8,6 +8,7 @@ on:
 permissions:
   contents: read
   actions: read
+  checks: read
   issues: read
   pull-requests: read
 
@@ -48,7 +49,7 @@ jobs:
           assert.deepEqual(after, before);
           JS
       - name: Exercise original custody, comparison, and acceptance contracts
-        run: node --test tests/verification/visual-capture-bundle.test.mjs tests/verification/visual-report.test.mjs tests/verification/acceptance-gate.test.mjs
+        run: node --test tests/verification/visual-capture-bundle.test.mjs tests/verification/visual-report.test.mjs tests/verification/acceptance-gate.test.mjs tests/verification/acceptance-github-state.test.mjs
       - name: Recheck immutable parent evidence and require its real rejection
         env:
           GH_TOKEN: ${{ github.token }}

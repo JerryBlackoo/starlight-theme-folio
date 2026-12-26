@@ -5,6 +5,7 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { checkedEvidence, DEPENDENCIES } from "./acceptance-gate.mjs";
+import { collectAcceptanceGithubState } from "./acceptance-github-state.mjs";
 import { evidenceFile } from "./visual-report.mjs";
 
 export const PARENT = Object.freeze({
@@ -54,6 +55,13 @@ export function prepareParentPacket(root, api, implementationHead) {
       };
     })
   );
+  assert.equal(api.githubState.status, "CURRENT_HEAD_OBSERVATION_COLLECTED");
+  assert.equal(api.githubState.repository, PARENT.repository);
+  assert.equal(api.githubState.pullNumber, 53);
+  assert.equal(api.githubState.headCommit, PARENT.head);
+  assert.equal(api.githubState.mergeAllowed, false);
+  assert.equal(api.githubState.issueClosureAllowed, false);
+  const githubState = put(root, "github-state.json", api.githubState);
   const reviewRecord = put(root, "review-comment.json", api.review);
   const ci = [
     {
@@ -137,6 +145,7 @@ export function prepareParentPacket(root, api, implementationHead) {
     implementationHead,
     evidenceSourceHead: PARENT.head,
     artifact: PARENT,
+    githubState,
     newBrowserRun: false,
     newScreenshot: false,
     reviewerIdentity:
@@ -228,7 +237,22 @@ async function fetchParent(root) {
       issue: await github(`issues/${issue}`),
       pr: pr ? await github(`pulls/${pr}`) : null,
     };
-  return { artifact, visualRun, visualJobs, staticRun, staticJobs, review, dependencies };
+  const githubState = await collectAcceptanceGithubState({
+    repository: PARENT.repository,
+    pullNumber: 53,
+    headSha: PARENT.head,
+    token: process.env.GH_TOKEN,
+  });
+  return {
+    artifact,
+    visualRun,
+    visualJobs,
+    staticRun,
+    staticJobs,
+    review,
+    dependencies,
+    githubState,
+  };
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
