@@ -2,15 +2,7 @@
 import { createHash } from "node:crypto";
 import { crc32 } from "node:zlib";
 
-export interface PngCandidate {
-  readonly assetId: string;
-  readonly originalUrl: string;
-  readonly originalSha256: string | null;
-  readonly mediaType: string | null;
-  readonly delivery: string;
-  readonly parseAllowed: boolean;
-  readonly bytes: Uint8Array | null;
-}
+import type { ArchiveMediaCandidate } from "./archive-adapter.ts";
 
 type PngHold =
   | "omitted"
@@ -113,13 +105,13 @@ async function normalizePng(
 }
 
 /** Call only with the owned snapshot and per-asset rights checked by F-005. */
-export async function verifyArchivePngCandidates(candidates: readonly PngCandidate[]) {
+export async function verifyArchivePngCandidates(candidates: readonly ArchiveMediaCandidate[]) {
   let remainingBytes = 16 * 1024 ** 2;
   let remainingPixels = 12_000_000;
   let remainingDecodes = 256;
   let decoder: Promise<Decoder | null> | undefined;
 
-  async function inspect(candidate: PngCandidate): Promise<Proof | { state: PngHold }> {
+  async function inspect(candidate: ArchiveMediaCandidate): Promise<Proof | { state: PngHold }> {
     if (candidate.delivery !== "included") return { state: "omitted" };
     if (candidate.mediaType === "image/svg+xml") return { state: "svg-review" };
     if (candidate.mediaType !== "image/png") return { state: "unsupported-media" };

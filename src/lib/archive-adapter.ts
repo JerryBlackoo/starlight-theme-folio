@@ -4,7 +4,6 @@
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import { scanArchiveMarkdown } from "./archive-markdown-references.ts";
-import type { PngCandidate } from "./archive-png-proof.ts";
 import { isArchivePrintable } from "./archive-unicode15.ts";
 
 const VERSION = "0.1.0";
@@ -361,17 +360,42 @@ export function inspectArchiveMarkdown(
   return inspectArchiveSnapshot(input, pin, undefined, "markdown");
 }
 
+/** Owned bytes eligible for the selected media proof. */
+export interface ArchiveMediaCandidate {
+  readonly assetId: string;
+  readonly originalUrl: string;
+  readonly originalSha256: string | null;
+  readonly mediaType: string | null;
+  readonly delivery: string;
+  readonly parseAllowed: boolean;
+  readonly bytes: Uint8Array | null;
+}
+
 /** Inspect static PNG proof without returning package or normalized image bytes. */
 export async function auditArchivePngAssets(
   input: ReadonlyMap<string, Uint8Array>,
   pin: TrustedArchivePin
 ) {
-  const { catalog, pngCandidates } = inspectArchiveSnapshot(input, pin, undefined, "png");
+  const { catalog, mediaCandidates } = inspectArchiveSnapshot(input, pin, undefined, "png");
   const { verifyArchivePngCandidates } = await import("./archive-png-proof.ts");
   return {
     manifestSha256: catalog.manifestSha256,
     datasetVersion: catalog.datasetVersion,
-    assets: await verifyArchivePngCandidates(pngCandidates),
+    assets: await verifyArchivePngCandidates(mediaCandidates),
+  };
+}
+
+/** Return a static SVG proof without publishing package or sanitized bytes. */
+export async function auditArchiveSvgAssets(
+  input: ReadonlyMap<string, Uint8Array>,
+  pin: TrustedArchivePin
+) {
+  const { catalog, mediaCandidates } = inspectArchiveSnapshot(input, pin, undefined, "svg");
+  const { verifyArchiveSvgCandidates } = await import("./archive-svg-proof.ts");
+  return {
+    manifestSha256: catalog.manifestSha256,
+    datasetVersion: catalog.datasetVersion,
+    assets: verifyArchiveSvgCandidates(mediaCandidates),
   };
 }
 
@@ -379,7 +403,7 @@ function inspectArchiveSnapshot(
   input: ReadonlyMap<string, Uint8Array>,
   pin: TrustedArchivePin,
   limits: ArchiveValidationLimits | undefined,
-  inspection: "metadata" | "markdown" | "png"
+  inspection: "metadata" | "markdown" | "png" | "svg"
 ) {
   const requestedSpanWork = limits?.maxOccurrenceSpanWorkBytes;
   const maxSpanWork =
@@ -663,14 +687,15 @@ function inspectArchiveSnapshot(
       markdown.push(row);
     }
   }
-  const pngCandidates: PngCandidate[] = [];
-  if (inspection === "png") {
+  const mediaCandidates: ArchiveMediaCandidate[] = [];
+  if (inspection === "png" || inspection === "svg") {
+    const inspectedMediaType = inspection === "png" ? "image/png" : "image/svg+xml";
     for (const a of [...catalog.assets].sort((left, right) =>
       left.id < right.id ? -1 : left.id > right.id ? 1 : 0
     )) {
       const policy = link(rights, link(assets, a.id).rightsId);
       const parseAllowed = a.bodyIncluded && policy.grants.includes("parse_body");
-      pngCandidates.push({
+      mediaCandidates.push({
         assetId: a.id,
         originalUrl: a.sourceUrl,
         originalSha256: a.blobSha256,
@@ -678,11 +703,11 @@ function inspectArchiveSnapshot(
         delivery: a.delivery,
         parseAllowed,
         bytes:
-          a.mediaType === "image/png" && parseAllowed && a.blobSha256
+          a.mediaType === inspectedMediaType && parseAllowed && a.blobSha256
             ? get(`blobs/${a.blobSha256}`)
             : null,
       });
     }
   }
-  return { catalog, markdown: freeze(markdown), references: freeze(references), pngCandidates };
+  return { catalog, markdown: freeze(markdown), references: freeze(references), mediaCandidates };
 }
