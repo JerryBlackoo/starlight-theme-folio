@@ -24,6 +24,10 @@ English | [中文](index.md)
 
 - [Public homepage catalog data](learning-site-home-data.en.md): category deduplication, registered-question statistics, unavailable timestamps, and catalog comparison from verified snapshots.
 
+## Application navigation
+
+- [Learning-site navigation](learning-site-navigation.en.md): existing route destinations, responsive shell, before-and-after browser evidence, and rollback.
+
 ## Common commands
 
 ```bash
