@@ -56,8 +56,7 @@ const sections = [learningRoutes.categories, learningRoutes.tags, learningRoutes
   <div class="folio-articles-shell not-content" data-pagefind-ignore>
     <h1 transition:name={transition} transition:animate="initial">Articles</h1>
     <p class="folio-articles-summary" data-folio-articles-summary>
-      {page.total}
-      {page.total === 1 ? "article" : "articles"}
+      {`${page.total} ${page.total === 1 ? "article" : "articles"}`}
       {
         page.total > 0 && (
           <span>
@@ -96,7 +95,7 @@ const sections = [learningRoutes.categories, learningRoutes.tags, learningRoutes
           <span aria-disabled="true">Previous</span>
         )
       }
-      <span aria-current="page">Page {page.currentPage} of {page.lastPage}</span>
+      <span aria-current="page">{`Page ${page.currentPage} of ${page.lastPage}`}</span>
       {
         page.url.next ? (
           <a rel="next" href={page.url.next}>
