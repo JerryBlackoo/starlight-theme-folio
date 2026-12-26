@@ -1,8 +1,15 @@
 import { readFile } from "node:fs/promises";
 
 const HASH = /^[a-f0-9]{64}$/;
-const UI_PATH = /^(?:src\/|packages\/starlight-theme-folio\/(?:components|styles|routes|lib)\/)/;
 const UI_STAGES = new Set(["reference", "before", "after"]);
+
+function isUiPath(path) {
+  if (path.startsWith("src/")) return true;
+  const packagePrefix = "packages/starlight-theme-folio/";
+  if (!path.startsWith(packagePrefix)) return false;
+  const packagePath = path.slice(packagePrefix.length);
+  return !/^(?:package\.json|README(?:\.[^/]*)?|LICENSE(?:\.[^/]*)?|COPYING(?:\.[^/]*)?|docs\/)/i.test(packagePath);
+}
 
 function fail(errors, message) {
   errors.push(message);
@@ -102,7 +109,7 @@ export function evaluateGate({ manifest, pullRequest, reviews, checkRuns, change
     }
   }
 
-  if (Array.isArray(changedFiles) && changedFiles.some((path) => UI_PATH.test(path))
+  if (Array.isArray(changedFiles) && changedFiles.some(isUiPath)
       && manifest?.evidence_kind !== "ui") {
     fail(errors, "UI changes require reference, before, and after screenshot evidence");
   }
