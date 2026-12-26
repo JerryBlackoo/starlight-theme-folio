@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { test } from "node:test";
+import { crc32 } from "node:zlib";
 import sharp from "sharp";
 import { auditArchivePngAssets } from "../src/lib/archive-adapter.ts";
 import { auditArchiveLinks, auditArchiveMarkdown } from "../src/lib/archive-link-audit.ts";
@@ -508,23 +509,27 @@ test("distinguishes wrong formats, animation, bounded sizing, corrupted data and
   const png = await originalPng();
   const large = Buffer.from(png);
   large.writeUInt32BE(5000, 16);
+  large.writeUInt32BE(crc32(large.subarray(12, 29)), 29);
   const fakeAnimation = Buffer.alloc(20);
   fakeAnimation.writeUInt32BE(8, 0);
   fakeAnimation.write("acTL", 4);
   fakeAnimation.writeUInt32BE(2, 8);
+  fakeAnimation.writeUInt32BE(crc32(fakeAnimation.subarray(4, 16)), 16);
   const animated = Buffer.concat([png.subarray(0, 33), fakeAnimation, png.subarray(33)]);
-  const badCrc = Buffer.from(png);
-  for (let offset = 8; offset <= badCrc.length - 12; ) {
-    const size = badCrc.readUInt32BE(offset);
-    if (badCrc.toString("latin1", offset + 4, offset + 8) === "IDAT") {
-      badCrc[offset + 8] ^= 1;
+  const badStream = Buffer.from(png);
+  for (let offset = 8; offset <= badStream.length - 12; ) {
+    const size = badStream.readUInt32BE(offset);
+    if (badStream.toString("latin1", offset + 4, offset + 8) === "IDAT") {
+      badStream[offset + 8] ^= 1;
+      const checksum = offset + 8 + size;
+      badStream.writeUInt32BE(crc32(badStream.subarray(offset + 4, checksum)), checksum);
       break;
     }
     offset += size + 12;
   }
   const samples = [
     ["asset-animated", animated, "animation-review"],
-    ["asset-corrupt", badCrc, "decode-review"],
+    ["asset-corrupt", badStream, "decode-review"],
     ["asset-large", large, "pixel-limit"],
     ["asset-oversize", Buffer.alloc(4 * 1024 ** 2 + 1), "byte-limit"],
     ["asset-trailing", Buffer.concat([png, Buffer.from("trailing marker")]), "invalid-png"],
@@ -546,4 +551,32 @@ test("distinguishes wrong formats, animation, bounded sizing, corrupted data and
   const changed = new Map(files);
   changed.set("blobs/" + hash(animated), png);
   await assert.rejects(auditArchivePngAssets(changed, pin), /blob-hash/u);
+});
+
+test("holds static PNGs with invalid checksums in terminal and ancillary chunks", async () => {
+  const png = await originalPng();
+  const path = (kind: string) => {
+    const updated = Buffer.from(png);
+    for (let offset = 8; offset <= updated.length - 12; ) {
+      const bytes = updated.readUInt32BE(offset);
+      const checksum = offset + 8 + bytes;
+      if (updated.toString("latin1", offset + 4, offset + 8) === kind) {
+        updated[checksum] ^= 1;
+        return updated;
+      }
+      offset = checksum + 4;
+    }
+    assert.fail("synthetic PNG is missing " + kind);
+  };
+  const { files, pin } = fixture({
+    pngAssets: [
+      { id: "asset-bad-iend", bytes: path("IEND"), parse: true },
+      { id: "asset-bad-exif", bytes: path("eXIf"), parse: true },
+    ],
+  });
+  const proof = await auditArchivePngAssets(files, pin);
+  assert.deepEqual(
+    proof.assets.filter(row => row.assetId.startsWith("asset-bad-")).map(row => row.state),
+    ["invalid-png", "invalid-png"]
+  );
 });

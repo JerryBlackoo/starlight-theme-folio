@@ -1,5 +1,6 @@
 /** Bounded offline decode and re-encode for already authorized archive PNGs. */
 import { createHash } from "node:crypto";
+import { crc32 } from "node:zlib";
 
 export interface PngCandidate {
   readonly assetId: string;
@@ -35,6 +36,7 @@ function inspectPngFraming(bytes: Uint8Array): PngHeader {
   const view = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   if (view.length < 33 || !view.subarray(0, 8).equals(signature)) return "invalid-png";
   let data = false;
+  let animated = false;
   let width = 0;
   let height = 0;
   let offset = signature.length;
@@ -43,18 +45,23 @@ function inspectPngFraming(bytes: Uint8Array): PngHeader {
     if (size > view.length - offset - 12) return "invalid-png";
     const kind = view.toString("latin1", offset + 4, offset + 8);
     if (!/^[a-z]{4}$/iu.test(kind)) return "invalid-png";
+    const checksum = offset + 8 + size;
+    if (crc32(view.subarray(offset + 4, checksum)) !== view.readUInt32BE(checksum)) {
+      return "invalid-png";
+    }
     if (offset === signature.length) {
       if (kind !== "IHDR" || size !== 13) return "invalid-png";
       width = view.readUInt32BE(offset + 8);
       height = view.readUInt32BE(offset + 12);
     } else if (kind === "IHDR") return "invalid-png";
-    if (kind === "acTL" || kind === "fcTL" || kind === "fdAT") return "animation-review";
+    if (kind === "acTL" || kind === "fcTL" || kind === "fdAT") animated = true;
     if (kind === "IDAT") data = true;
     offset += 12 + size;
-    if (kind === "IEND")
-      return size === 0 && offset === view.length && data && width > 0 && height > 0
-        ? { width, height }
-        : "invalid-png";
+    if (kind === "IEND") {
+      if (size !== 0 || offset !== view.length || !data || width === 0 || height === 0)
+        return "invalid-png";
+      return animated ? "animation-review" : { width, height };
+    }
   }
   return "invalid-png";
 }
