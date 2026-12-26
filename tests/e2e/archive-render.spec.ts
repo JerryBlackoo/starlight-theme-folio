@@ -133,10 +133,23 @@ if (before) {
     }
     await page.goto("/search/");
     const search = page.getByRole("searchbox", { name: "Search this site", exact: true });
+    // Pagefind tokenizes the hyphenated version: its "original" token legitimately
+    // matches the existing reading sample. Keep that result as a positive control,
+    // then check unique body terms and the complete source pin for exclusion.
     await search.fill("original-render-v1");
     await search.press("Enter");
-    await expect(page.locator("#folio-search-empty")).toBeVisible();
-    await expect(page.locator(".folio-search-result-link")).toHaveCount(0);
+    await expect(
+      page.locator('.folio-search-result-link[href="/fixtures/reading/"]')
+    ).toBeVisible();
+    await expect(page.locator('.folio-search-result-link[href^="/fixtures/archive/"]')).toHaveCount(
+      0
+    );
+    for (const query of ["piecewise", "asterisks", receipt.pin.manifestSha256]) {
+      await search.fill(query);
+      await search.press("Enter");
+      await expect(page.locator("#folio-search-empty")).toBeVisible();
+      await expect(page.locator(".folio-search-result-link")).toHaveCount(0);
+    }
     await capture(page, testInfo, "F009.render", "search-excluded");
     await testInfo.attach("build-activation-receipt", {
       path: ".astro/archive-render-receipt.json",
