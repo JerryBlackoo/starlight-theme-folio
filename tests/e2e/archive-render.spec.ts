@@ -1,0 +1,133 @@
+// The workflow copies this exact file into the authenticated F041 harness.
+// Capture/traffic controls remain the unchanged helpers from that fixed commit.
+import { test, expect, capture, choosePalette, palette } from "./helpers";
+import { readFile } from "node:fs/promises";
+
+const before = process.env.FOLIO_RENDER_STAGE === "before";
+const mathPath = "/fixtures/archive/doc-math/";
+
+if (before) {
+  test("@F009.before the original parent has no archive reading route", async ({
+    page,
+  }, testInfo) => {
+    await page.goto("/fixtures/reading/");
+    await choosePalette(page, palette(testInfo));
+    const response = await page.goto(mathPath);
+    expect(response?.status()).toBe(404);
+    await expect(page.locator("[data-folio-archive-document]")).toHaveCount(0);
+    await capture(page, testInfo, "F009.before", "absent-route");
+  });
+} else {
+  test("@F009.render actual pinned note, MathML, code, navigation and withheld states", async ({
+    page,
+    context,
+  }, testInfo) => {
+    test.setTimeout(90_000);
+    const receipt = JSON.parse(await readFile(".astro/archive-render-receipt.json", "utf8"));
+    expect(receipt.activation).toBe("ACTIVATED");
+    expect(receipt.currentUnchanged).toBe(true);
+    expect(receipt.pin.manifestSha256).toBe(
+      "77125b79fd6394b3a7e82c5454fb1f44dff407fcb827559a4d7ad436259360b2"
+    );
+    await page.goto(mathPath);
+    await choosePalette(page, palette(testInfo));
+    const document = page.locator('[data-folio-archive-document="doc-math"]');
+    const body = document.locator("[data-folio-archive-body]");
+    await expect(
+      page.getByRole("heading", { name: "Arithmetic and matrix notes", exact: true })
+    ).toBeVisible();
+    await expect(document).toContainText(receipt.pin.manifestSha256);
+    await expect(document).toContainText(
+      "0f8769a3e8e61c4680b662c01f00cd8311d08f2a0aa827438e45799fb9ee5dfd"
+    );
+    await expect(body.locator("math")).toHaveCount(6);
+    await expect(body.locator("math mtable")).toHaveCount(2);
+    await expect(body.locator(".katex-html, script, iframe, img")).toHaveCount(0);
+    const tex = await body.locator('annotation[encoding="application/x-tex"]').allTextContents();
+    expect(tex).toContain("(x+1)^2=x^2+2x+1");
+    expect(tex.some(value => value.includes("\\begin{pmatrix}"))).toBe(true);
+    expect(tex.some(value => value.includes("\\begin{cases}"))).toBe(true);
+    await expect(body.locator(".folio-table-wrap table")).toHaveCount(1);
+    await expect(body.locator("table tr")).toHaveCount(3);
+    await expect(body.locator("[data-folio-code]")).toHaveCount(2);
+    await expect(body).toContainText("flowchart LR");
+    await expect(body.getByRole("heading", { name: "Final note", exact: true })).toBeVisible();
+    await expect(page.locator("footer.folio-footer")).toContainText("Powered by Starlight Folio");
+    // Force all real body sections through the viewport, then capture at the
+    // declared origin. No crop, masking or CSS rendering override is applied.
+    await body.getByRole("heading", { name: "Final note", exact: true }).scrollIntoViewIfNeeded();
+    await expect(body.getByRole("heading", { name: "Final note", exact: true })).toBeInViewport();
+    await page.evaluate(() => window.scrollTo({ top: 0, left: 0, behavior: "instant" }));
+    await expect
+      .poll(() => page.evaluate(() => ({ x: scrollX, y: scrollY })))
+      .toEqual({ x: 0, y: 0 });
+    await capture(page, testInfo, "F009.render", "math-note");
+    expect(
+      await page.evaluate(() => document.documentElement.scrollWidth - innerWidth)
+    ).toBeLessThanOrEqual(1);
+    await body.getByRole("link", { name: "Jump to the matrix", exact: true }).click();
+    await expect(page).toHaveURL(/#matrix$/u);
+    await expect(body.getByRole("heading", { name: "Matrix", exact: true })).toBeInViewport();
+    const code = body.locator("[data-folio-code]").first();
+    await code.scrollIntoViewIfNeeded();
+    await expect(code).toBeInViewport();
+    await context.grantPermissions(["clipboard-read", "clipboard-write"], {
+      origin: "http://127.0.0.1:4173",
+    });
+    const copy = code.locator("[data-folio-copy]");
+    await copy.click();
+    await expect(copy).toHaveClass(/\bis-copied\b/u);
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
+      "const add = (a: number, b: number) => a + b;\nconsole.log(add(2, 3));"
+    );
+    await capture(page, testInfo, "F009.render", "code-after-copy", { fullPage: false });
+    await expect(copy).toHaveClass(/\bis-copied\b/u);
+    await page.reload();
+    await expect(page.locator("html")).toHaveAttribute("data-theme", palette(testInfo));
+    await expect(body.locator("math")).toHaveCount(6);
+    await page.evaluate(() => window.scrollTo({ top: 0, left: 0, behavior: "instant" }));
+    await expect
+      .poll(() => page.evaluate(() => ({ x: scrollX, y: scrollY })))
+      .toEqual({ x: 0, y: 0 });
+    await capture(page, testInfo, "F009.render", "reloaded");
+    await document.getByRole("link", { name: "Plain observation note", exact: true }).click();
+    await expect(page).toHaveURL(/\/fixtures\/archive\/doc-note\/$/u);
+    await expect(page.locator("[data-folio-archive-body]")).toContainText(
+      "$x^2$ and **two asterisks**"
+    );
+    await expect(page.locator("[data-folio-archive-body] math")).toHaveCount(0);
+    await capture(page, testInfo, "F009.render", "plain-note");
+    for (const [label, id, reason, phase] of [
+      ["Catalog entry", "doc-catalog", "metadata_only", "catalog-only"],
+      [
+        "Reading permission unavailable",
+        "doc-no-parse",
+        "parse-body-not-permitted",
+        "parse-withheld",
+      ],
+      ["Registered exercise", "doc-question", "question-structure-required", "question-withheld"],
+    ]) {
+      await page
+        .getByRole("navigation", { name: "Synthetic archive pages" })
+        .getByRole("link", { name: label!, exact: true })
+        .click();
+      await expect(page).toHaveURL(new RegExp(`/fixtures/archive/${id}/$`));
+      await expect(page.locator(`[data-folio-archive-unavailable="${reason}"]`)).toBeVisible();
+      await expect(page.locator("[data-folio-archive-body]")).toHaveCount(0);
+      await expect(page.locator("body")).not.toContainText("Answer: five");
+      await expect(page.locator("body")).not.toContainText("This body must not be rendered");
+      await capture(page, testInfo, "F009.render", phase!);
+    }
+    await page.goto("/search/");
+    const search = page.getByRole("searchbox", { name: "Search this site", exact: true });
+    await search.fill("original-render-v1");
+    await search.press("Enter");
+    await expect(page.locator("#folio-search-empty")).toBeVisible();
+    await expect(page.locator(".folio-search-result-link")).toHaveCount(0);
+    await capture(page, testInfo, "F009.render", "search-excluded");
+    await testInfo.attach("build-activation-receipt", {
+      path: ".astro/archive-render-receipt.json",
+      contentType: "application/json",
+    });
+  });
+}

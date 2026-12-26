@@ -1,4 +1,4 @@
-name: Archive import
+name: Archive import and controlled rendering
 
 on:
   pull_request:
@@ -6,6 +6,12 @@ on:
       - "scripts/import-archive.mjs"
       - "tests/archive-*.test.*"
       - "tests/fixtures/archive-import-fixture.mjs"
+      - "tests/render-current-archive.test.ts"
+      - "tests/e2e/archive-render.spec.ts"
+      - "fixtures/archive-render-fixture.mjs"
+      - "src/components/ArchiveDocument.astro"
+      - "src/pages/fixtures/archive/**"
+      - "docs/develop/learning-site-archive-render*"
       - "src/lib/archive-*"
       - "docs/develop/learning-site-archive-import*"
       - ".github/workflows/archive-import.yml"
@@ -55,25 +61,118 @@ jobs:
           test "$status" -eq 7
       - name: Public contract and actual filesystem regressions
         shell: bash
-        run: node --test --test-reporter=tap tests/archive-*.test.* | tee "$FOLIO_IMPORT_REPORT/tests.tap"
+        run: node --test --test-reporter=tap tests/archive-*.test.* tests/learning-content-schema.test.ts | tee "$FOLIO_IMPORT_REPORT/tests.tap"
+      - name: Real controlled-renderer regressions
+        shell: bash
+        run: bun test tests/render-current-archive.test.ts 2>&1 | tee "$FOLIO_IMPORT_REPORT/render-tests.log"
       - name: Repository format and lint gates
         run: |
           bun run format:check
           bun run lint
       - name: Type and documentation gates
         run: |
+          node node_modules/typescript/bin/tsc --ignoreConfig --noEmit --target ES2022 --module ESNext --moduleResolution bundler --allowImportingTsExtensions --allowJs --strict --skipLibCheck --types node src/lib/archive-renderer.ts src/lib/archive-render-fixture.ts tests/render-current-archive.test.ts
           bun run check
           bun run check:docs
       - name: Theme tarball and current application build
         run: |
           npm pack --dry-run --workspace packages/starlight-theme-folio
           bun run build
+          cp .astro/archive-render-receipt.json "$FOLIO_IMPORT_REPORT/build-activation-receipt.json"
       - name: Preserve raw verification evidence
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: folio-import-verification-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ env.FOLIO_IMPORT_REPORT }}
+          if-no-files-found: error
+          retention-days: 14
+
+  controlled-render-pages:
+    needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: application
+    env:
+      FOLIO_RENDER_REPORT: /tmp/folio-render-pages-${{ github.run_id }}-${{ github.run_attempt }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          path: application
+      - uses: actions/checkout@v4
+        with:
+          ref: 5f7b7da68363b5e9de79653cc59084cb621c32c1
+          path: before
+      - uses: actions/checkout@v4
+        with:
+          ref: 5ddcf75ae142aec851d478121a8789b47d8fe6da
+          path: harness
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.4.4"
+      - name: Build the actual parent before this feature
+        working-directory: before
+        run: |
+          bun install --frozen-lockfile
+          bun run build
+      - name: Build the actual controlled-rendering candidate
+        run: |
+          bun install --frozen-lockfile
+          bun run build
+      - name: Install the fixed independent capture harness
+        working-directory: harness
+        run: |
+          bun install --frozen-lockfile
+          bunx playwright install --with-deps chromium
+      - name: Bind original test source and both actual build identities
+        run: |
+          mkdir "$FOLIO_RENDER_REPORT"
+          node --input-type=module <<'NODE'
+          import fs from 'node:fs';
+          import path from 'node:path';
+          import {pathToFileURL} from 'node:url';
+          import {createHash} from 'node:crypto';
+          import {execFileSync} from 'node:child_process';
+          const app=process.cwd(), root=process.env.GITHUB_WORKSPACE, harness=path.join(root,'harness'), before=path.join(root,'before'), out=process.env.FOLIO_RENDER_REPORT;
+          const git=(cwd,...args)=>execFileSync('git',args,{cwd,encoding:'utf8'}).trim();
+          const hash=value=>createHash('sha256').update(value).digest('hex');
+          if(git(harness,'rev-parse','HEAD')!=='5ddcf75ae142aec851d478121a8789b47d8fe6da') throw Error('Wrong reviewed harness');
+          if(git(before,'rev-parse','HEAD')!=='5f7b7da68363b5e9de79653cc59084cb621c32c1') throw Error('Wrong feature parent');
+          const test='tests/e2e/archive-render.spec.ts', testBytes=fs.readFileSync(path.join(app,test));
+          fs.writeFileSync(path.join(harness,test),testBytes);
+          if(!fs.readFileSync(path.join(harness,test)).equals(testBytes)) throw Error('Copied test changed');
+          const harnessHashes=Object.fromEntries(['playwright.config.ts','tests/e2e/helpers.ts'].map(name=>[name,hash(fs.readFileSync(path.join(harness,name)))]));
+          const sourcePaths=['scripts/import-archive.mjs','src/lib/archive-renderer.ts','src/lib/archive-render-fixture.ts','fixtures/archive-render-fixture.mjs','src/components/ArchiveDocument.astro','src/pages/fixtures/archive/[documentId].astro',test];
+          const sourceHashes=Object.fromEntries(sourcePaths.map(name=>[name,hash(fs.readFileSync(path.join(app,name)))]));
+          for(const [stage,cwd] of [['before',before],['after',app]]) {
+            const directory=path.join(out,stage);fs.mkdirSync(directory);
+            const config=`import base from ${JSON.stringify(pathToFileURL(path.join(harness,'playwright.config.ts')).href)};\nexport default {...base,testDir:${JSON.stringify(path.join(harness,'tests/e2e'))},testMatch:'archive-render.spec.ts',outputDir:${JSON.stringify(path.join(directory,'tests'))},reporter:[['list'],['json',{outputFile:${JSON.stringify(path.join(directory,'results.json'))}}]],webServer:{...base.webServer,cwd:${JSON.stringify(cwd)}}};\n`;
+            fs.writeFileSync(path.join(out,stage+'.config.mts'),config);
+            fs.writeFileSync(path.join(directory,'source.json'),JSON.stringify({schemaVersion:1,featureId:'F009.render',stage,sourceCommit:git(cwd,'rev-parse','HEAD'),sourceTree:git(cwd,'rev-parse','HEAD^{tree}'),candidateCommit:git(app,'rev-parse','HEAD'),testSha256:hash(testBytes),harnessCommit:git(harness,'rev-parse','HEAD'),harnessHashes,sourceHashes:stage==='after'?sourceHashes:null,configSha256:hash(config),runId:process.env.GITHUB_RUN_ID,runAttempt:process.env.GITHUB_RUN_ATTEMPT,reference:{status:'not-captured',url:null,reason:'No complete admitted reference viewport and interaction matrix for this archive view'},evidenceClass:'original-synthetic-fixture',mergeAllowed:false,issueClosureAllowed:false},null,2)+'\n');
+          }
+          fs.copyFileSync(path.join(app,'.astro/archive-render-receipt.json'),path.join(out,'build-activation-receipt.json'));
+          NODE
+      - name: Capture the actually absent feature on the fixed parent
+        working-directory: before
+        env:
+          FOLIO_RENDER_STAGE: before
+        run: ../harness/node_modules/.bin/playwright test --config "$FOLIO_RENDER_REPORT/before.config.mts"
+      - name: Verify actual rendering links copy scroll refresh and withheld states
+        env:
+          FOLIO_RENDER_STAGE: after
+        run: ../harness/node_modules/.bin/playwright test --config "$FOLIO_RENDER_REPORT/after.config.mts"
+      - name: Preserve both actual stages and their assertions
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: folio-render-pages-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ env.FOLIO_RENDER_REPORT }}
           if-no-files-found: error
           retention-days: 14
 
