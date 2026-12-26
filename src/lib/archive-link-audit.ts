@@ -39,7 +39,9 @@ function localCandidate(href: string, base?: URL): URL | null {
 
 function sourceKey(url: URL): string {
   const pathname = url.pathname.replace(/%[\da-f]{2}/giu, part => part.toUpperCase());
-  return url.origin + (pathname.replace(/\/$/u, "") || "/");
+  // The route plan may create local aliases. The source catalog still owns
+  // each path exactly, including any trailing slash.
+  return url.origin + pathname;
 }
 
 function assetState(asset: { bodyIncluded: boolean; mediaType: string | null }): AssetState {
@@ -129,6 +131,9 @@ export function auditArchiveLinks(
     }
     if (result === null) return { ...row, state: "ambiguous" as const };
     if (result.kind === "asset") {
+      // A source fragment may denote an SVG view or media segment. The
+      // catalog validates neither and does not authorize dropping it.
+      if (reference.href.includes("#")) return { ...row, state: "fragment-review" as const };
       return { ...row, state: result.state, assetId: result.id };
     }
     if (!result.localPath) return { ...row, state: "target-not-included" as const };

@@ -9,7 +9,11 @@ const svg = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="1" heigh
 const audio = Buffer.from("Synthetic bytes standing in for an audio MIME declaration.");
 const hash = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
 
-function fixture({ collide = false, unauthorized = false, invalidAssetHost = false } = {}) {
+function fixture({
+  assetCatalogPath = "/media/notes.txt",
+  unauthorized = false,
+  invalidAssetHost = false,
+} = {}) {
   const objects = [
     { id: "doc-entry", path: "/posts/entry/", bytes: original, type: "text/plain" },
     { id: "doc-lesson", path: "/posts/lesson/", bytes: original, type: "text/plain" },
@@ -19,7 +23,7 @@ function fixture({ collide = false, unauthorized = false, invalidAssetHost = fal
     { id: "asset-omitted", path: "/media/absent.png", bytes: null, type: null },
     {
       id: "asset-unlinked",
-      path: collide ? "/posts/lesson" : "/media/notes.txt",
+      path: assetCatalogPath,
       bytes: original,
       type: "text/plain",
     },
@@ -147,11 +151,11 @@ test("audits every asset, including unreferenced and catalog-only records, witho
 test("resolves only granted planned routes and known anchors", () => {
   const { files, pin } = fixture();
   const report = auditArchiveLinks(files, pin, [
-    ref("../lesson#question-q-audit"),
+    ref("../lesson/#question-q-audit"),
     ref(host + "/posts/lesson/"),
     ref("#question-q-audit", "doc-lesson"),
-    ref("../lesson#unknown"),
-    ref("../catalog-only"),
+    ref("../lesson/#unknown"),
+    ref("../catalog-only/"),
     ref("../lesson", "doc-omitted"),
     ref("../lesson", "noncatalog-id"),
     ref("../lesson?feature=private"),
@@ -186,7 +190,7 @@ test("resolves only granted planned routes and known anchors", () => {
 });
 
 test("refuses ambiguous source locators across document and asset identities", () => {
-  const { files, pin } = fixture({ collide: true });
+  const { files, pin } = fixture({ assetCatalogPath: "/posts/lesson/" });
   const result = auditArchiveLinks(files, pin, [ref("../lesson/#question-q-audit")]);
   assert.equal(result.links[0]!.state, "ambiguous");
   assert.ok(!("plannedUrl" in result.links[0]!));
@@ -225,6 +229,34 @@ test("holds malformed and non-HTTPS links without copying submitted values", () 
     cases.map(() => "malformed-reference")
   );
   assert.ok(!JSON.stringify(result).includes("mailto:"));
+});
+
+test("separates source path spellings and holds fragment-qualified assets", () => {
+  const { files, pin } = fixture({ assetCatalogPath: "/posts/lesson" });
+  const report = auditArchiveLinks(files, pin, [
+    ref("../lesson/#question-q-audit"),
+    ref("../lesson"),
+    ref("/media/outline.svg/"),
+    ref("/media/outline.svg#unverified-view"),
+    ref("/media/outline.svg#"),
+    ref("/media/outline.svg"),
+  ]);
+  assert.deepEqual(
+    report.links.map(row => row.state),
+    [
+      "planned-document",
+      "media-validation-pending",
+      "missing",
+      "fragment-review",
+      "fragment-review",
+      "svg-sanitization-pending",
+    ]
+  );
+  assert.equal(
+    report.assets.find(row => row.assetId === "asset-unlinked")!.sourceUrlStatus,
+    "indexed"
+  );
+  assert.ok(!JSON.stringify(report).includes("unverified-view"));
 });
 
 test("keeps an unindexable asset locator and sparse source evidence in the audit", () => {
