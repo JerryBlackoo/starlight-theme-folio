@@ -77,7 +77,11 @@ test("F011 real category navigation preserves child, overlap, empty and unclassi
   await page.goto("/");
   await choosePalette(page, palette(testInfo));
   const overview = page.locator("#folio-home-categories-heading");
-  await overview.scrollIntoViewIfNeeded();
+  // Align the feature heading, even when only its last line was already inside
+  // the viewport. A viewport capture must show the category cards themselves.
+  await overview.evaluate(node => node.scrollIntoView({ block: "start", behavior: "instant" }));
+  await expect.poll(async () => (await overview.boundingBox())?.y).toBeLessThan(150);
+  await expect(overview).toBeInViewport();
   if (mode !== "available") {
     await expect(page.locator("[data-folio-root-category]")).toHaveCount(0);
     await expect(page.locator("[data-folio-category]")).toHaveCount(0);
