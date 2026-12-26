@@ -57,6 +57,12 @@
 
 失败与修正记录均保留：分类导航初次采样早于 URL 变化，随后等待实际路由再断言；一个分类筛选定位器因可访问名称中缺空格而未匹配，修正前没有点击。菜单和快捷键的焦点/隐藏缺口仍开放，不能以导航成功代替。最终返回首页并保留灰色；没有导出文章正文、题面、学习记录或备份。
 
+#### 外观与阅读设置复测：`F001-CLOUD-06`
+
+2026-12-26，在独立云浏览器中打开实际标签页 `/tags/2027考研/`；视口 1353 × 930 CSS px，初始主题为灰色。准确步骤：点击页头右上方「外观与阅读设置（当前主题：灰色）」；展开后核对背景色、页面布局、顶部区域、表格显示、字体、字号、段落间距及答案默认显示等可见控件；点击「绿色」；观察页面背景变为浅绿色且触发器标签更新为「当前主题：绿色」；刷新页面，触发器仍显示绿色；再次展开并点击「恢复默认」，观察灰色选项恢复选中、触发器显示灰色。未操作其余控件，亦未提交或读取学习记录。
+
+稳定截图指纹：SHA-256 `02514b89af9477890e0b8a143583ba0867825d0e0079a558092f2efb7664f5d3`（PNG，130631 bytes；设置面板与页面外观截图）。原图只留在私有证据空间。该图仅记录这次设置交互，不构成完整页面视觉基线或本地实现对照；其它控件没有实测。
+
 ## 首页、导航与检索
 
 | 功能与任务 | 路由或拟议测试环境 | 参考状态 | 证据 | 观察或待执行检查 | 后备方案 |
@@ -81,7 +87,7 @@
 | [`F-015.article`](https://github.com/JerryBlackoo/starlight-theme-folio/issues/16) | `/posts/{article}/` | `LINK_OR_INDEX_ONLY` | F001-REF-08 | 打开长文，按目录锚点跳转，折叠侧栏后检查滚动位置与遮挡。 | 用多级标题和长标题检查桌面三栏与窄屏抽屉。 |
 | [`F-016.popover`](https://github.com/JerryBlackoo/starlight-theme-folio/issues/17) | `/`、`/posts/` | `OBSERVED_INTERACTION` | F001-REF-05 + F001-CLOUD-04 | 本轮点击打开设置，按 `Esc` 关闭后弹层不可见，焦点回到触发器。键盘打开与浮层互斥仍待测试。 | 在隔离浏览器中复测，保留用户设置。 |
 | [`F-016.theme`](https://github.com/JerryBlackoo/starlight-theme-folio/issues/17) | `/`、`/posts/` | `OBSERVED_INTERACTION` | IDX-01 + F001-CLOUD-01～04 | 本轮逐一切换四色并查看稳定局部图；深色刷新和切页保持，最后恢复灰色。米色内部值实际为 `light`。其余逐色持久化仍待测试。 | 逐色记录缺失的状态，不用系统主题代替。 |
-| [`F-016.layout`](https://github.com/JerryBlackoo/starlight-theme-folio/issues/17) | `/posts/{article}/` | `LINK_OR_INDEX_ONLY` | IDX-01 | 分别测试宽度、布局、顶部区域、表格三态、字体、字号和段距的改变、重载与重置。 | 用同一篇合成长文逐项截图，未测量的默认值保持未知。 |
+| [`F-016.layout`](https://github.com/JerryBlackoo/starlight-theme-folio/issues/17) | `/posts/{article}/` | `OBSERVED_UI` | IDX-01 + F001-CLOUD-06 | 实际展开设置面板并观察到布局、顶部区域、表格三态、字体、字号、段距及答案默认状态控件；仅测试绿色切换、刷新保持与恢复默认。其他设置的改变、刷新和重置行为未测。 | 用同一篇合成长文逐项截图，未测量的默认值保持未知。 |
 | [`F-009.math`](https://github.com/JerryBlackoo/starlight-theme-folio/issues/10) | `/posts/{article}/` | `NOT_TESTED` | — | 打开含公式、中文、矩阵和嵌套答案的文章，展开答案检查截断及原式保真。 | 在本地用合成公式比对原始 LaTeX 和 MathML。 |
 | [`F-010.assets`](https://github.com/JerryBlackoo/starlight-theme-folio/issues/11) | `/posts/{article}/` | `NOT_TESTED` | — | 打开图片、附件及内部链接，核对加载状态、路径和许可。 | 无许可时只测获准的来源链接，记录缺件。 |
 | [`F-032.print`](https://github.com/JerryBlackoo/starlight-theme-folio/issues/33) | `/posts/{article}/` | `NOT_TESTED` | — | 进入打印预览，核对五个模式下分页、答案附录、长表格与公式，检查普通页 `Ctrl+P`。 | 仅导出合成试卷，受限内容不打印。 |
