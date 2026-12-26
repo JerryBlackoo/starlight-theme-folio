@@ -195,9 +195,15 @@ test("F011 integrated homepage hero and real activity destinations", async ({ pa
   });
   if (geometry.width > 768) expect(geometry.panelLeft).toBeGreaterThanOrEqual(geometry.introRight);
   else expect(geometry.panelTop).toBeGreaterThanOrEqual(geometry.introBottom);
-  await capture(page, testInfo, "F011.integrated-hero", "populated-home", { fullPage: false });
   const activityLinks = page.locator("[data-folio-home-feature]");
   await expect(activityLinks).toHaveCount(4);
+  if (geometry.width >= 1280) {
+    // The first pair of actual activity destinations must be visible before
+    // scrolling a representative desktop homepage, not moved for the screenshot.
+    await expect(activityLinks.nth(0)).toBeInViewport({ ratio: 0.5 });
+    await expect(activityLinks.nth(1)).toBeInViewport({ ratio: 0.5 });
+  }
+  await capture(page, testInfo, "F011.integrated-hero", "populated-home", { fullPage: false });
   expect(
     await activityLinks.evaluateAll(links => links.map(link => link.getAttribute("href")))
   ).toEqual(["/fixtures/reading/", "/categories/", "/search/", "/archives/"]);

@@ -96,6 +96,26 @@ const stats = [
     font-size: var(--sl-text-sm);
   }
 
+  @media (min-width: 48.0625rem) {
+    .folio-study-stats {
+      gap: 0.55rem;
+    }
+
+    .folio-study-stats h2 {
+      font-size: var(--sl-text-base);
+      line-height: 1.4;
+    }
+
+    .folio-study-stat {
+      padding: 0.6rem;
+    }
+
+    .folio-study-stat dt,
+    .folio-study-stats p {
+      line-height: 1.4;
+    }
+  }
+
   @media (max-width: 65rem) {
     .folio-study-stats-grid {
       grid-template-columns: repeat(2, minmax(0, 1fr));

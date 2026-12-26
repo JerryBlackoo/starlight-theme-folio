@@ -613,6 +613,34 @@ const introduction =
     font-size: 1.5rem;
   }
 
+  /* Keep the study landing page's principal activities within a desktop viewport.
+     Preserve the existing reading typography and the narrow-screen single column. */
+  @media (min-width: 48.0625rem) {
+    .folio-home {
+      margin-block-start: 1rem;
+    }
+
+    .folio-home .folio-home-hero {
+      align-items: start;
+    }
+
+    .folio-home-intro {
+      gap: 0.6rem;
+    }
+
+    .folio-home-intro h1 {
+      line-height: 1.15;
+    }
+
+    .folio-home-intro > p {
+      line-height: 1.4;
+    }
+
+    .folio-home-hero-actions > a {
+      line-height: 1.3;
+    }
+  }
+
   @media (max-width: 48rem) {
     .folio-home .folio-home-hero,
     .folio-home-feature-grid {
