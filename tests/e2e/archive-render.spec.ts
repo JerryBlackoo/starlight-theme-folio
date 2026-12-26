@@ -136,18 +136,65 @@ if (before) {
     // Enumerate the actual built index using Pagefind's public null-query API.
     // Search terms can yield fuzzy matches in the existing reading sample, so
     // absence of an archive URL is the contract, not zero unrelated results.
-    const indexedUrls = await page.evaluate(async () => {
+    const indexRecords = await page.evaluate(async () => {
+      type RecordData = {
+        url: string;
+        content: string;
+        excerpt: string;
+        meta: Record<string, unknown>;
+        [key: string]: unknown;
+      };
       const bundle = "/pagefind/pagefind.js";
       const pagefind = await import(bundle);
       await pagefind.init();
       const result = await pagefind.search(null);
       if (result.results.length > 64) throw new Error("Unexpected synthetic index size");
-      const pages: { url: string }[] = await Promise.all(
-        result.results.map((row: { data: () => Promise<{ url: string }> }) => row.data())
+      const pages: RecordData[] = await Promise.all(
+        result.results.map((row: { data: () => Promise<RecordData> }) => row.data())
       );
-      return pages.map(row => new URL(row.url, location.origin).pathname).sort();
+      return pages;
     });
+    // Keep complete raw records before asserting, including on a rejected run.
+    await testInfo.attach("built-search-index-raw-records", {
+      body: Buffer.from(JSON.stringify(indexRecords, null, 2)),
+      contentType: "application/json",
+    });
+    console.log("F009_INDEX_RECORDS_JSON", JSON.stringify(indexRecords));
+    for (const record of indexRecords) {
+      expect(typeof record.url).toBe("string");
+      expect(typeof record.content).toBe("string");
+      expect(typeof record.excerpt).toBe("string");
+      expect(record.meta).toBeTruthy();
+      expect(typeof record.meta).toBe("object");
+    }
+    const indexedUrls = indexRecords
+      .map(row => new URL(row.url, "http://127.0.0.1:4173").pathname)
+      .sort();
     expect(indexedUrls).toEqual(["/fixtures/reading/"]);
+    const indexedPayload = JSON.stringify(indexRecords)
+      .replace(/<[^>]*>/gu, "")
+      .replace(/\\[nrt]/gu, " ")
+      .replace(/\s+/gu, " ")
+      .toLowerCase();
+    expect(indexedPayload).toContain("what is the sum of two and three");
+    for (const excluded of [
+      receipt.pin.manifestSha256,
+      "0f8769a3e8e61c4680b662c01f00cd8311d08f2a0aa827438e45799fb9ee5dfd",
+      "a683f1098b8614832fa0938293991e3554e3c55fc217b80d9620d11669362c98",
+      "Arithmetic and matrix notes",
+      "This is an original note, not a registered exercise.",
+      "The source stays readable as code; no diagram script is loaded.",
+      "Original observation note.",
+      "two asterisks",
+      "No registered questions are supplied for this note.",
+      "This body must not be rendered without its parse grant.",
+      "Compute two plus three.",
+      "Answer: five.",
+      "const add =",
+      "flowchart LR",
+    ]) {
+      expect(indexedPayload).not.toContain(excluded.toLowerCase());
+    }
     const queryChecks = [];
     for (const query of [
       "original-render-v1",
