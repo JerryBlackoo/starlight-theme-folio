@@ -105,7 +105,9 @@ try {
     "synthetic-attempt-2"
   );
   assert.equal(replay.mistakes.find(x => x.contentRevision === "rev-2").state, "open");
-  process.stdout.write("PASS: real Chromium IndexedDB save, duplicate id, conflict rejection, reload, revision scope and mistake state\n");
+  process.stdout.write(
+    "PASS: real Chromium IndexedDB save, duplicate id, conflict rejection, reload, revision scope and mistake state\n"
+  );
 } finally {
   await context.close();
   await browser.close();
