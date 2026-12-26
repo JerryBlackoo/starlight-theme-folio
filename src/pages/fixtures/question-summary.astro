@@ -1,0 +1,17 @@
+---
+import StarlightPage from "@astrojs/starlight/components/StarlightPage.astro";
+import AnswerSummary from "../../components/AnswerSummary.astro";
+---
+
+<StarlightPage
+  frontmatter={{
+    title: "Answer card practice sample",
+    description: "An original question progress card, source responses and question navigation.",
+    pagefind: false,
+    prev: false,
+    next: false,
+    head: [{ tag: "meta", attrs: { name: "robots", content: "noindex, nofollow" } }],
+  }}
+>
+  <AnswerSummary />
+</StarlightPage>
