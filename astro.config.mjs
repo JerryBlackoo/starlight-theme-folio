@@ -32,6 +32,8 @@ export default defineConfig({
           mindmap: true,
           categories: {
             tree: [{ path: "fixtures", name: "Synthetic samples" }],
+            // The app reserves /mistakes/ for its local aggregate, not document content.
+            skipTopLevel: ["mistakes"],
             onUncategorized: "error",
           },
           nav: learningHeaderLinks,
