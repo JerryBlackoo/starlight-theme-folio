@@ -1,0 +1,214 @@
+---
+import PracticeModeSwitch from "./PracticeModeSwitch.astro";
+import { createBasicPracticeRecords, PRACTICE_RESPONSE_LIMIT } from "../lib/practice-attempt";
+const records = createBasicPracticeRecords();
+---
+
+<div class="folio-practice not-content" data-folio-practice-root data-pagefind-ignore>
+  <PracticeModeSwitch mode="practice" />
+  <p class="folio-practice-note">
+    Original teaching examples. This practice mode compares your response with the supplied source
+    answer without grading or executing it. Responses are cleared on reload or exit.
+  </p>
+
+  <section class="folio-practice-progress" aria-label="Practice progress">
+    <div>
+      <strong>Practice mode</strong>
+      <span role="status" aria-live="polite" data-folio-practice-progress
+        >0 / {records.length} submitted</span
+      >
+    </div>
+    <button type="button" data-folio-practice-reset disabled>Reset session</button>
+  </section>
+
+  {
+    records.map((record, index) => (
+      <form
+        class="folio-practice-card"
+        aria-labelledby={record.id}
+        data-folio-practice-question={record.id}
+        data-folio-practice-revision={record.questionRevision}
+        data-phase="idle"
+      >
+        <div class="folio-practice-card-head">
+          <h2 id={record.id}>Question {index + 1}</h2>
+          <span class="folio-practice-badge">
+            {record.questionType === "fill-blank" ? "Fill in" : "Written response"}
+          </span>
+        </div>
+        <p class="folio-practice-prompt">{record.prompt}</p>
+        <label for={`${record.id}-response`}>Your response</label>
+        <textarea
+          id={`${record.id}-response`}
+          data-folio-practice-input
+          maxlength={PRACTICE_RESPONSE_LIMIT}
+          rows={3}
+          disabled
+          autocomplete="off"
+          spellcheck="false"
+        />
+        <div class="folio-practice-actions">
+          <button type="submit" data-folio-practice-submit disabled>
+            Submit
+          </button>
+          <button type="button" data-folio-practice-retry disabled>
+            Retry
+          </button>
+          <p role="status" aria-live="polite" data-folio-practice-state>
+            Not submitted.
+          </p>
+        </div>
+        <section
+          class="folio-practice-answer"
+          data-folio-practice-answer
+          hidden
+          aria-label="Source answer"
+        >
+          <strong>Source answer (self-review)</strong>
+          <p data-folio-practice-answer-text />
+          <div data-folio-practice-analysis hidden>
+            <strong>Source explanation</strong>
+            <p data-folio-practice-analysis-text />
+          </div>
+        </section>
+      </form>
+    ))
+  }
+</div>
+
+<script>
+  import "../lib/practice-runtime.ts";
+</script>
+<style>
+  .folio-practice {
+    display: grid;
+    gap: 1rem;
+    min-width: 0;
+    color: var(--folio-fg);
+  }
+  .folio-practice :is(p, h2, strong) {
+    margin: 0 !important;
+  }
+  .folio-practice-note {
+    color: var(--folio-muted);
+    font-size: var(--sl-text-sm);
+    line-height: 1.5;
+  }
+  .folio-practice-progress {
+    display: flex;
+    gap: 1rem;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0.75rem;
+    border: 1px solid var(--folio-border);
+    border-radius: 0.7rem;
+    background: var(--folio-surface);
+  }
+  .folio-practice-progress > div {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0.6rem;
+  }
+  .folio-practice-progress span,
+  .folio-practice-badge {
+    color: var(--folio-muted);
+    font-size: var(--sl-text-sm);
+  }
+  .folio-practice-card {
+    display: grid;
+    gap: 0.75rem;
+    padding: 1rem;
+    border: 1px solid var(--folio-border);
+    border-radius: 0.75rem;
+    min-width: 0;
+    background: var(--folio-surface);
+  }
+  .folio-practice-card-head {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.65rem;
+    align-items: baseline;
+  }
+  .folio-practice-card h2 {
+    font-size: var(--sl-text-h4);
+    line-height: 1.3;
+  }
+  .folio-practice-prompt {
+    overflow-wrap: anywhere;
+    line-height: 1.5;
+    white-space: pre-wrap;
+  }
+  .folio-practice-card label {
+    font-size: var(--sl-text-sm);
+    font-weight: 600;
+  }
+  .folio-practice-card textarea {
+    display: block;
+    width: 100%;
+    min-width: 0;
+    min-height: 5.5rem;
+    padding: 0.65rem;
+    border: 1px solid var(--folio-border);
+    border-radius: 0.5rem;
+    background: var(--sl-color-black);
+    color: var(--folio-fg);
+    font: inherit;
+    line-height: 1.4;
+    resize: vertical;
+    box-sizing: border-box;
+  }
+  .folio-practice-actions {
+    display: flex;
+    gap: 0.5rem;
+    flex-wrap: wrap;
+    align-items: center;
+  }
+  .folio-practice-actions p {
+    color: var(--folio-muted);
+    font-size: var(--sl-text-sm);
+  }
+  .folio-practice button {
+    font: inherit;
+    font-size: var(--sl-text-sm);
+    min-height: 2.5rem;
+    padding: 0.45rem 0.8rem;
+    border: 1px solid var(--folio-border);
+    border-radius: 0.5rem;
+    background: var(--folio-surface);
+    color: var(--folio-fg);
+    cursor: pointer;
+  }
+  .folio-practice button[type="submit"]:not(:disabled) {
+    color: var(--folio-accent-fg);
+    border-color: var(--folio-accent);
+    background: var(--folio-accent);
+  }
+  .folio-practice :is(button, textarea):focus-visible {
+    outline: 2px solid var(--folio-accent);
+    outline-offset: 3px;
+  }
+  .folio-practice button:disabled {
+    opacity: 0.55;
+    cursor: default;
+  }
+  .folio-practice-answer {
+    display: grid;
+    gap: 0.5rem;
+    border-inline-start: 3px solid var(--folio-accent);
+    padding: 0.65rem;
+    background: color-mix(in srgb, var(--folio-accent) 8%, var(--folio-surface));
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
+    line-height: 1.5;
+  }
+  .folio-practice [hidden] {
+    display: none !important;
+  }
+  @media print {
+    .folio-practice {
+      display: none;
+    }
+  }
+</style>
