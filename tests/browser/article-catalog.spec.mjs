@@ -5,14 +5,14 @@ test("articles, pagination, tags and archive navigation", async ({ page }, info)
   const catalog = page.locator(".folio-articles-shell");
   await expect(catalog.getByRole("heading", { name: "Articles", exact: true })).toBeVisible();
   await expect(catalog.locator("[data-folio-articles-summary]")).toContainText(
-    "10 articles • Showing 1–2"
+    "11 articles • Showing 1–2"
   );
   const items = catalog.locator(".folio-day-link");
   await expect(items).toHaveCount(2);
   await expect(items.nth(0)).toContainText("Reading sample");
   await expect(items.nth(1)).toContainText("Dated reading note");
   await expect(catalog.getByRole("navigation", { name: "Article pages" })).toContainText(
-    "Page 1 of 5"
+    "Page 1 of 6"
   );
   await page.screenshot({ path: info.outputPath("articles.png"), fullPage: true });
   await catalog.getByRole("link", { name: "Next", exact: true }).click();
@@ -36,7 +36,7 @@ test("articles, pagination, tags and archive navigation", async ({ page }, info)
   await expect(tag).toBeVisible();
 
   await page.goto("/archives/");
-  await expect(page.locator(".folio-archives-shell .folio-day-link")).toHaveCount(10);
+  await expect(page.locator(".folio-archives-shell .folio-day-link")).toHaveCount(11);
   await expect(
     page.locator(".folio-archives-shell").getByText("Undated", { exact: true }).first()
   ).toBeVisible();
