@@ -1,0 +1,187 @@
+name: Archive media browser evidence
+
+on:
+  pull_request:
+    paths:
+      - "fixtures/archive-media-fixture.ts"
+      - "src/lib/archive-*.ts"
+      - "src/pages/archive-media/**"
+      - "src/pages/fixtures/archive-media/**"
+      - "tests/e2e/archive-media.spec.ts"
+      - ".github/workflows/archive-media-browser.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  media-pages:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: application
+    env:
+      ASTRO_TELEMETRY_DISABLED: "1"
+      FOLIO_MEDIA_REPORT: /tmp/folio-media-pages-${{ github.run_id }}-${{ github.run_attempt }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          path: application
+      - uses: actions/checkout@v4
+        with:
+          ref: 43ebf05d4343fc6367e550e318669e237d790084
+          path: before
+      - uses: actions/checkout@v4
+        with:
+          ref: 5ddcf75ae142aec851d478121a8789b47d8fe6da
+          path: harness
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.4.4"
+      - name: Build the fixed parent
+        working-directory: before
+        run: |
+          bun install --frozen-lockfile
+          bun run build
+      - name: Verify the normal candidate build keeps the preview disabled
+        run: |
+          bun install --frozen-lockfile
+          bun run build
+          test ! -e dist/archive-media
+          test ! -e dist/fixtures/archive-media
+      - name: Build the opt-in synthetic media preview
+        env:
+          FOLIO_ARCHIVE_MEDIA_FIXTURE: "1"
+        run: |
+          bun run build
+          test "$(find dist/archive-media -type f | wc -l)" -eq 2
+          test -f dist/fixtures/archive-media/preview/index.html
+      - name: Install the reviewed browser harness
+        working-directory: harness
+        run: |
+          bun install --frozen-lockfile
+          bunx playwright install --with-deps chromium
+      - name: Bind the exact builds and original test to evidence
+        run: |
+          mkdir "$FOLIO_MEDIA_REPORT"
+          node --input-type=module <<'NODE'
+          import fs from "node:fs";
+          import path from "node:path";
+          import { pathToFileURL } from "node:url";
+          import { createHash } from "node:crypto";
+          import { execFileSync } from "node:child_process";
+
+          const app = process.cwd();
+          const root = process.env.GITHUB_WORKSPACE;
+          const harness = path.join(root, "harness");
+          const before = path.join(root, "before");
+          const out = process.env.FOLIO_MEDIA_REPORT;
+          const git = (cwd, ...args) => execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
+          const sha = value => createHash("sha256").update(value).digest("hex");
+          const expectedHarness = "5ddcf75ae142aec851d478121a8789b47d8fe6da";
+          const expectedBefore = "43ebf05d4343fc6367e550e318669e237d790084";
+          if (git(harness, "rev-parse", "HEAD") !== expectedHarness) throw Error("Wrong harness");
+          if (git(before, "rev-parse", "HEAD") !== expectedBefore) throw Error("Wrong parent");
+          const name = "tests/e2e/archive-media.spec.ts";
+          const original = fs.readFileSync(path.join(app, name));
+          fs.writeFileSync(path.join(harness, name), original);
+          if (!fs.readFileSync(path.join(harness, name)).equals(original)) {
+            throw Error("Browser test copy changed");
+          }
+          for (const [stage, cwd] of [["before", before], ["after", app]]) {
+            const folder = path.join(out, stage);
+            fs.mkdirSync(folder);
+            const config = [
+              "import base from " + JSON.stringify(pathToFileURL(path.join(harness, "playwright.config.ts")).href) + ";",
+              "export default {...base, testDir:" + JSON.stringify(path.join(harness, "tests/e2e")) + ",",
+              'testMatch:"archive-media.spec.ts", outputDir:' + JSON.stringify(path.join(folder, "tests")) + ",",
+              'reporter:[["list"],["json",{outputFile:' + JSON.stringify(path.join(folder, "results.json")) + '}]],',
+              "webServer:{...base.webServer,cwd:" + JSON.stringify(cwd) + "}};",
+            ].join("\n");
+            fs.writeFileSync(path.join(out, stage + ".config.mts"), config);
+            const fixtureInputs = [
+              "astro.config.mjs",
+              "fixtures/archive-media-fixture.ts",
+              "src/lib/archive-media-preview.ts",
+              "src/pages/archive-media/[file].ts",
+              "src/pages/fixtures/archive-media/[view].astro",
+              name,
+            ];
+            const hashes = stage === "after"
+              ? Object.fromEntries(fixtureInputs.map(file => [file, sha(fs.readFileSync(path.join(app, file)))]))
+              : null;
+            fs.writeFileSync(path.join(folder, "source.json"), JSON.stringify({
+              schemaVersion: 1,
+              featureId: "F010.media",
+              stage,
+              sourceCommit: git(cwd, "rev-parse", "HEAD"),
+              sourceTree: git(cwd, "rev-parse", "HEAD^{tree}"),
+              harnessCommit: expectedHarness,
+              fixtureHashes: hashes,
+              testSha256: sha(original),
+              configSha256: sha(config),
+              runId: process.env.GITHUB_RUN_ID,
+              runAttempt: process.env.GITHUB_RUN_ATTEMPT,
+              reference: {
+                status: "not-captured",
+                reason: "No admitted reference-site capture for the archive media view",
+              },
+              evidenceClass: "original-synthetic-fixture",
+              mergeAllowed: false,
+              issueClosureAllowed: false,
+            }, null, 2) + "\n");
+          }
+          NODE
+      - name: Capture the fixed parent before the feature
+        working-directory: before
+        env:
+          FOLIO_MEDIA_STAGE: before
+        run: ../harness/node_modules/.bin/playwright test --config "$FOLIO_MEDIA_REPORT/before.config.mts"
+      - name: Verify rendered media, an opened image and held state in all four views
+        env:
+          FOLIO_MEDIA_STAGE: after
+        run: ../harness/node_modules/.bin/playwright test --config "$FOLIO_MEDIA_REPORT/after.config.mts"
+      - name: Publish small contact sheets for independent inspection
+        if: success()
+        run: |
+          node --input-type=module <<'NODE'
+          import fs from "node:fs";
+          import path from "node:path";
+          import sharp from "sharp";
+
+          const evidence = process.env.FOLIO_MEDIA_REPORT;
+          const views = ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"];
+          for (const [stage, phase] of [["before", "before"], ["after", "ready"], ["after", "reloaded"]]) {
+            const names = fs.readdirSync(path.join(evidence, stage, "tests"), { recursive: true });
+            const images = names.filter(name => name.endsWith("/F010.media-" + phase + ".png"));
+            const inputs = await Promise.all(views.map(async view => {
+              const matches = images.filter(name => name.includes("-" + view + "/"));
+              if (matches.length !== 1) throw Error("Expected one original capture for " + view);
+              return sharp(path.join(evidence, stage, "tests", matches[0]))
+                .resize(285, 205, { fit: "contain", background: "#d7dce5" })
+                .toBuffer();
+            }));
+            const jpg = await sharp({
+              create: { width: 570, height: 410, channels: 3, background: "#d7dce5" },
+            })
+              .composite(inputs.map((input, index) => ({
+                input, left: (index % 2) * 285, top: Math.floor(index / 2) * 205,
+              })))
+              .jpeg({ quality: 67 })
+              .toBuffer();
+            fs.writeFileSync(path.join(evidence, phase + "-review.jpg"), jpg);
+            console.log("FOLIO_MEDIA_CONTACT_" + phase.toUpperCase() + "=" + jpg.toString("base64"));
+          }
+          NODE
+      - name: Preserve screenshots, traces and exact capture receipts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: folio-archive-media-pages-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ env.FOLIO_MEDIA_REPORT }}
+          if-no-files-found: error
+          retention-days: 14

@@ -5,11 +5,21 @@ on:
     paths:
       - "src/lib/archive-*.ts"
       - "tests/archive-*.test.ts"
+      - "fixtures/archive-media-fixture.ts"
+      - "src/pages/archive-media/**"
+      - "src/pages/fixtures/archive-media/**"
+      - "tests/e2e/archive-media.spec.ts"
+      - ".github/workflows/archive-media-browser.yml"
       - ".github/workflows/archive-link-audit.yml"
   pull_request:
     paths:
       - "src/lib/archive-*.ts"
       - "tests/archive-*.test.ts"
+      - "fixtures/archive-media-fixture.ts"
+      - "src/pages/archive-media/**"
+      - "src/pages/fixtures/archive-media/**"
+      - "tests/e2e/archive-media.spec.ts"
+      - ".github/workflows/archive-media-browser.yml"
       - ".github/workflows/archive-link-audit.yml"
 
 permissions:
@@ -43,7 +53,12 @@ jobs:
           src/lib/archive-link-audit.ts tests/archive-link-audit.test.ts tests/archive-svg-proof.test.ts tests/archive-media-release.test.ts
       - name: Check formatting and documentation
         run: |
-          bun run format:check
+          MEDIA_FILES='src/lib/archive-media-preview.ts fixtures/archive-media-fixture.ts tests/archive-media-release.test.ts src/pages/archive-media/[file].ts src/pages/fixtures/archive-media/[view].astro tests/e2e/archive-media.spec.ts src/README.md .github/workflows/archive-media-browser.yml'
+          if ! bun run format:check; then
+            node node_modules/prettier/bin/prettier.cjs --write $MEDIA_FILES
+            git --literal-pathspecs -c core.quotePath=false --no-pager diff -- $MEDIA_FILES
+            exit 1
+          fi
           bun run lint
           bun run check:docs
       - name: Check and build the original application
