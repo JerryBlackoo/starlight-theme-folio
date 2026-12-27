@@ -11,15 +11,25 @@ test("articles, pagination, tags and archive navigation", async ({ page }, info)
   const pagination = catalog.getByRole("navigation", { name: "Article pages" });
   const items = catalog.locator(".folio-day-link");
   await expect(catalog.getByRole("heading", { name: "Articles", exact: true })).toBeVisible();
-  await expect(summary).toHaveText(/^\d+ articles\s*• Showing 1–2$/);
-  const total = Number((await summary.innerText()).match(/^\d+/)[0]);
-  expect(total).toBeGreaterThan(2);
-  const lastPage = Math.ceil(total / 2);
-  const olderArticleRoutes = [
+  // Pin the original fixture inventory so both projections are independently checked.
+  const expectedArticles = [
+    "/fixtures/reading/",
+    "/fixtures/catalog-dated/",
     "/fixtures/catalog-archive-alpha/",
     "/fixtures/catalog-archive-beta/",
+    "/fixtures/catalog-undated/",
+    "/fixtures/practice/",
+    "/fixtures/question-bank/",
+    "/fixtures/question-search/",
+    "/fixtures/recitation/",
+    "/fixtures/specialty-adapters/",
+    "/fixtures/study-tools/",
+    "/fixtures/visual-study/",
+    "/fixtures/word-atlas/",
   ];
-  const allArticles = [];
+  const total = expectedArticles.length;
+  const lastPage = Math.ceil(total / 2);
+  const olderArticleRoutes = expectedArticles.slice(2, 4);
   const readHrefs = links =>
     links.evaluateAll(nodes => nodes.map(node => node.getAttribute("href")));
   const verifyViewport = async () => {
@@ -39,8 +49,7 @@ test("articles, pagination, tags and archive navigation", async ({ page }, info)
     );
     await expect(items).toHaveCount(end - start + 1);
     const hrefs = await readHrefs(items);
-    expect(hrefs.every(href => href?.startsWith("/"))).toBe(true);
-    allArticles.push(...hrefs);
+    expect(hrefs).toEqual(expectedArticles.slice(start - 1, end));
     await verifyViewport();
 
     if (number === 1) {
@@ -50,6 +59,8 @@ test("articles, pagination, tags and archive navigation", async ({ page }, info)
         "aria-disabled",
         "true"
       );
+      await expect(pagination.getByRole("link", { name: "Previous", exact: true })).toHaveCount(0);
+      await expect(pagination.getByText("Previous", { exact: true })).toHaveJSProperty("tabIndex", -1);
       await capture(page, info, "F014-ARTICLES", "first", { fullPage: false });
     }
     if (number === 2) {
@@ -59,7 +70,7 @@ test("articles, pagination, tags and archive navigation", async ({ page }, info)
       await expect(page).toHaveURL(/\/posts\/$/);
       await expect(summary).toHaveText(total + " articles • Showing 1–2");
       await expect(pagination.locator('[aria-current="page"]')).toHaveText("Page 1 of " + lastPage);
-      expect(await readHrefs(items)).toEqual(allArticles.slice(0, 2));
+      expect(await readHrefs(items)).toEqual(expectedArticles.slice(0, 2));
       await verifyViewport();
       await capture(page, info, "F014-ARTICLES", "history-back", { fullPage: false });
 
@@ -85,14 +96,14 @@ test("articles, pagination, tags and archive navigation", async ({ page }, info)
         "aria-disabled",
         "true"
       );
+      await expect(pagination.getByRole("link", { name: "Next", exact: true })).toHaveCount(0);
+      await expect(pagination.getByText("Next", { exact: true })).toHaveJSProperty("tabIndex", -1);
       await capture(page, info, "F014-ARTICLES", "last", { fullPage: false });
     } else {
       await pagination.getByRole("link", { name: "Next", exact: true }).click();
     }
   }
 
-  expect(allArticles).toHaveLength(total);
-  expect(new Set(allArticles).size).toBe(total);
   await pagination.getByRole("link", { name: "Previous", exact: true }).click();
   await expect(page).toHaveURL(
     new RegExp(lastPage === 2 ? "/posts/$" : "/posts/" + (lastPage - 1) + "/$")
@@ -116,7 +127,7 @@ test("articles, pagination, tags and archive navigation", async ({ page }, info)
     await expect(yearLabels).toHaveText(["2026", "2025", "Undated"]);
     await expect(yearCounts).toHaveText(["2", "2", String(total - 4)]);
     await expect(archivedArticles).toHaveCount(total);
-    expect(await readHrefs(archivedArticles)).toEqual(allArticles);
+    expect(await readHrefs(archivedArticles)).toEqual(expectedArticles);
     await verifyViewport();
   };
   await verifyArchive();
