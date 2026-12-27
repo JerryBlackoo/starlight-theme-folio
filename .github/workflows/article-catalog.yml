@@ -55,6 +55,7 @@ jobs:
             yes) echo "viewport_review=populated" >> "$GITHUB_OUTPUT" ;;
             empty) echo "viewport_review=empty" >> "$GITHUB_OUTPUT" ;;
             archive) echo "viewport_review=archive" >> "$GITHUB_OUTPUT" ;;
+            tags) echo "viewport_review=tags" >> "$GITHUB_OUTPUT" ;;
             *) echo "viewport_review=no" >> "$GITHUB_OUTPUT" ;;
           esac
       - name: Preserve exact candidate identity before build
@@ -188,6 +189,11 @@ jobs:
             "archive-undated": /^\/archives\/$/,
             "archive-undated-open": /^\/fixtures\/catalog-undated\/$/,
             "archive-undated-restored": /^\/archives\/$/,
+            "tags-keyboard-index": /^\/tags\/$/,
+            "tags-keyboard-index-focused": /^\/tags\/$/,
+            "tags-keyboard-detail": /^\/tags\/study-catalog\/$/,
+            "tags-keyboard-detail-focused": /^\/tags\/study-catalog\/$/,
+            "tags-keyboard-restored": /^\/tags\/$/,
           };
           const emptyRoutes = {
             "empty-articles": /^\/posts\/$/,
@@ -313,7 +319,8 @@ jobs:
     if: >-
       needs.browser.outputs.viewport_review == 'populated' ||
       needs.browser.outputs.viewport_review == 'empty' ||
-      needs.browser.outputs.viewport_review == 'archive'
+      needs.browser.outputs.viewport_review == 'archive' ||
+      needs.browser.outputs.viewport_review == 'tags'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     strategy:
@@ -362,6 +369,13 @@ jobs:
             ],
             empty: ["empty-articles", "empty-archives", "empty-tags", "empty-restored"],
             archive: ["archive", "archive-undated", "archive-undated-open", "archive-undated-restored"],
+            tags: [
+              "tags-keyboard-index",
+              "tags-keyboard-index-focused",
+              "tags-keyboard-detail",
+              "tags-keyboard-detail-focused",
+              "tags-keyboard-restored",
+            ],
           };
           if (!Object.hasOwn(phases, scenario) ||
               fixture !== (scenario === "empty" ? "empty" : "populated")) {
