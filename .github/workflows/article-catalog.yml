@@ -15,6 +15,9 @@ on:
 permissions:
   contents: read
 
+env:
+  FOLIO_MASTHEAD_BASELINE: 8eca8caea95fc189f2cf6786a88a567d6e8c3e44
+
 jobs:
   browser:
     runs-on: ubuntu-latest
@@ -24,16 +27,23 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        fixture: [populated, empty]
+        fixture: [populated, empty, masthead-before]
     env:
       FOLIO_ARTICLE_FIXTURE: ${{ matrix.fixture }}
       FOLIO_ARTICLE_CANDIDATE: ${{ github.event.pull_request.head.sha || github.sha }}
+      FOLIO_ARTICLE_SCENARIO_CHECKOUT: ${{ matrix.fixture == 'masthead-before' && 'scenario' || 'application' }}
       ARTICLE_CATALOG_SPEC: ${{ matrix.fixture == 'empty' && 'article-empty.spec.mjs' || 'article-catalog.spec.mjs' }}
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          ref: ${{ matrix.fixture == 'masthead-before' && env.FOLIO_MASTHEAD_BASELINE || env.FOLIO_ARTICLE_CANDIDATE }}
           path: application
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        if: matrix.fixture == 'masthead-before'
+        with:
+          ref: ${{ env.FOLIO_ARTICLE_CANDIDATE }}
+          path: scenario
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
@@ -50,7 +60,7 @@ jobs:
         id: review_request
         shell: bash
         run: |
-          requested="$(git -C application show -s --format='%(trailers:key=Folio-Review-Viewport-PNG,valueonly)' HEAD)"
+          requested="$(git -C "$FOLIO_ARTICLE_SCENARIO_CHECKOUT" show -s --format='%(trailers:key=Folio-Review-Viewport-PNG,valueonly)' HEAD)"
           case "$requested" in
             yes) echo "viewport_review=populated" >> "$GITHUB_OUTPUT" ;;
             empty) echo "viewport_review=empty" >> "$GITHUB_OUTPUT" ;;
@@ -64,12 +74,13 @@ jobs:
           {
             echo "candidate=$(git -C application rev-parse HEAD)"
             echo "tree=$(git -C application rev-parse 'HEAD^{tree}')"
+            echo "scenario=$(git -C "$FOLIO_ARTICLE_SCENARIO_CHECKOUT" rev-parse HEAD)"
             echo "harness=$(git -C harness rev-parse HEAD)"
-            sha256sum application/astro.config.mjs "application/tests/browser/$ARTICLE_CATALOG_SPEC" \
-              application/src/content/docs/fixtures/catalog-archive-{alpha,beta}.md
+            sha256sum application/astro.config.mjs "$FOLIO_ARTICLE_SCENARIO_CHECKOUT/tests/browser/$ARTICLE_CATALOG_SPEC" \
+              application/src/content/docs/fixtures/catalog-archive-{alpha,beta}.md \
+              application/src/content/docs/fixtures/catalog-undated.md
             echo "fixture=original-public-synthetic"
             echo "fixture_variant=$FOLIO_ARTICLE_FIXTURE"
-            echo "profiles=desktop-light,desktop-dark,mobile-light,mobile-dark"
           } > "$RUNNER_TEMP/article-catalog/source.txt"
       - name: Build actual original application
         working-directory: application
@@ -87,7 +98,7 @@ jobs:
         shell: bash
         run: |
           mkdir -p "$RUNNER_TEMP/article-catalog"
-          cp "application/tests/browser/$ARTICLE_CATALOG_SPEC" harness/tests/e2e/article-catalog.spec.mjs
+          cp "$FOLIO_ARTICLE_SCENARIO_CHECKOUT/tests/browser/$ARTICLE_CATALOG_SPEC" harness/tests/e2e/article-catalog.spec.mjs
           cat > harness/article-catalog.config.mts <<'CONFIG'
           import base from "./playwright.config";
           import path from "node:path";
@@ -102,7 +113,13 @@ jobs:
           CONFIG
       - name: Open built pages and take representative screenshots
         working-directory: harness
-        run: bunx playwright test --config article-catalog.config.mts
+        shell: bash
+        run: |
+          projects=()
+          if [[ "$FOLIO_ARTICLE_FIXTURE" == masthead-before ]]; then
+            projects=(--project mobile-light --project mobile-dark)
+          fi
+          bunx playwright test --config article-catalog.config.mts "${projects[@]}"
       - name: Verify the article captures for each browser profile
         shell: bash
         run: |
@@ -128,7 +145,14 @@ jobs:
           const candidateCommit = git("application", "HEAD");
           const candidateTree = git("application", "HEAD^{tree}");
           const captureHarnessCommit = git("harness", "HEAD");
-          if (candidateCommit !== process.env.FOLIO_ARTICLE_CANDIDATE ||
+          const scenarioCommit = git(process.env.FOLIO_ARTICLE_SCENARIO_CHECKOUT, "HEAD");
+          const baseline = process.env.FOLIO_ARTICLE_FIXTURE === "masthead-before";
+          const expectedApplication = baseline
+            ? process.env.FOLIO_MASTHEAD_BASELINE
+            : process.env.FOLIO_ARTICLE_CANDIDATE;
+          if (candidateCommit !== expectedApplication ||
+              scenarioCommit !== process.env.FOLIO_ARTICLE_CANDIDATE ||
+              source.get("scenario") !== scenarioCommit ||
               source.get("candidate") !== candidateCommit ||
               source.get("tree") !== candidateTree ||
               source.get("harness") !== captureHarnessCommit ||
@@ -232,7 +256,7 @@ jobs:
               if (!match) continue;
               const data = JSON.parse(fs.readFileSync(path.join(folder, name), "utf8"));
               const phase = match[1];
-              const profile = profiles[data.project];
+              const profile = (!baseline || data.project.startsWith("mobile-")) && profiles[data.project];
               const route = profile && routesFor(data.project)[phase];
               const width = phase === compactPhase ? 320 : profile?.[0];
               const key = data.project + "/" + phase;
@@ -252,7 +276,7 @@ jobs:
               receipts.set(key, {
                 phase, profile: data.project, url: data.url,
                 file: dir.name + "/" + png, viewport: data.viewport, theme: data.theme, sha256,
-                candidateCommit, candidateTree, captureHarnessCommit, sourceReceiptSha256,
+                candidateCommit, candidateTree, scenarioCommit, captureHarnessCommit, sourceReceiptSha256,
                 paintProof: { ...proof, file: dir.name + "/" + proof.file },
                 ...(phase.startsWith("keyboard-")
                   ? { focusPaint: readFocusPaint(dir.name, folder, phase) }
@@ -261,6 +285,7 @@ jobs:
             }
           }
           for (const profile of Object.keys(profiles)) {
+            if (baseline && !profile.startsWith("mobile-")) continue;
             for (const phase of Object.keys(routesFor(profile))) {
               if (!receipts.has(profile + "/" + phase)) throw Error("Missing " + profile + "/" + phase);
             }
@@ -336,6 +361,11 @@ jobs:
         with:
           name: folio-article-catalog-${{ env.FOLIO_REVIEW_FIXTURE }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/article-viewport-review
+      - uses: actions/download-artifact@v4
+        if: needs.browser.outputs.viewport_review == 'archive' && startsWith(matrix.profile, 'mobile-')
+        with:
+          name: folio-article-catalog-masthead-before-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/article-masthead-before
       - name: Export verified original fixture viewports
         shell: bash
         run: |
@@ -345,22 +375,25 @@ jobs:
           import { createHash } from "node:crypto";
 
           const root = path.join(process.env.RUNNER_TEMP, "article-viewport-review");
-          const tests = path.join(root, "tests");
           const profile = process.env.FOLIO_REVIEW_PROFILE;
           const fixture = process.env.FOLIO_REVIEW_FIXTURE;
           const scenario = process.env.FOLIO_REVIEW_SCENARIO;
           const candidateCommit = process.env.FOLIO_ARTICLE_CANDIDATE;
           const hash = bytes => createHash("sha256").update(bytes).digest("hex");
-          const source = fs.readFileSync(path.join(root, "source.txt"));
-          const identity = new Map(source.toString("utf8").trim().split("\n")
-            .filter(line => /^[a-z_]+=/.test(line)).map(line => line.split("=", 2)));
-          if (identity.get("candidate") !== candidateCommit ||
-              identity.get("fixture") !== "original-public-synthetic" ||
-              identity.get("fixture_variant") !== fixture) {
-            throw Error("Unexpected source receipt for viewport review.");
-          }
-
-          const sourceSha256 = hash(source);
+          const readSource = (folder, variant, applicationCommit) => {
+            const source = fs.readFileSync(path.join(folder, "source.txt"));
+            const identity = new Map(source.toString("utf8").trim().split("\n")
+              .filter(line => /^[a-z_]+=/.test(line)).map(line => line.split("=", 2)));
+            if (identity.get("candidate") !== applicationCommit ||
+                identity.get("scenario") !== candidateCommit ||
+                identity.get("fixture") !== "original-public-synthetic" ||
+                identity.get("fixture_variant") !== variant) {
+              throw Error("Unexpected source receipt for viewport review.");
+            }
+            return {
+              folder, variant, applicationCommit, tree: identity.get("tree"), sourceSha256: hash(source),
+            };
+          };
           const phases = {
             populated: [
               "keyboard-first-next", "keyboard-middle-next",
@@ -377,21 +410,42 @@ jobs:
           if (scenario === "archive" && profile.startsWith("mobile-")) {
             keys.add("archive-undated-open-compact");
           }
-          const matrix = JSON.parse(fs.readFileSync(path.join(root, "article-capture-matrix.json"), "utf8"));
-          const matches = matrix.filter(frame => frame.profile === profile && keys.has(frame.phase));
-          if (matches.length !== keys.size || new Set(matches.map(frame => frame.phase)).size !== keys.size) {
-            throw Error("Missing or repeated viewport for " + fixture + "/" + profile);
+          const select = (source, phases) => {
+            const matrix = JSON.parse(fs.readFileSync(
+              path.join(source.folder, "article-capture-matrix.json"), "utf8"
+            ));
+            const matches = matrix.filter(frame => frame.profile === profile && phases.has(frame.phase));
+            if (matches.length !== phases.size || new Set(matches.map(frame => frame.phase)).size !== phases.size) {
+              throw Error("Missing or repeated viewport for " + source.variant + "/" + profile);
+            }
+            return matches.map(frame => ({ source, frame }));
+          };
+          const matches = select(readSource(root, fixture, candidateCommit), keys);
+          const compact = matches.find(({ frame }) => frame.phase === "archive-undated-open-compact");
+          if (compact) {
+            const folder = path.join(process.env.RUNNER_TEMP, "article-masthead-before");
+            const baseline = readSource(folder, "masthead-before", process.env.FOLIO_MASTHEAD_BASELINE);
+            const [before] = select(baseline, new Set([compact.frame.phase]));
+            if (before.frame.url !== compact.frame.url || before.frame.theme !== compact.frame.theme ||
+                before.frame.viewport.width !== 320 || compact.frame.viewport.width !== 320 ||
+                before.frame.viewport.height !== 844 || compact.frame.viewport.height !== 844 ||
+                before.frame.sha256 === compact.frame.sha256) {
+              throw Error("Expected distinct mastheads for the same route, viewport, and theme.");
+            }
+            matches.push(before);
           }
 
           let total = 0;
-          for (const frame of matches) {
+          for (const { source, frame } of matches) {
             const { phase, file, sha256, viewport } = frame;
+            const tests = path.join(source.folder, "tests");
             const location = path.resolve(tests, file);
             if (!location.startsWith(tests + path.sep) ||
                 path.basename(location) !== "F014-ARTICLES-" + phase + ".png" ||
-                frame.candidateCommit !== candidateCommit ||
-                frame.candidateTree !== identity.get("tree") ||
-                frame.sourceReceiptSha256 !== sourceSha256) {
+                frame.candidateCommit !== source.applicationCommit ||
+                frame.candidateTree !== source.tree ||
+                frame.scenarioCommit !== candidateCommit ||
+                frame.sourceReceiptSha256 !== source.sourceSha256) {
               throw Error("Mismatched viewport receipt: " + phase);
             }
             const bytes = fs.readFileSync(location);
@@ -402,13 +456,17 @@ jobs:
                 hash(bytes) !== sha256) {
               throw Error("Invalid original viewport bytes: " + phase);
             }
+            const state = source.variant === "masthead-before" ? "before"
+              : phase === "archive-undated-open-compact" || phase.startsWith("keyboard-") ? "after"
+              : "observed";
             const encoded = bytes.toString("base64");
             const chunkSize = 4096;
             const parts = Math.ceil(encoded.length / chunkSize);
             for (let part = 0; part < parts; part++) {
               console.log("FOLIO_VIEWPORT_PNG " + JSON.stringify({
-                fixture, profile, phase, file, sha256, width: viewport.width, height: viewport.height,
-                candidateCommit, state: phase.startsWith("keyboard-") ? "after" : "observed",
+                fixture: source.variant, profile, phase, file, sha256,
+                width: viewport.width, height: viewport.height,
+                candidateCommit: source.applicationCommit, scenarioCommit: candidateCommit, state,
                 part, parts, bytes: bytes.length,
                 data: encoded.slice(part * chunkSize, (part + 1) * chunkSize),
               }));

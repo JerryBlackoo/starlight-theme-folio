@@ -220,14 +220,15 @@ test("articles, pagination, tags and archive navigation", async ({ page }, info)
     .locator("[data-folio-header-root]")
     .getByRole("link", { name: "Learning Site Fixture", exact: true });
   await expect(siteTitle).toHaveAttribute("href", "/");
-  const verifyTitleFits = async () => {
+  const baseline = process.env.FOLIO_ARTICLE_FIXTURE === "masthead-before";
+  const verifyTitle = async () => {
     await page.evaluate(() => document.fonts.ready.then(() => undefined));
     await expect
       .poll(() =>
         siteTitle.evaluate(link => {
           const label = link.querySelector("span:not(.sr-only)");
           const wrapper = link.closest(".title-wrapper");
-          if (!label || !wrapper) return "Missing the title label or its wrapper";
+          if (!label || !wrapper) return { status: "missing title label or wrapper" };
           const labelBox = label.getBoundingClientRect();
           const wrapperBox = wrapper.getBoundingClientRect();
           const text = document.createRange();
@@ -240,8 +241,8 @@ test("articles, pagination, tags and archive navigation", async ({ page }, info)
               line.top < Math.max(labelBox.top, wrapperBox.top) - 1 ||
               line.bottom > Math.min(labelBox.bottom, wrapperBox.bottom) + 1
           );
-          if (lines.length > 0 && !clipped) return null;
           return {
+            status: lines.length === 0 ? "unpainted" : clipped ? "clipped" : "fits",
             width: window.innerWidth,
             font: getComputedStyle(label).font,
             label: labelBox.toJSON(),
@@ -250,17 +251,17 @@ test("articles, pagination, tags and archive navigation", async ({ page }, info)
           };
         })
       )
-      .toBeNull();
+      .toMatchObject({ status: baseline ? "clipped" : "fits" });
   };
   const viewport = page.viewportSize();
   if (viewport.width === 390) {
     await page.setViewportSize({ width: 320, height: viewport.height });
-    await verifyTitleFits();
+    await verifyTitle();
     await verifyViewport();
     await capture(page, info, "F014-ARTICLES", "archive-undated-open-compact", { fullPage: false });
     await page.setViewportSize(viewport);
   }
-  await verifyTitleFits();
+  await verifyTitle();
   await verifyViewport();
   await capture(page, info, "F014-ARTICLES", "archive-undated-open", { fullPage: false });
 
