@@ -103,3 +103,45 @@ test("Integrated study desk, practice, stable search and local note", async ({ p
     true
   );
 });
+
+test("F-014 tag index, selected articles, reload and Back", async ({ page }, info) => {
+  test.setTimeout(90_000);
+  await page.goto("/tags/");
+  await choosePalette(page, "gray");
+
+  const index = page.locator(".folio-tags-shell");
+  const tagLink = index.locator('a.folio-tag-pill[href="/tags/study-catalog/"]');
+  await expect(index.getByRole("heading", { level: 1, name: "Tags" })).toBeVisible();
+  await expect(tagLink.locator(".folio-tag-name")).toHaveText("study-catalog");
+  await expect(tagLink.locator(".folio-tag-count")).toHaveText("2");
+  await capture(page, info, "INTEGRATED-STUDY", "tags-index", { fullPage: false });
+
+  const detail = page.locator(".folio-tag-detail");
+  const articleLinks = detail.locator(".folio-tag-posts a.folio-day-link");
+  const verifyDetail = async () => {
+    await expect(page).toHaveURL(/\/tags\/study-catalog\/$/);
+    await expect(
+      detail.getByRole("heading", { level: 1, name: "Tag: study-catalog" })
+    ).toBeVisible();
+    await expect(
+      detail.locator(".folio-tag-meta").getByText("2 pages", { exact: true })
+    ).toBeVisible();
+    await expect(articleLinks).toHaveCount(2);
+    const hrefs = await articleLinks.evaluateAll(links =>
+      links.map(link => link.getAttribute("href")).sort()
+    );
+    expect(hrefs).toEqual(["/fixtures/catalog-dated/", "/fixtures/catalog-undated/"]);
+  };
+  await tagLink.click();
+  await verifyDetail();
+  await capture(page, info, "INTEGRATED-STUDY", "tags-detail", { fullPage: false });
+  await page.reload();
+  await verifyDetail();
+  await capture(page, info, "INTEGRATED-STUDY", "tags-reloaded", { fullPage: false });
+
+  await page.goBack();
+  await expect(page).toHaveURL(/\/tags\/$/);
+  await expect(index.getByRole("heading", { level: 1, name: "Tags" })).toBeVisible();
+  await expect(tagLink.locator(".folio-tag-count")).toHaveText("2");
+  await capture(page, info, "INTEGRATED-STUDY", "tags-back", { fullPage: false });
+});
