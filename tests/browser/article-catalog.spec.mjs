@@ -257,6 +257,7 @@ test("articles, pagination, tags and archive navigation", async ({ page }, info)
     await page.setViewportSize({ width: 320, height: viewport.height });
     await verifyTitleFits();
     await verifyViewport();
+    await capture(page, info, "F014-ARTICLES", "archive-undated-open-compact", { fullPage: false });
     await page.setViewportSize(viewport);
   }
   await verifyTitleFits();

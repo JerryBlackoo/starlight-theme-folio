@@ -196,6 +196,10 @@ jobs:
             "empty-restored": /^\/posts\/$/,
           };
           const routes = process.env.FOLIO_ARTICLE_FIXTURE === "empty" ? emptyRoutes : populatedRoutes;
+          const compactPhase = "archive-undated-open-compact";
+          const routesFor = profile => routes === populatedRoutes && profile.startsWith("mobile-")
+            ? { ...routes, [compactPhase]: populatedRoutes["archive-undated-open"] }
+            : routes;
           const receipts = new Map();
           let focusPairs = 0;
           const readFocusPaint = (dir, folder, phase) => {
@@ -229,17 +233,19 @@ jobs:
               const data = JSON.parse(fs.readFileSync(path.join(folder, name), "utf8"));
               const phase = match[1];
               const profile = profiles[data.project];
+              const route = profile && routesFor(data.project)[phase];
+              const width = phase === compactPhase ? 320 : profile?.[0];
               const key = data.project + "/" + phase;
               const png = name.replace(/\.json$/, ".png");
               const bytes = fs.readFileSync(path.join(folder, png));
               const sha256 = hash(bytes);
-              if (!profile || !routes[phase] || receipts.has(key) || data.phase !== phase ||
-                  !routes[phase].test(new URL(data.url).pathname) ||
-                  data.theme !== profile[2] || data.viewport.width !== profile[0] ||
+              if (!profile || !route || receipts.has(key) || data.phase !== phase ||
+                  !route.test(new URL(data.url).pathname) ||
+                  data.theme !== profile[2] || data.viewport.width !== width ||
                   data.viewport.height !== profile[1] || data.screenshot.area !== "viewport" ||
                   data.screenshot.name !== png || data.screenshot.sha256 !== sha256 ||
                   bytes.length < 24 || bytes.subarray(0, 8).toString("hex") !== "89504e470d0a1a0a" ||
-                  bytes.readUInt32BE(16) !== profile[0] || bytes.readUInt32BE(20) !== profile[1]) {
+                  bytes.readUInt32BE(16) !== width || bytes.readUInt32BE(20) !== profile[1]) {
                 throw Error("Invalid article screenshot: " + key);
               }
               const proof = verifyPaintProof(folder, data, png, sha256);
@@ -255,7 +261,7 @@ jobs:
             }
           }
           for (const profile of Object.keys(profiles)) {
-            for (const phase of Object.keys(routes)) {
+            for (const phase of Object.keys(routesFor(profile))) {
               if (!receipts.has(profile + "/" + phase)) throw Error("Missing " + profile + "/" + phase);
             }
           }
@@ -368,6 +374,9 @@ jobs:
             throw Error("Unexpected review scenario.");
           }
           const keys = new Set(phases[scenario]);
+          if (scenario === "archive" && profile.startsWith("mobile-")) {
+            keys.add("archive-undated-open-compact");
+          }
           const matrix = JSON.parse(fs.readFileSync(path.join(root, "article-capture-matrix.json"), "utf8"));
           const matches = matrix.filter(frame => frame.profile === profile && keys.has(frame.phase));
           if (matches.length !== keys.size || new Set(matches.map(frame => frame.phase)).size !== keys.size) {
