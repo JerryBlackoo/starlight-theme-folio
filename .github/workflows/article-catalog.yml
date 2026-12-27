@@ -42,7 +42,8 @@ jobs:
             echo "candidate=$(git -C application rev-parse HEAD)"
             echo "tree=$(git -C application rev-parse 'HEAD^{tree}')"
             echo "harness=$(git -C harness rev-parse HEAD)"
-            sha256sum application/tests/browser/article-catalog.spec.mjs
+            sha256sum application/tests/browser/article-catalog.spec.mjs \
+              application/src/content/docs/fixtures/catalog-archive-{alpha,beta}.md
             echo "fixture=original-public-synthetic"
             echo "profiles=desktop-light,desktop-dark,mobile-light,mobile-dark"
           } > "$RUNNER_TEMP/article-catalog/source.txt"
@@ -78,7 +79,7 @@ jobs:
       - name: Open built pages and take representative screenshots
         working-directory: harness
         run: bunx playwright test --config article-catalog.config.mts
-      - name: Verify the six article captures for each browser profile
+      - name: Verify the eight article captures for each browser profile
         shell: bash
         run: |
           node --input-type=module <<'NODE'
@@ -101,13 +102,15 @@ jobs:
             reloaded: /^\/posts\/2\/$/,
             last: /^\/posts\/(?:[2-9]|[1-9]\d+)\/$/,
             archive: /^\/archives\/$/,
+            "archive-older-open": /^\/fixtures\/catalog-archive-alpha\/$/,
+            "archive-restored": /^\/archives\/$/,
           };
           const receipts = new Map();
           for (const dir of fs.readdirSync(tests, { withFileTypes: true })) {
             if (!dir.isDirectory()) continue;
             const folder = path.join(tests, dir.name);
             for (const name of fs.readdirSync(folder)) {
-              const match = /^F014-ARTICLES-(first|history-back|history-forward|reloaded|last|archive)\.json$/.exec(name);
+              const match = /^F014-ARTICLES-(first|history-back|history-forward|reloaded|last|archive|archive-older-open|archive-restored)\.json$/.exec(name);
               if (!match) continue;
               const data = JSON.parse(fs.readFileSync(path.join(folder, name), "utf8"));
               const phase = match[1];

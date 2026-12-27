@@ -15,6 +15,10 @@ test("articles, pagination, tags and archive navigation", async ({ page }, info)
   const total = Number((await summary.innerText()).match(/^\d+/)[0]);
   expect(total).toBeGreaterThan(2);
   const lastPage = Math.ceil(total / 2);
+  const olderArticleRoutes = [
+    "/fixtures/catalog-archive-alpha/",
+    "/fixtures/catalog-archive-beta/",
+  ];
   const allArticles = [];
   const readHrefs = links =>
     links.evaluateAll(nodes => nodes.map(node => node.getAttribute("href")));
@@ -49,7 +53,7 @@ test("articles, pagination, tags and archive navigation", async ({ page }, info)
       await capture(page, info, "F014-ARTICLES", "first", { fullPage: false });
     }
     if (number === 2) {
-      await expect(items.first()).toContainText("Undated reading note");
+      expect(hrefs).toEqual(olderArticleRoutes);
 
       await page.goBack();
       await expect(page).toHaveURL(/\/posts\/$/);
@@ -72,6 +76,9 @@ test("articles, pagination, tags and archive navigation", async ({ page }, info)
       expect(await readHrefs(items)).toEqual(hrefs);
       await verifyViewport();
       await capture(page, info, "F014-ARTICLES", "reloaded", { fullPage: false });
+    }
+    if (number === 3) {
+      await expect(items.first()).toContainText("Undated reading note");
     }
     if (number === lastPage) {
       await expect(pagination.getByText("Next", { exact: true })).toHaveAttribute(
@@ -101,12 +108,37 @@ test("articles, pagination, tags and archive navigation", async ({ page }, info)
 
   await page.goto("/archives/");
   const archive = page.locator(".folio-archives-shell");
+  const archiveGroups = archive.locator(".folio-year-group");
   const archivedArticles = archive.locator(".folio-day-link");
-  await expect(archivedArticles).toHaveCount(total);
-  expect((await readHrefs(archivedArticles)).sort()).toEqual([...allArticles].sort());
-  await expect(archive.getByText("Undated", { exact: true }).first()).toBeVisible();
-  await verifyViewport();
+  const yearLabels = archiveGroups.locator(".folio-year-label");
+  const yearCounts = archiveGroups.locator(".folio-year-count");
+  const verifyArchive = async () => {
+    await expect(yearLabels).toHaveText(["2026", "2025", "Undated"]);
+    await expect(yearCounts).toHaveText(["2", "2", String(total - 4)]);
+    await expect(archivedArticles).toHaveCount(total);
+    expect(await readHrefs(archivedArticles)).toEqual(allArticles);
+    await verifyViewport();
+  };
+  await verifyArchive();
   await capture(page, info, "F014-ARTICLES", "archive", { fullPage: false });
+
+  const olderYear = archiveGroups.nth(1);
+  const olderPosts = olderYear.locator(".folio-day-link");
+  await expect(olderPosts).toHaveCount(2);
+  expect(await readHrefs(olderPosts)).toEqual(olderArticleRoutes);
+  await expect(olderYear.locator("time.folio-day-date")).toHaveAttribute("datetime", "2025-12-25");
+  await olderPosts.first().click();
+  await expect(page).toHaveURL(/\/fixtures\/catalog-archive-alpha\/$/);
+  await expect(
+    page.getByRole("heading", { name: "Foundations study note", exact: true })
+  ).toBeVisible();
+  await verifyViewport();
+  await capture(page, info, "F014-ARTICLES", "archive-older-open", { fullPage: false });
+
+  await page.goBack();
+  await expect(page).toHaveURL(/\/archives\/$/);
+  await verifyArchive();
+  await capture(page, info, "F014-ARTICLES", "archive-restored", { fullPage: false });
 
   await page
     .locator("footer.folio-footer")
