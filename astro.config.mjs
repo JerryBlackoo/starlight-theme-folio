@@ -10,6 +10,10 @@ import {
 
 import { learningReaderAppearance } from "./src/config/learning-reader-appearance.mjs";
 
+// The hosted browser variant exercises empty indices without changing the original fixture documents.
+const catalog =
+  process.env.FOLIO_ARTICLE_FIXTURE === "empty" ? { contentPrefix: "empty-catalog-fixture" } : true;
+
 export default defineConfig({
   site: "https://learning.example.invalid",
   scopedStyleStrategy: "where",
@@ -29,8 +33,8 @@ export default defineConfig({
           answers: true,
           print: true,
           search: "page",
-          archives: true,
-          tags: true,
+          archives: catalog,
+          tags: catalog,
           mindmap: true,
           categories: {
             tree: [{ path: "fixtures", name: "Synthetic samples" }],

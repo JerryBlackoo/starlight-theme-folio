@@ -3,10 +3,12 @@ name: Learning article catalog
 on:
   pull_request:
     paths:
+      - "astro.config.mjs"
       - "src/pages/posts/**"
       - "src/content/docs/fixtures/catalog-*"
       - "src/config/learning-navigation.mjs"
       - "tests/browser/article-catalog.spec.mjs"
+      - "tests/browser/article-empty.spec.mjs"
       - ".github/workflows/article-catalog.yml"
   workflow_dispatch:
 
@@ -17,6 +19,13 @@ jobs:
   browser:
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        fixture: [populated, empty]
+    env:
+      FOLIO_ARTICLE_FIXTURE: ${{ matrix.fixture }}
+      ARTICLE_CATALOG_SPEC: ${{ matrix.fixture == 'empty' && 'article-empty.spec.mjs' || 'article-catalog.spec.mjs' }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -42,9 +51,10 @@ jobs:
             echo "candidate=$(git -C application rev-parse HEAD)"
             echo "tree=$(git -C application rev-parse 'HEAD^{tree}')"
             echo "harness=$(git -C harness rev-parse HEAD)"
-            sha256sum application/tests/browser/article-catalog.spec.mjs \
+            sha256sum application/astro.config.mjs "application/tests/browser/$ARTICLE_CATALOG_SPEC" \
               application/src/content/docs/fixtures/catalog-archive-{alpha,beta}.md
             echo "fixture=original-public-synthetic"
+            echo "fixture_variant=$FOLIO_ARTICLE_FIXTURE"
             echo "profiles=desktop-light,desktop-dark,mobile-light,mobile-dark"
           } > "$RUNNER_TEMP/article-catalog/source.txt"
       - name: Build actual original application
@@ -63,7 +73,7 @@ jobs:
         shell: bash
         run: |
           mkdir -p "$RUNNER_TEMP/article-catalog"
-          cp application/tests/browser/article-catalog.spec.mjs harness/tests/e2e/article-catalog.spec.mjs
+          cp "application/tests/browser/$ARTICLE_CATALOG_SPEC" harness/tests/e2e/article-catalog.spec.mjs
           cat > harness/article-catalog.config.mts <<'CONFIG'
           import base from "./playwright.config";
           import path from "node:path";
@@ -79,7 +89,7 @@ jobs:
       - name: Open built pages and take representative screenshots
         working-directory: harness
         run: bunx playwright test --config article-catalog.config.mts
-      - name: Verify the eight article captures for each browser profile
+      - name: Verify the article captures for each browser profile
         shell: bash
         run: |
           node --input-type=module <<'NODE'
@@ -95,7 +105,7 @@ jobs:
             "mobile-light": [390, 844, "gray"],
             "mobile-dark": [390, 844, "dark"],
           };
-          const routes = {
+          const populatedRoutes = {
             first: /^\/posts\/$/,
             "history-back": /^\/posts\/$/,
             "history-forward": /^\/posts\/2\/$/,
@@ -105,12 +115,19 @@ jobs:
             "archive-older-open": /^\/fixtures\/catalog-archive-alpha\/$/,
             "archive-restored": /^\/archives\/$/,
           };
+          const emptyRoutes = {
+            "empty-articles": /^\/posts\/$/,
+            "empty-archives": /^\/archives\/$/,
+            "empty-tags": /^\/tags\/$/,
+            "empty-restored": /^\/posts\/$/,
+          };
+          const routes = process.env.FOLIO_ARTICLE_FIXTURE === "empty" ? emptyRoutes : populatedRoutes;
           const receipts = new Map();
           for (const dir of fs.readdirSync(tests, { withFileTypes: true })) {
             if (!dir.isDirectory()) continue;
             const folder = path.join(tests, dir.name);
             for (const name of fs.readdirSync(folder)) {
-              const match = /^F014-ARTICLES-(first|history-back|history-forward|reloaded|last|archive|archive-older-open|archive-restored)\.json$/.exec(name);
+              const match = /^F014-ARTICLES-([a-z-]+)\.json$/.exec(name);
               if (!match) continue;
               const data = JSON.parse(fs.readFileSync(path.join(folder, name), "utf8"));
               const phase = match[1];
@@ -119,7 +136,7 @@ jobs:
               const png = name.replace(/\.json$/, ".png");
               const bytes = fs.readFileSync(path.join(folder, png));
               const sha256 = createHash("sha256").update(bytes).digest("hex");
-              if (!profile || receipts.has(key) || data.phase !== phase ||
+              if (!profile || !routes[phase] || receipts.has(key) || data.phase !== phase ||
                   !routes[phase].test(new URL(data.url).pathname) ||
                   data.theme !== profile[2] || data.viewport.width !== profile[0] ||
                   data.viewport.height !== profile[1] || data.screenshot.area !== "viewport" ||
@@ -144,7 +161,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: folio-article-catalog-${{ github.run_id }}-${{ github.run_attempt }}
+          name: folio-article-catalog-${{ matrix.fixture }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: |
             ${{ runner.temp }}/article-catalog/source.txt
             ${{ runner.temp }}/article-catalog/results.json
