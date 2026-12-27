@@ -181,6 +181,29 @@ jobs:
           };
           const routes = process.env.FOLIO_ARTICLE_FIXTURE === "empty" ? emptyRoutes : populatedRoutes;
           const receipts = new Map();
+          let focusPairs = 0;
+          const readFocusPaint = (dir, folder, phase) => {
+            const readClip = state => {
+              const file = "pagination-focus/" + phase + "-" + state + ".png";
+              const original = fs.readFileSync(path.join(folder, file));
+              if (original.length < 24 ||
+                  original.subarray(0, 8).toString("hex") !== "89504e470d0a1a0a") {
+                throw Error("Invalid pagination focus crop: " + file);
+              }
+              return {
+                file: dir + "/" + file, sha256: hash(original),
+                width: original.readUInt32BE(16), height: original.readUInt32BE(20),
+              };
+            };
+            const before = readClip("before");
+            const after = readClip("after");
+            if (!before.width || !before.height || before.width !== after.width ||
+                before.height !== after.height || before.sha256 === after.sha256) {
+              throw Error("Expected a paint change inside the same focus target: " + phase);
+            }
+            focusPairs++;
+            return { before, after };
+          };
           for (const dir of fs.readdirSync(tests, { withFileTypes: true })) {
             if (!dir.isDirectory()) continue;
             const folder = path.join(tests, dir.name);
@@ -209,6 +232,9 @@ jobs:
                 file: dir.name + "/" + png, viewport: data.viewport, theme: data.theme, sha256,
                 candidateCommit, candidateTree, captureHarnessCommit, sourceReceiptSha256,
                 paintProof: { ...proof, file: dir.name + "/" + proof.file },
+                ...(phase.startsWith("keyboard-")
+                  ? { focusPaint: readFocusPaint(dir.name, folder, phase) }
+                  : {}),
               });
             }
           }
@@ -221,6 +247,7 @@ jobs:
             JSON.stringify([...receipts.values()], null, 2) + "\n");
           console.log("Verified " + receipts.size +
             " original captures, repeated paint hashes and separate candidate/harness identities.");
+          console.log("Verified " + focusPairs + " matched before-and-after keyboard focus crop pairs.");
           NODE
       - uses: actions/upload-artifact@v4
         if: always()
@@ -233,5 +260,6 @@ jobs:
             ${{ runner.temp }}/article-catalog/tests/*/F014-ARTICLES-*.json
             ${{ runner.temp }}/article-catalog/tests/*/F014-ARTICLES-*.png
             ${{ runner.temp }}/article-catalog/tests/*/capture-attempts/F014-ARTICLES-*/**
+            ${{ runner.temp }}/article-catalog/tests/*/pagination-focus/*.png
           if-no-files-found: error
           retention-days: 14

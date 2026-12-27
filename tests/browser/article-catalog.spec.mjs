@@ -41,6 +41,30 @@ test("articles, pagination, tags and archive navigation", async ({ page }, info)
       .toBe(true);
   };
 
+  const verifyKeyboardFocusPaint = async (link, key, phase) => {
+    await page.mouse.move(0, 0);
+    await link.scrollIntoViewIfNeeded();
+    await expect(link).not.toBeFocused();
+    const borderColor = () => link.evaluate(node => getComputedStyle(node).borderTopColor);
+    const beforeColor = await borderColor();
+    const captureLink = state =>
+      link.screenshot({
+        path: info.outputPath("pagination-focus", phase + "-" + state + ".png"),
+        animations: "disabled",
+        caret: "hide",
+        scale: "css",
+      });
+    const before = await captureLink("before");
+
+    await page.keyboard.press(key);
+    await expect(link).toBeFocused();
+    await expect(link).toBeInViewport({ ratio: 1 });
+    await expect.poll(() => link.evaluate(node => node.matches(":focus-visible"))).toBe(true);
+    await expect.poll(borderColor).not.toBe(beforeColor);
+    const after = await captureLink("after");
+    expect(after.equals(before), phase + " should paint the keyboard focus treatment").toBe(false);
+  };
+
   for (let number = 1; number <= lastPage; number++) {
     const start = (number - 1) * 2 + 1;
     const end = Math.min(number * 2, total);
@@ -64,8 +88,7 @@ test("articles, pagination, tags and archive navigation", async ({ page }, info)
       await capture(page, info, "F014-ARTICLES", "first", { fullPage: false });
 
       await items.last().focus();
-      await page.keyboard.press("Tab");
-      await expect(nextLink).toBeFocused();
+      await verifyKeyboardFocusPaint(nextLink, "Tab", "keyboard-first-next");
       await capture(page, info, "F014-ARTICLES", "keyboard-first-next", { fullPage: false });
       await page.keyboard.press("Enter");
       continue;
@@ -98,11 +121,9 @@ test("articles, pagination, tags and archive navigation", async ({ page }, info)
       await items.last().focus();
       await page.keyboard.press("Tab");
       await expect(previousLink).toBeFocused();
-      await page.keyboard.press("Tab");
-      await expect(nextLink).toBeFocused();
+      await verifyKeyboardFocusPaint(nextLink, "Tab", "keyboard-middle-next");
       await capture(page, info, "F014-ARTICLES", "keyboard-middle-next", { fullPage: false });
-      await page.keyboard.press("Shift+Tab");
-      await expect(previousLink).toBeFocused();
+      await verifyKeyboardFocusPaint(previousLink, "Shift+Tab", "keyboard-middle-previous");
       await capture(page, info, "F014-ARTICLES", "keyboard-middle-previous", { fullPage: false });
       await page.keyboard.press("Tab");
       await expect(nextLink).toBeFocused();
@@ -127,8 +148,7 @@ test("articles, pagination, tags and archive navigation", async ({ page }, info)
       await page.keyboard.press("Tab");
       await expect(pagination.locator(":focus")).toHaveCount(0);
       await expect(page.locator("a:focus, button:focus, [tabindex]:focus")).toHaveCount(1);
-      await page.keyboard.press("Shift+Tab");
-      await expect(previousLink).toBeFocused();
+      await verifyKeyboardFocusPaint(previousLink, "Shift+Tab", "keyboard-last-previous");
       await capture(page, info, "F014-ARTICLES", "keyboard-last-previous", { fullPage: false });
     } else {
       await nextLink.click();
