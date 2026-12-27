@@ -96,7 +96,7 @@ Fork 合成站点在 Chromium 的四种配置中通过单标签检查。桌面�
 
 候选提交 `8eca8caea95fc189f2cf6786a88a567d6e8c3e44` 核对归档中的未注明日期分组。托管 Chromium 在桌面 1440 × 900 和手机模拟 390 × 844 视口分别运行浅色与深色。合成夹具有 13 篇文章，2026 年、2025 年和未注明日期组分别为 2、2、9 篇。断言核对九个链接的完整顺序，并确认组内没有日期元素。打开合成笔记后使用浏览器返回，再核对分组、链接和主题。四种配置各留四张原始全视口截图，覆盖归档首屏、滚动后的未注明日期分组、正文和返回后再次滚动至条目。16 张原图均已按候选提交、尺寸和 SHA-256 回读并目视检查。窄屏归档使用单列，正文标题正常换行，正文页站点名尾部被截短。参考站的未注明日期条目和等效返回操作仍待实测。 [托管运行](https://github.com/JerryBlackoo/starlight-theme-folio/actions/runs/52156077473) [归档原始截图制品](https://github.com/JerryBlackoo/starlight-theme-folio/actions/runs/52156077473/artifacts/17994607017)
 
-[F-012 修复草稿 #105](https://github.com/JerryBlackoo/starlight-theme-folio/pull/105) 在 `7b723b48f9668c34ac7605e7ad24fd7ce813024f` 修正上述正文页的窄屏站名。窄屏文字使用较小字号，可在顶栏内换行。托管 Chromium 在 320 和 390 px 下核对完整站名的文字范围与首页链接。对照同一合成笔记的原图，390 px 浅色和深色均显示完整站名，四个操作入口仍可见。桌面浅色、深色各自的正文截图与基线 SHA-256 一致。参考站等效标题和断点待核。 [修复前原图](https://github.com/JerryBlackoo/starlight-theme-folio/actions/runs/52156077473/artifacts/17994607017) [修复后原图](https://github.com/JerryBlackoo/starlight-theme-folio/actions/runs/52158289484/artifacts/17994788236)
+[F-012 修复草稿 #105](https://github.com/JerryBlackoo/starlight-theme-folio/pull/105) 在 `7b723b48f9668c34ac7605e7ad24fd7ce813024f` 修正上述正文页的窄屏站名。窄屏文字使用较小字号，可在顶栏内换行。托管 Chromium 在 320 和 390 px 下核对完整站名的文字范围，并确认站名链接指向首页。对照同一合成笔记的原图，390 px 浅色和深色均显示完整站名，四个操作入口仍可见。桌面浅色、深色各自的正文截图与基线 SHA-256 一致。参考站等效标题和断点待核。 [修复前原图](https://github.com/JerryBlackoo/starlight-theme-folio/actions/runs/52156077473/artifacts/17994607017) [修复后原图](https://github.com/JerryBlackoo/starlight-theme-folio/actions/runs/52158289484/artifacts/17994788236)
 
 ## 首页、导航与检索
 
