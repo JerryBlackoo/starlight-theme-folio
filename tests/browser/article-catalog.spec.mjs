@@ -50,6 +50,23 @@ test("articles, pagination, tags and archive navigation", async ({ page }, info)
     }
     if (number === 2) {
       await expect(items.first()).toContainText("Undated reading note");
+
+      await page.goBack();
+      await expect(page).toHaveURL(/\/posts\/$/);
+      await expect(summary).toHaveText(total + " articles • Showing 1–2");
+      await expect(pagination.locator('[aria-current="page"]')).toHaveText("Page 1 of " + lastPage);
+      expect(await readHrefs(items)).toEqual(allArticles.slice(0, 2));
+      await verifyViewport();
+      await capture(page, info, "F014-ARTICLES", "history-back", { fullPage: false });
+
+      await page.goForward();
+      await expect(page).toHaveURL(/\/posts\/2\/$/);
+      await expect(summary).toHaveText(total + " articles • Showing " + start + "–" + end);
+      await expect(pagination.locator('[aria-current="page"]')).toHaveText("Page 2 of " + lastPage);
+      expect(await readHrefs(items)).toEqual(hrefs);
+      await verifyViewport();
+      await capture(page, info, "F014-ARTICLES", "history-forward", { fullPage: false });
+
       await page.reload();
       await expect(items).toHaveCount(end - start + 1);
       expect(await readHrefs(items)).toEqual(hrefs);

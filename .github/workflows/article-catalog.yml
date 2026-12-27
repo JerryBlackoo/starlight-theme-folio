@@ -78,7 +78,7 @@ jobs:
       - name: Open built pages and take representative screenshots
         working-directory: harness
         run: bunx playwright test --config article-catalog.config.mts
-      - name: Verify the four article captures for each browser profile
+      - name: Verify the six article captures for each browser profile
         shell: bash
         run: |
           node --input-type=module <<'NODE'
@@ -96,6 +96,8 @@ jobs:
           };
           const routes = {
             first: /^\/posts\/$/,
+            "history-back": /^\/posts\/$/,
+            "history-forward": /^\/posts\/2\/$/,
             reloaded: /^\/posts\/2\/$/,
             last: /^\/posts\/(?:[2-9]|[1-9]\d+)\/$/,
             archive: /^\/archives\/$/,
@@ -105,7 +107,7 @@ jobs:
             if (!dir.isDirectory()) continue;
             const folder = path.join(tests, dir.name);
             for (const name of fs.readdirSync(folder)) {
-              const match = /^F014-ARTICLES-(first|reloaded|last|archive)\.json$/.exec(name);
+              const match = /^F014-ARTICLES-(first|history-back|history-forward|reloaded|last|archive)\.json$/.exec(name);
               if (!match) continue;
               const data = JSON.parse(fs.readFileSync(path.join(folder, name), "utf8"));
               const phase = match[1];
