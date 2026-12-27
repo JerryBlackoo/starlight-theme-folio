@@ -55,12 +55,10 @@ test("articles, pagination, tags and archive navigation", async ({ page }, info)
     if (number === 1) {
       await expect(items.nth(0)).toContainText("Reading sample");
       await expect(items.nth(1)).toContainText("Dated reading note");
-      await expect(pagination.getByText("Previous", { exact: true })).toHaveAttribute(
-        "aria-disabled",
-        "true"
-      );
+      const previous = pagination.getByText("Previous", { exact: true });
+      await expect(previous).toHaveAttribute("aria-disabled", "true");
       await expect(pagination.getByRole("link", { name: "Previous", exact: true })).toHaveCount(0);
-      await expect(pagination.getByText("Previous", { exact: true })).toHaveJSProperty("tabIndex", -1);
+      await expect(previous).toHaveJSProperty("tabIndex", -1);
       await capture(page, info, "F014-ARTICLES", "first", { fullPage: false });
     }
     if (number === 2) {
