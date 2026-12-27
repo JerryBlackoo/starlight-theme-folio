@@ -75,7 +75,7 @@ jobs:
           const test="tests/e2e/integrated-study-walkthrough.spec.ts";
           const scenario=fs.readFileSync(path.join(app,test));
           fs.writeFileSync(path.join(harness,test),scenario);
-          const sourcePaths=["astro.config.mjs","src/components/HomePage.astro","src/content/docs/fixtures/study-tools.md","src/config/learning-reader-appearance.mjs","src/config/learning-navigation.mjs","src/components/PracticeSession.astro","src/content/docs/fixtures/reading.mdx","src/components/QuestionSearch.astro","src/components/QuestionNote.astro","src/lib/learning/storage.ts","src/content/docs/fixtures/catalog-dated.md","src/content/docs/fixtures/catalog-undated.md","packages/starlight-theme-folio/routes/tags-index.astro","packages/starlight-theme-folio/components/TagDetailView.astro","packages/starlight-theme-folio/lib/tags.ts",test];
+          const sourcePaths=["astro.config.mjs","src/components/HomePage.astro","src/content/docs/fixtures/study-tools.md","src/config/learning-reader-appearance.mjs","src/config/learning-navigation.mjs","src/components/PracticeSession.astro","src/content/docs/fixtures/reading.mdx","src/components/QuestionSearch.astro","src/components/QuestionNote.astro","src/lib/learning/storage.ts","src/content/docs/fixtures/catalog-dated.md","src/content/docs/fixtures/catalog-undated.md","packages/starlight-theme-folio/routes/tags-index.astro","packages/starlight-theme-folio/components/TagDetailView.astro","packages/starlight-theme-folio/components/PostRows.astro","packages/starlight-theme-folio/lib/tags.ts",test];
           const sourceHashes=Object.fromEntries(sourcePaths.map(p=>[p,sha(fs.readFileSync(path.join(app,p)))]));
           const tagProjects=["desktop-light","desktop-dark","mobile-light","mobile-dark"];
           const config=`import base from ${JSON.stringify(pathToFileURL(path.join(harness,"playwright.config.ts")).href)};\nconst names=${JSON.stringify(tagProjects)};\nconst projects=base.projects.filter(p=>names.includes(p.name)).map(p=>p.name==="desktop-light"?p:{...p,grep:/F-014 tag index/});\nif(projects.length!==names.length) throw Error("Missing tag browser project");\nexport default {...base,projects,testDir:${JSON.stringify(path.join(harness,"tests/e2e"))},testMatch:"integrated-study-walkthrough.spec.ts",outputDir:${JSON.stringify(path.join(out,"tests"))},reporter:[["list"],["json",{outputFile:${JSON.stringify(path.join(out,"results.json"))}}]],webServer:{...base.webServer,cwd:${JSON.stringify(app)}}};\n`;
@@ -100,14 +100,21 @@ jobs:
             "mobile-light": {width: 390, height: 844, theme: "gray"},
             "mobile-dark": {width: 390, height: 844, theme: "dark"},
           };
-          const phases = ["tags-index", "tags-detail", "tags-reloaded", "tags-back"];
+          const routesByPhase = {
+            "tags-index": "/tags/",
+            "tags-detail": "/tags/study-catalog/",
+            "tags-reloaded": "/tags/study-catalog/",
+            "tags-article": "/fixtures/catalog-dated/",
+            "tags-after-article": "/tags/study-catalog/",
+            "tags-back": "/tags/",
+          };
           const tests = path.join(out, "tests");
           const captures = new Map();
 
           for (const directory of fs.readdirSync(tests, {withFileTypes: true})) {
             if (!directory.isDirectory()) continue;
             for (const filename of fs.readdirSync(path.join(tests, directory.name))) {
-              const match = /^INTEGRATED-STUDY-(tags-(?:index|detail|reloaded|back))\.json$/.exec(filename);
+              const match = /^INTEGRATED-STUDY-(tags-[a-z-]+)\.json$/.exec(filename);
               if (!match) continue;
               const metadata = JSON.parse(fs.readFileSync(path.join(tests, directory.name, filename), "utf8"));
               const profile = profiles[metadata.project];
@@ -116,9 +123,9 @@ jobs:
               const png = filename.replace(/\.json$/, ".png");
               const bytes = fs.readFileSync(path.join(tests, directory.name, png));
               const sha256 = createHash("sha256").update(bytes).digest("hex");
-              const route = phase === "tags-detail" || phase === "tags-reloaded" ? "/tags/study-catalog/" : "/tags/";
+              const route = routesByPhase[phase];
 
-              if (!profile || captures.has(key) || metadata.phase !== phase ||
+              if (!profile || !route || captures.has(key) || metadata.phase !== phase ||
                   metadata.theme !== profile.theme || metadata.screenshot.area !== "viewport" ||
                   metadata.viewport.width !== profile.width || metadata.viewport.height !== profile.height ||
                   new URL(metadata.url).pathname !== route || metadata.screenshot.name !== png ||
@@ -133,7 +140,7 @@ jobs:
           }
 
           for (const project of Object.keys(profiles)) {
-            for (const phase of phases) {
+            for (const phase of Object.keys(routesByPhase)) {
               if (!captures.has(project + "/" + phase)) throw Error("Missing tag capture: " + project + "/" + phase);
             }
           }

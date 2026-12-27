@@ -115,6 +115,12 @@ test("F-014 tag index, selected articles, reload and Back", async ({ page }, inf
   await expect(index.getByRole("heading", { level: 1, name: "Tags" })).toBeVisible();
   await expect(tagLink.locator(".folio-tag-name")).toHaveText("study-catalog");
   await expect(tagLink.locator(".folio-tag-count")).toHaveText("2");
+  const verifyViewport = async () => {
+    await expect
+      .poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+      .toBe(true);
+  };
+  await verifyViewport();
   await capture(page, info, "INTEGRATED-STUDY", "tags-index", { fullPage: false });
 
   const detail = page.locator(".folio-tag-detail");
@@ -133,6 +139,7 @@ test("F-014 tag index, selected articles, reload and Back", async ({ page }, inf
       links.map(link => link.getAttribute("href")).sort()
     );
     expect(hrefs).toEqual(["/fixtures/catalog-dated/", "/fixtures/catalog-undated/"]);
+    await verifyViewport();
   };
   await tagLink.click();
   await verifyDetail();
@@ -141,10 +148,22 @@ test("F-014 tag index, selected articles, reload and Back", async ({ page }, inf
   await verifyDetail();
   await capture(page, info, "INTEGRATED-STUDY", "tags-reloaded", { fullPage: false });
 
+  await detail.locator('a.folio-day-link[href="/fixtures/catalog-dated/"]').click();
+  await expect(page).toHaveURL(/\/fixtures\/catalog-dated\/$/);
+  await expect(page.getByRole("heading", { level: 1, name: "Dated reading note" })).toBeVisible();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
+  await verifyViewport();
+  await capture(page, info, "INTEGRATED-STUDY", "tags-article", { fullPage: false });
+
+  await page.goBack();
+  await verifyDetail();
+  await capture(page, info, "INTEGRATED-STUDY", "tags-after-article", { fullPage: false });
+
   await page.goBack();
   await expect(page).toHaveURL(/\/tags\/$/);
   await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
   await expect(index.getByRole("heading", { level: 1, name: "Tags" })).toBeVisible();
   await expect(tagLink.locator(".folio-tag-count")).toHaveText("2");
+  await verifyViewport();
   await capture(page, info, "INTEGRATED-STUDY", "tags-back", { fullPage: false });
 });
