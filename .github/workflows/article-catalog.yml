@@ -220,9 +220,16 @@ jobs:
             "empty-restored": /^\/posts\/$/,
           };
           const routes = process.env.FOLIO_ARTICLE_FIXTURE === "empty" ? emptyRoutes : populatedRoutes;
-          const compactPhase = "archive-undated-open-compact";
+          const compactPhases = [
+            "archive-undated-open-compact",
+            "archive-undated-drawer-open-compact",
+            "archive-undated-drawer-closed-compact",
+          ];
+          const compactRoutes = Object.fromEntries(
+            compactPhases.map(phase => [phase, populatedRoutes["archive-undated-open"]])
+          );
           const routesFor = profile => routes === populatedRoutes && profile.startsWith("mobile-")
-            ? { ...routes, [compactPhase]: populatedRoutes["archive-undated-open"] }
+            ? { ...routes, ...compactRoutes }
             : routes;
           const receipts = new Map();
           let focusPairs = 0;
@@ -258,7 +265,7 @@ jobs:
               const phase = match[1];
               const profile = (!baseline || data.project.startsWith("mobile-")) && profiles[data.project];
               const route = profile && routesFor(data.project)[phase];
-              const width = phase === compactPhase ? 320 : profile?.[0];
+              const width = compactPhases.includes(phase) ? 320 : profile?.[0];
               const key = data.project + "/" + phase;
               const png = name.replace(/\.json$/, ".png");
               const bytes = fs.readFileSync(path.join(folder, png));
@@ -406,10 +413,16 @@ jobs:
               fixture !== (scenario === "empty" ? "empty" : "populated")) {
             throw Error("Unexpected review scenario.");
           }
-          const keys = new Set(phases[scenario]);
-          if (scenario === "archive" && profile.startsWith("mobile-")) {
-            keys.add("archive-undated-open-compact");
-          }
+          const compactPhases = new Set(
+            scenario === "archive" && profile.startsWith("mobile-")
+              ? [
+                  "archive-undated-open-compact",
+                  "archive-undated-drawer-open-compact",
+                  "archive-undated-drawer-closed-compact",
+                ]
+              : []
+          );
+          const keys = new Set([...phases[scenario], ...compactPhases]);
           const select = (source, phases) => {
             const matrix = JSON.parse(fs.readFileSync(
               path.join(source.folder, "article-capture-matrix.json"), "utf8"
@@ -421,18 +434,21 @@ jobs:
             return matches.map(frame => ({ source, frame }));
           };
           const matches = select(readSource(root, fixture, candidateCommit), keys);
-          const compact = matches.find(({ frame }) => frame.phase === "archive-undated-open-compact");
-          if (compact) {
+          if (compactPhases.size) {
             const folder = path.join(process.env.RUNNER_TEMP, "article-masthead-before");
             const baseline = readSource(folder, "masthead-before", process.env.FOLIO_MASTHEAD_BASELINE);
-            const [before] = select(baseline, new Set([compact.frame.phase]));
-            if (before.frame.url !== compact.frame.url || before.frame.theme !== compact.frame.theme ||
-                before.frame.viewport.width !== 320 || compact.frame.viewport.width !== 320 ||
-                before.frame.viewport.height !== 844 || compact.frame.viewport.height !== 844 ||
-                before.frame.sha256 === compact.frame.sha256) {
-              throw Error("Expected distinct mastheads for the same route, viewport, and theme.");
+            const beforeFrames = select(baseline, compactPhases);
+            const afterFrames = new Map(matches.map(({ frame }) => [frame.phase, frame]));
+            for (const { frame: before } of beforeFrames) {
+              const after = afterFrames.get(before.phase);
+              if (before.url !== after.url || before.theme !== after.theme ||
+                  before.viewport.width !== 320 || after.viewport.width !== 320 ||
+                  before.viewport.height !== 844 || after.viewport.height !== 844 ||
+                  (before.phase === "archive-undated-open-compact" && before.sha256 === after.sha256)) {
+                throw Error("Invalid compact before/after pair: " + before.phase);
+              }
             }
-            matches.push(before);
+            matches.push(...beforeFrames);
           }
 
           let total = 0;
@@ -457,7 +473,7 @@ jobs:
               throw Error("Invalid original viewport bytes: " + phase);
             }
             const state = source.variant === "masthead-before" ? "before"
-              : phase === "archive-undated-open-compact" || phase.startsWith("keyboard-") ? "after"
+              : compactPhases.has(phase) || phase.startsWith("keyboard-") ? "after"
               : "observed";
             const encoded = bytes.toString("base64");
             const chunkSize = 4096;

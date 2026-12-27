@@ -259,6 +259,50 @@ test("articles, pagination, tags and archive navigation", async ({ page }, info)
     await verifyTitle();
     await verifyViewport();
     await capture(page, info, "F014-ARTICLES", "archive-undated-open-compact", { fullPage: false });
+
+    const root = page.locator("html");
+    const drawer = page.locator("#starlight__sidebar");
+    const toggle = page.locator("[data-folio-mobile-menu-toggle]");
+    const content = page.locator(".main-frame");
+    const home = drawer.getByRole("link", { name: "Home", exact: true });
+    const expectClosedDrawer = async () => {
+      await expect(root).not.toHaveAttribute("data-folio-mobile-nav", "open");
+      await expect(toggle).toHaveAttribute("aria-expanded", "false");
+      await expect(content).not.toHaveAttribute("inert", /.*/);
+    };
+
+    await expect(toggle).toBeVisible();
+    await toggle.press("Enter");
+    await expect(toggle).toHaveAttribute("aria-expanded", "true");
+    await expect(drawer).toBeVisible();
+    await expect(content).toHaveAttribute("inert", "");
+    await page.keyboard.press("Tab");
+    await expect(home).toBeFocused();
+    await capture(page, info, "F014-ARTICLES", "archive-undated-drawer-open-compact", {
+      fullPage: false,
+    });
+
+    await page.keyboard.press("Escape");
+    await expectClosedDrawer();
+    await expect(toggle).toBeFocused();
+    await expect(drawer).toBeHidden();
+    await capture(page, info, "F014-ARTICLES", "archive-undated-drawer-closed-compact", {
+      fullPage: false,
+    });
+
+    await toggle.press("Enter");
+    await expect(content).toHaveAttribute("inert", "");
+    await page.setViewportSize({ width: 800, height: viewport.height });
+    await expect(toggle).toBeHidden();
+    await expectClosedDrawer();
+    await verifyViewport();
+    await page.setViewportSize({ width: 320, height: viewport.height });
+    await expect(toggle).toBeVisible();
+    await expectClosedDrawer();
+    await expect(drawer).toBeHidden();
+    await verifyTitle();
+    await verifyViewport();
+
     await page.setViewportSize(viewport);
   }
   await verifyTitle();
