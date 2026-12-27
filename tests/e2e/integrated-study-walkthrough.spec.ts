@@ -1,5 +1,5 @@
 // Only original application fixtures on the loopback preview; no private learning records.
-import { test, expect, capture, choosePalette } from "./helpers";
+import { test, expect, capture, choosePalette, palette } from "./helpers";
 
 test("Integrated study desk, practice, stable search and local note", async ({ page }, info) => {
   test.setTimeout(90_000);
@@ -107,7 +107,8 @@ test("Integrated study desk, practice, stable search and local note", async ({ p
 test("F-014 tag index, selected articles, reload and Back", async ({ page }, info) => {
   test.setTimeout(90_000);
   await page.goto("/tags/");
-  await choosePalette(page, "gray");
+  const theme = palette(info);
+  await choosePalette(page, theme);
 
   const index = page.locator(".folio-tags-shell");
   const tagLink = index.locator('a.folio-tag-pill[href="/tags/study-catalog/"]');
@@ -120,6 +121,7 @@ test("F-014 tag index, selected articles, reload and Back", async ({ page }, inf
   const articleLinks = detail.locator(".folio-tag-posts a.folio-day-link");
   const verifyDetail = async () => {
     await expect(page).toHaveURL(/\/tags\/study-catalog\/$/);
+    await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
     await expect(
       detail.getByRole("heading", { level: 1, name: "Tag: study-catalog" })
     ).toBeVisible();
@@ -141,6 +143,7 @@ test("F-014 tag index, selected articles, reload and Back", async ({ page }, inf
 
   await page.goBack();
   await expect(page).toHaveURL(/\/tags\/$/);
+  await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
   await expect(index.getByRole("heading", { level: 1, name: "Tags" })).toBeVisible();
   await expect(tagLink.locator(".folio-tag-count")).toHaveText("2");
   await capture(page, info, "INTEGRATED-STUDY", "tags-back", { fullPage: false });

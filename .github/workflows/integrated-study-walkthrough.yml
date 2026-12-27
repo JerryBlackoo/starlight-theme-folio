@@ -75,14 +75,73 @@ jobs:
           const test="tests/e2e/integrated-study-walkthrough.spec.ts";
           const scenario=fs.readFileSync(path.join(app,test));
           fs.writeFileSync(path.join(harness,test),scenario);
-          const sourcePaths=["astro.config.mjs","src/components/HomePage.astro","src/content/docs/fixtures/study-tools.md","src/config/learning-reader-appearance.mjs","src/config/learning-navigation.mjs","src/components/PracticeSession.astro","src/content/docs/fixtures/reading.mdx","src/components/QuestionSearch.astro","src/components/QuestionNote.astro","src/lib/learning/storage.ts",test];
+          const sourcePaths=["astro.config.mjs","src/components/HomePage.astro","src/content/docs/fixtures/study-tools.md","src/config/learning-reader-appearance.mjs","src/config/learning-navigation.mjs","src/components/PracticeSession.astro","src/content/docs/fixtures/reading.mdx","src/components/QuestionSearch.astro","src/components/QuestionNote.astro","src/lib/learning/storage.ts","src/content/docs/fixtures/catalog-dated.md","src/content/docs/fixtures/catalog-undated.md","packages/starlight-theme-folio/routes/tags-index.astro","packages/starlight-theme-folio/components/TagDetailView.astro","packages/starlight-theme-folio/lib/tags.ts",test];
           const sourceHashes=Object.fromEntries(sourcePaths.map(p=>[p,sha(fs.readFileSync(path.join(app,p)))]));
-          const config=`import base from ${JSON.stringify(pathToFileURL(path.join(harness,"playwright.config.ts")).href)};\nexport default {...base,projects:base.projects.filter(p=>p.name==="desktop-light"),testDir:${JSON.stringify(path.join(harness,"tests/e2e"))},testMatch:"integrated-study-walkthrough.spec.ts",outputDir:${JSON.stringify(path.join(out,"tests"))},reporter:[["list"],["json",{outputFile:${JSON.stringify(path.join(out,"results.json"))}}]],webServer:{...base.webServer,cwd:${JSON.stringify(app)}}};\n`;
+          const tagProjects=["desktop-light","desktop-dark","mobile-light","mobile-dark"];
+          const config=`import base from ${JSON.stringify(pathToFileURL(path.join(harness,"playwright.config.ts")).href)};\nconst names=${JSON.stringify(tagProjects)};\nconst projects=base.projects.filter(p=>names.includes(p.name)).map(p=>p.name==="desktop-light"?p:{...p,grep:/F-014 tag index/});\nif(projects.length!==names.length) throw Error("Missing tag browser project");\nexport default {...base,projects,testDir:${JSON.stringify(path.join(harness,"tests/e2e"))},testMatch:"integrated-study-walkthrough.spec.ts",outputDir:${JSON.stringify(path.join(out,"tests"))},reporter:[["list"],["json",{outputFile:${JSON.stringify(path.join(out,"results.json"))}}]],webServer:{...base.webServer,cwd:${JSON.stringify(app)}}};\n`;
           fs.writeFileSync(path.join(out,"integration.config.mts"),config);
-          fs.writeFileSync(path.join(out,"source.json"),JSON.stringify({sourceCommit:git(app,"rev-parse","HEAD"),sourceTree:git(app,"rev-parse","HEAD^{tree}"),featureIds:["INTEGRATED-STUDY"],sourceHashes,scenarioSha256:sha(scenario),harnessCommit:git(harness,"rev-parse","HEAD"),configSha256:sha(config),fixtureClass:"original-public-synthetic",project:"desktop-light",runId:process.env.GITHUB_RUN_ID,runAttempt:process.env.GITHUB_RUN_ATTEMPT},null,2)+"\n");
+          fs.writeFileSync(path.join(out,"source.json"),JSON.stringify({sourceCommit:git(app,"rev-parse","HEAD"),sourceTree:git(app,"rev-parse","HEAD^{tree}"),featureIds:["INTEGRATED-STUDY"],sourceHashes,scenarioSha256:sha(scenario),harnessCommit:git(harness,"rev-parse","HEAD"),configSha256:sha(config),fixtureClass:"original-public-synthetic",project:"desktop-light",tagProjects,runId:process.env.GITHUB_RUN_ID,runAttempt:process.env.GITHUB_RUN_ATTEMPT},null,2)+"\n");
           NODE
-      - name: Actual desktop home, practice, search and note walkthrough
+      - name: Run the existing study walkthrough and four tag profiles
         run: ../harness/node_modules/.bin/playwright test --config "$INTEGRATION_REPORT/integration.config.mts"
+      - name: Verify the tag screenshot matrix
+        shell: bash
+        run: |
+          node --input-type=module <<'NODE'
+          import fs from "node:fs";
+          import path from "node:path";
+          import {createHash} from "node:crypto";
+
+          const out = process.env.INTEGRATION_REPORT;
+          const source = JSON.parse(fs.readFileSync(path.join(out, "source.json"), "utf8"));
+          const profiles = {
+            "desktop-light": {width: 1440, height: 900, theme: "gray"},
+            "desktop-dark": {width: 1440, height: 900, theme: "dark"},
+            "mobile-light": {width: 390, height: 844, theme: "gray"},
+            "mobile-dark": {width: 390, height: 844, theme: "dark"},
+          };
+          const phases = ["tags-index", "tags-detail", "tags-reloaded", "tags-back"];
+          const tests = path.join(out, "tests");
+          const captures = new Map();
+
+          for (const directory of fs.readdirSync(tests, {withFileTypes: true})) {
+            if (!directory.isDirectory()) continue;
+            for (const filename of fs.readdirSync(path.join(tests, directory.name))) {
+              const match = /^INTEGRATED-STUDY-(tags-(?:index|detail|reloaded|back))\.json$/.exec(filename);
+              if (!match) continue;
+              const metadata = JSON.parse(fs.readFileSync(path.join(tests, directory.name, filename), "utf8"));
+              const profile = profiles[metadata.project];
+              const phase = match[1];
+              const key = metadata.project + "/" + phase;
+              const png = filename.replace(/\.json$/, ".png");
+              const bytes = fs.readFileSync(path.join(tests, directory.name, png));
+              const sha256 = createHash("sha256").update(bytes).digest("hex");
+              const route = phase === "tags-detail" || phase === "tags-reloaded" ? "/tags/study-catalog/" : "/tags/";
+
+              if (!profile || captures.has(key) || metadata.phase !== phase ||
+                  metadata.theme !== profile.theme || metadata.screenshot.area !== "viewport" ||
+                  metadata.viewport.width !== profile.width || metadata.viewport.height !== profile.height ||
+                  new URL(metadata.url).pathname !== route || metadata.screenshot.name !== png ||
+                  metadata.screenshot.sha256 !== sha256 ||
+                  bytes.length < 24 || bytes.subarray(0, 8).toString("hex") !== "89504e470d0a1a0a" ||
+                  bytes.readUInt32BE(16) !== profile.width || bytes.readUInt32BE(20) !== profile.height) {
+                throw Error("Tag capture does not match its profile, route or bytes: " + key);
+              }
+              captures.set(key, {project: metadata.project, phase, screenshot: directory.name + "/" + png,
+                                 viewport: metadata.viewport, theme: metadata.theme, route, sha256});
+            }
+          }
+
+          for (const project of Object.keys(profiles)) {
+            for (const phase of phases) {
+              if (!captures.has(project + "/" + phase)) throw Error("Missing tag capture: " + project + "/" + phase);
+            }
+          }
+          fs.writeFileSync(path.join(out, "tag-capture-matrix.json"),
+            JSON.stringify({sourceCommit: source.sourceCommit, sourceTree: source.sourceTree,
+                            captures: [...captures.values()]}, null, 2) + "\n");
+          console.log("Verified " + captures.size + " original tag screenshots across four browser profiles.");
+          NODE
       - name: Preserve compact original synthetic captures and test receipts
         if: always()
         uses: actions/upload-artifact@v4
@@ -91,6 +150,7 @@ jobs:
           path: |
             ${{ env.INTEGRATION_REPORT }}/source.json
             ${{ env.INTEGRATION_REPORT }}/results.json
+            ${{ env.INTEGRATION_REPORT }}/tag-capture-matrix.json
             ${{ env.INTEGRATION_REPORT }}/tests/*/INTEGRATED-STUDY-*.png
             ${{ env.INTEGRATION_REPORT }}/tests/*/INTEGRATED-STUDY-*.json
             ${{ env.INTEGRATION_REPORT }}/tests/*/capture-attempts/INTEGRATED-STUDY-*/**
