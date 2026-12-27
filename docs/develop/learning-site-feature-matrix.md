@@ -69,6 +69,19 @@
 
 在 `/mistakes/collections` 打开备份菜单后，`aria-expanded=true` 且导出按钮可见。按 `Esc` 后等待按钮隐藏超时，触发器仍聚焦，导出按钮仍可见。再次点击触发器，菜单关闭，`aria-expanded=false`。截图调用超时，本轮图片为 0 张。阅读设置的键盘操作在按键发送前中止。复测只读当前会话界面。私有记录 SHA-256 为 `b28f6ddc5679d66714818cf13944d6046a7b26eb4f677e869de618b8de7dd23c`。
 
+### 单标签导航复测
+
+[历史操作回执](https://github.com/JerryBlackoo/starlight-theme-folio/pull/46#issuecomment-8082276550) 记录了 2026-12-26 10:17（UTC+8）的参考侧单标签实操。该次使用独立云端 Chrome 和 Playwright，视口为 1363 × 936 CSS px，浅色。表中数量仅适用于当时的快照。
+
+| 截图编号 | 相对路由 | 原回执所记断言 | 截图 SHA-256 |
+| --- | --- | --- | --- |
+| `TAG-01` | `/tags/` | 索引显示 484 个标签，目标标签标注 630 篇。 | `fa3d8d97111698eb78b73a06dce7098c4cd998e13ef38c7535a8effb86b0c8ec` |
+| `TAG-02` | `/tags/{tag}/` | 等待目标标题后，页面标注和去重文章链接数均为 630。 | `26ebb5c9694c357b72d04b9e2c8d202a1f436e7ff983675b1d56000e2713bab3` |
+| `TAG-03` | `/tags/{tag}/` | 刷新后，标题、标注篇数和去重链接数一致。 | `67802fad18afd436321ec22962abe17b2e57ed1d39f9cba7d21f5eba79a6414b` |
+| `TAG-04` | `/tags/` | 浏览器返回索引，仍可找到原标签和篇数。 | `e721b1053da3dd7432e5c04082f05fc09da5ca1e7d0421df4439505ffde068de` |
+
+四份局部图由原操作者查看，图像原件留在私有证据空间。本次将回执和截图编号编入矩阵，原图独立复查、标准视口及 Fork 前后对照待完成。
+
 ## 首页、导航与检索
 
 | 功能与任务 | 路由或拟议测试环境 | 参考状态 | 证据 | 观察或待执行检查 | 后备方案 |
@@ -79,7 +92,7 @@
 | [`F-012.drawer`](https://github.com/JerryBlackoo/starlight-theme-folio/issues/13) | `/` | `NOT_TESTED` | — | 手机展开菜单、切换路由，重新打开后用 `Esc` 关闭并检查焦点回到触发器。 | 缺真机时注明模拟视口，另测触屏。 |
 | [`F-013.tree`](https://github.com/JerryBlackoo/starlight-theme-folio/issues/14) | `/categories/` | `OBSERVED_DOM_NO_CAPTURE` | F001-REF-07 + IDX-02 + F001-CLOUD-05 | 从总览进入 `/categories/graduate-entrance/`，等待 URL 稳定后核对标题及分类路径导航。初次过早采样保留；更深层级、展开和去重计数未测。 | 用深层、空类、多归属及未分类样例检查漏项。 |
 | [`F-014.posts`](https://github.com/JerryBlackoo/starlight-theme-folio/issues/15) | `/posts/` | `OBSERVED_UI` | F001-REF-01 + IDX-02 + F001-CLOUD-03 | 本轮从桌面页头进入文章页，看到列表入口与侧栏。尚未测试翻页、刷新、返回、排序、重复项和每页条数。 | 以跨页合成数据覆盖同日和缺日期条目。 |
-| [`F-014.tags`](https://github.com/JerryBlackoo/starlight-theme-folio/issues/15) | `/tags/` | `OBSERVED_DOM_NO_CAPTURE` | IDX-02 + F001-CLOUD-05 | 进入标签索引并观察到 484 个标签链接；这是当时 DOM 数量。标签详情、计数正确性、多标签筛选和返回状态未测。 | 用重叠标签和空结果测试，未见交叉筛选则单列为拟新增。 |
+| [`F-014.tags`](https://github.com/JerryBlackoo/starlight-theme-folio/issues/15) | `/tags/`、`/tags/{tag}/` | `OBSERVED_INTERACTION` | IDX-02 + F001-CLOUD-05 + TAG-01～04 | 浅色桌面单标签路径已记录索引、详情、刷新和返回。该次详情标注与去重链接数一致。多标签筛选、手机、深色和 Fork 实现待测。 | 等待目标标题稳定后再断言，合成数据复跑重叠标签和空结果。 |
 | [`F-014.archives`](https://github.com/JerryBlackoo/starlight-theme-folio/issues/15) | `/archives/` | `OBSERVED_DOM_NO_CAPTURE` | F001-REF-06 + IDX-02 + F001-CLOUD-05 | 进入归档，观察到 2026、2025、2024、2020 与未标注日期分组。打开文章、日期过滤及分页未测。 | 在合成归档中单列无日期条目，未知规则留待复核。 |
 | [`F-030.shortcut`](https://github.com/JerryBlackoo/starlight-theme-folio/issues/31) | `/`、`/search/` | `OBSERVED_PARTIAL` | IDX-01 + F001-CLOUD-05 + F001-CLOUD-KBD-01 | 首页和搜索页的就绪后复测都记录到 `BODY` 焦点。输入框存在。输入框聚焦、退出和移动端验收待办。 | 若浏览器接管快捷键，保留按键失败证据，另测点击入口。 |
 | [`F-030.query`](https://github.com/JerryBlackoo/starlight-theme-folio/issues/31) | `/search/?q={query}` | `OBSERVED_INTERACTION` | F001-REF-02 + F001-CLOUD-05 | 中文查询、合成无匹配词和清空均实际操作；清空后输入为空、URL 无查询，焦点为搜索框。连续替换仅验证最终状态，没有测试 IME 合成、响应倒序或历史返回。 | 用延迟倒序的两个合成查询检查旧结果覆盖。 |
