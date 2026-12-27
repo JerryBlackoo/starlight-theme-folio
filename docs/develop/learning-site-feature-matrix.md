@@ -84,6 +84,8 @@
 
 Fork 合成站点在 Chromium 的四种配置中通过单标签检查。桌面视口为 1440 × 900，手机模拟视口为 390 × 844，两种视口均测试浅色和深色。每种配置覆盖索引、详情、详情刷新、打开合成文章、返回详情和返回索引。测试检查了详情计数、两条唯一文章链接、主题保持和页面横向溢出。托管运行核对了 24 张截图的路径、配色、像素尺寸和哈希。参考侧打开文章、手机和深色观察、截图对照及独立复核待办。 [托管运行](https://github.com/JerryBlackoo/starlight-theme-folio/actions/runs/52109874205) [合成截图制品](https://github.com/JerryBlackoo/starlight-theme-folio/actions/runs/52109874205/artifacts/17976328120)
 
+文章列表另在同样的四种 Chromium 配置中验证。测试逐页浏览合成文章，核对总数、唯一链接、分页边界、第二页刷新后的顺序，以及归档页与文章列表的链接集合。托管运行核对首页、第二页刷新、末页及归档页共 16 张截图的路径、配色、尺寸和哈希。参考站翻页实测、图片对照和独立复核待办。 [托管运行](https://github.com/JerryBlackoo/starlight-theme-folio/actions/runs/52112693922) [合成截图制品](https://github.com/JerryBlackoo/starlight-theme-folio/actions/runs/52112693922/artifacts/17977681157)
+
 ## 首页、导航与检索
 
 | 功能与任务 | 路由或拟议测试环境 | 参考状态 | 证据 | 观察或待执行检查 | 后备方案 |
