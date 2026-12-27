@@ -22,10 +22,12 @@ jobs:
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           path: application
+          persist-credentials: false
       - uses: actions/checkout@v4
         with:
           ref: 5ddcf75ae142aec851d478121a8789b47d8fe6da
           path: harness
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: "24"
@@ -40,8 +42,9 @@ jobs:
             echo "candidate=$(git -C application rev-parse HEAD)"
             echo "tree=$(git -C application rev-parse 'HEAD^{tree}')"
             echo "harness=$(git -C harness rev-parse HEAD)"
+            sha256sum application/tests/browser/article-catalog.spec.mjs
             echo "fixture=original-public-synthetic"
-            echo "viewport=desktop-light"
+            echo "profiles=desktop-light,desktop-dark,mobile-light,mobile-dark"
           } > "$RUNNER_TEMP/article-catalog/source.txt"
       - name: Build actual original application
         working-directory: application
@@ -55,7 +58,7 @@ jobs:
         run: |
           bun install --frozen-lockfile
           bunx playwright install --with-deps chromium
-      - name: Prepare one desktop browser scenario and source receipt
+      - name: Prepare the browser scenario and source receipt
         shell: bash
         run: |
           mkdir -p "$RUNNER_TEMP/article-catalog"
@@ -74,11 +77,75 @@ jobs:
           CONFIG
       - name: Open built pages and take representative screenshots
         working-directory: harness
-        run: bunx playwright test --config article-catalog.config.mts --project desktop-light
+        run: bunx playwright test --config article-catalog.config.mts
+      - name: Verify the four article captures for each browser profile
+        shell: bash
+        run: |
+          node --input-type=module <<'NODE'
+          import fs from "node:fs";
+          import path from "node:path";
+          import { createHash } from "node:crypto";
+
+          const root = path.join(process.env.RUNNER_TEMP, "article-catalog");
+          const tests = path.join(root, "tests");
+          const profiles = {
+            "desktop-light": [1440, 900, "gray"],
+            "desktop-dark": [1440, 900, "dark"],
+            "mobile-light": [390, 844, "gray"],
+            "mobile-dark": [390, 844, "dark"],
+          };
+          const routes = {
+            first: /^\/posts\/$/,
+            reloaded: /^\/posts\/2\/$/,
+            last: /^\/posts\/(?:[2-9]|[1-9]\d+)\/$/,
+            archive: /^\/archives\/$/,
+          };
+          const receipts = new Map();
+          for (const dir of fs.readdirSync(tests, { withFileTypes: true })) {
+            if (!dir.isDirectory()) continue;
+            const folder = path.join(tests, dir.name);
+            for (const name of fs.readdirSync(folder)) {
+              const match = /^F014-ARTICLES-(first|reloaded|last|archive)\.json$/.exec(name);
+              if (!match) continue;
+              const data = JSON.parse(fs.readFileSync(path.join(folder, name), "utf8"));
+              const phase = match[1];
+              const profile = profiles[data.project];
+              const key = data.project + "/" + phase;
+              const png = name.replace(/\.json$/, ".png");
+              const bytes = fs.readFileSync(path.join(folder, png));
+              const sha256 = createHash("sha256").update(bytes).digest("hex");
+              if (!profile || receipts.has(key) || data.phase !== phase ||
+                  !routes[phase].test(new URL(data.url).pathname) ||
+                  data.theme !== profile[2] || data.viewport.width !== profile[0] ||
+                  data.viewport.height !== profile[1] || data.screenshot.area !== "viewport" ||
+                  data.screenshot.name !== png || data.screenshot.sha256 !== sha256 ||
+                  bytes.length < 24 || bytes.subarray(0, 8).toString("hex") !== "89504e470d0a1a0a" ||
+                  bytes.readUInt32BE(16) !== profile[0] || bytes.readUInt32BE(20) !== profile[1]) {
+                throw Error("Invalid article screenshot: " + key);
+              }
+              receipts.set(key, { phase, profile: data.project, url: data.url,
+                file: dir.name + "/" + png, viewport: data.viewport, theme: data.theme, sha256 });
+            }
+          }
+          for (const profile of Object.keys(profiles)) {
+            for (const phase of Object.keys(routes)) {
+              if (!receipts.has(profile + "/" + phase)) throw Error("Missing " + profile + "/" + phase);
+            }
+          }
+          fs.writeFileSync(path.join(root, "article-capture-matrix.json"),
+            JSON.stringify([...receipts.values()], null, 2) + "\n");
+          console.log("Verified " + receipts.size + " original article and archive captures.");
+          NODE
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: folio-article-catalog-${{ github.run_id }}-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/article-catalog
+          path: |
+            ${{ runner.temp }}/article-catalog/source.txt
+            ${{ runner.temp }}/article-catalog/results.json
+            ${{ runner.temp }}/article-catalog/article-capture-matrix.json
+            ${{ runner.temp }}/article-catalog/tests/*/F014-ARTICLES-*.json
+            ${{ runner.temp }}/article-catalog/tests/*/F014-ARTICLES-*.png
+            ${{ runner.temp }}/article-catalog/tests/*/capture-attempts/F014-ARTICLES-*/**
           if-no-files-found: error
           retention-days: 14

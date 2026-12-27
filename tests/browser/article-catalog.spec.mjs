@@ -1,31 +1,78 @@
-import { expect, test } from "@playwright/test";
+import { capture, choosePalette, expect, palette, test } from "./helpers";
 
 test("articles, pagination, tags and archive navigation", async ({ page }, info) => {
+  test.setTimeout(90_000);
+  const theme = palette(info);
   await page.goto("/posts/");
+  await choosePalette(page, theme);
+
   const catalog = page.locator(".folio-articles-shell");
-  await expect(catalog.getByRole("heading", { name: "Articles", exact: true })).toBeVisible();
-  await expect(catalog.locator("[data-folio-articles-summary]")).toContainText(
-    "11 articles • Showing 1–2"
-  );
+  const summary = catalog.locator("[data-folio-articles-summary]");
+  const pagination = catalog.getByRole("navigation", { name: "Article pages" });
   const items = catalog.locator(".folio-day-link");
-  await expect(items).toHaveCount(2);
-  await expect(items.nth(0)).toContainText("Reading sample");
-  await expect(items.nth(1)).toContainText("Dated reading note");
-  await expect(catalog.getByRole("navigation", { name: "Article pages" })).toContainText(
-    "Page 1 of 6"
+  await expect(catalog.getByRole("heading", { name: "Articles", exact: true })).toBeVisible();
+  await expect(summary).toHaveText(/^\d+ articles\s*• Showing 1–2$/);
+  const total = Number((await summary.innerText()).match(/^\d+/)[0]);
+  expect(total).toBeGreaterThan(2);
+  const lastPage = Math.ceil(total / 2);
+  const allArticles = [];
+  const readHrefs = links =>
+    links.evaluateAll(nodes => nodes.map(node => node.getAttribute("href")));
+  const verifyViewport = async () => {
+    await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
+    await expect
+      .poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+      .toBe(true);
+  };
+
+  for (let number = 1; number <= lastPage; number++) {
+    const start = (number - 1) * 2 + 1;
+    const end = Math.min(number * 2, total);
+    await expect(page).toHaveURL(new RegExp(number === 1 ? "/posts/$" : "/posts/" + number + "/$"));
+    await expect(summary).toHaveText(total + " articles • Showing " + start + "–" + end);
+    await expect(pagination.locator('[aria-current="page"]')).toHaveText(
+      "Page " + number + " of " + lastPage
+    );
+    await expect(items).toHaveCount(end - start + 1);
+    const hrefs = await readHrefs(items);
+    expect(hrefs.every(href => href?.startsWith("/"))).toBe(true);
+    allArticles.push(...hrefs);
+    await verifyViewport();
+
+    if (number === 1) {
+      await expect(items.nth(0)).toContainText("Reading sample");
+      await expect(items.nth(1)).toContainText("Dated reading note");
+      await expect(pagination.getByText("Previous", { exact: true })).toHaveAttribute(
+        "aria-disabled",
+        "true"
+      );
+      await capture(page, info, "F014-ARTICLES", "first", { fullPage: false });
+    }
+    if (number === 2) {
+      await expect(items.first()).toContainText("Undated reading note");
+      await page.reload();
+      await expect(items).toHaveCount(end - start + 1);
+      expect(await readHrefs(items)).toEqual(hrefs);
+      await verifyViewport();
+      await capture(page, info, "F014-ARTICLES", "reloaded", { fullPage: false });
+    }
+    if (number === lastPage) {
+      await expect(pagination.getByText("Next", { exact: true })).toHaveAttribute(
+        "aria-disabled",
+        "true"
+      );
+      await capture(page, info, "F014-ARTICLES", "last", { fullPage: false });
+    } else {
+      await pagination.getByRole("link", { name: "Next", exact: true }).click();
+    }
+  }
+
+  expect(allArticles).toHaveLength(total);
+  expect(new Set(allArticles).size).toBe(total);
+  await pagination.getByRole("link", { name: "Previous", exact: true }).click();
+  await expect(page).toHaveURL(
+    new RegExp(lastPage === 2 ? "/posts/$" : "/posts/" + (lastPage - 1) + "/$")
   );
-  await page.screenshot({ path: info.outputPath("articles.png"), fullPage: true });
-  await catalog.getByRole("link", { name: "Next", exact: true }).click();
-  await expect(page).toHaveURL(/\/posts\/2\/$/);
-  await expect(items).toHaveCount(2);
-  await expect(items.first()).toContainText("Undated reading note");
-  await expect(catalog.locator(".folio-day-date")).toContainText("Undated");
-  await page.reload();
-  await expect(items).toHaveCount(2);
-  await page.screenshot({ path: info.outputPath("articles-page-2.png"), fullPage: true });
-  await catalog.getByRole("link", { name: "Previous", exact: true }).click();
-  await expect(page).toHaveURL(/\/posts\/$/);
-  await expect(items).toHaveCount(2);
   await catalog.getByRole("link", { name: "Tags", exact: true }).click();
   await expect(page).toHaveURL(/\/tags\/$/);
   const tag = page.locator(".folio-tag-pill").filter({ hasText: "study-catalog" });
@@ -36,11 +83,14 @@ test("articles, pagination, tags and archive navigation", async ({ page }, info)
   await expect(tag).toBeVisible();
 
   await page.goto("/archives/");
-  await expect(page.locator(".folio-archives-shell .folio-day-link")).toHaveCount(11);
-  await expect(
-    page.locator(".folio-archives-shell").getByText("Undated", { exact: true }).first()
-  ).toBeVisible();
-  await page.screenshot({ path: info.outputPath("archives.png"), fullPage: true });
+  const archive = page.locator(".folio-archives-shell");
+  const archivedArticles = archive.locator(".folio-day-link");
+  await expect(archivedArticles).toHaveCount(total);
+  expect((await readHrefs(archivedArticles)).sort()).toEqual([...allArticles].sort());
+  await expect(archive.getByText("Undated", { exact: true }).first()).toBeVisible();
+  await verifyViewport();
+  await capture(page, info, "F014-ARTICLES", "archive", { fullPage: false });
+
   await page
     .locator("footer.folio-footer")
     .getByRole("link", { name: "Articles", exact: true })
