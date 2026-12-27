@@ -316,12 +316,11 @@ jobs:
     env:
       FOLIO_REVIEW_PROFILE: ${{ matrix.profile }}
       FOLIO_ARTICLE_CANDIDATE: ${{ github.event.pull_request.head.sha || github.sha }}
-      FOLIO_REVIEW_DIR: ${{ runner.temp }}/article-viewport-review
     steps:
       - uses: actions/download-artifact@v4
         with:
           name: folio-article-catalog-populated-${{ github.run_id }}-${{ github.run_attempt }}
-          path: ${{ env.FOLIO_REVIEW_DIR }}
+          path: ${{ runner.temp }}/article-viewport-review
       - name: Export verified original keyboard viewports
         shell: bash
         run: |
@@ -330,7 +329,7 @@ jobs:
           import path from "node:path";
           import { createHash } from "node:crypto";
 
-          const root = process.env.FOLIO_REVIEW_DIR;
+          const root = path.join(process.env.RUNNER_TEMP, "article-viewport-review");
           const tests = path.join(root, "tests");
           const profile = process.env.FOLIO_REVIEW_PROFILE;
           const candidateCommit = process.env.FOLIO_ARTICLE_CANDIDATE;
