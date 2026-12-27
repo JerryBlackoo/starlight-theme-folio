@@ -18,6 +18,8 @@ permissions:
 jobs:
   browser:
     runs-on: ubuntu-latest
+    outputs:
+      viewport_review: ${{ steps.review_request.outputs.viewport_review }}
     timeout-minutes: 15
     strategy:
       fail-fast: false
@@ -44,6 +46,16 @@ jobs:
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: "1.4.4"
+      - name: Read the viewport review request
+        id: review_request
+        shell: bash
+        run: |
+          requested="$(git -C application show -s --format='%(trailers:key=Folio-Review-Viewport-PNG,valueonly)' HEAD)"
+          if [ "$requested" = yes ]; then
+            echo "viewport_review=yes" >> "$GITHUB_OUTPUT"
+          else
+            echo "viewport_review=no" >> "$GITHUB_OUTPUT"
+          fi
       - name: Preserve exact candidate identity before build
         shell: bash
         run: |
@@ -291,3 +303,87 @@ jobs:
             ${{ runner.temp }}/article-catalog/tests/*/pagination-focus/*.png
           if-no-files-found: error
           retention-days: 14
+
+  review-viewport:
+    needs: browser
+    if: needs.browser.outputs.viewport_review == 'yes'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    strategy:
+      fail-fast: false
+      matrix:
+        profile: [desktop-light, desktop-dark, mobile-light, mobile-dark]
+    env:
+      FOLIO_REVIEW_PROFILE: ${{ matrix.profile }}
+      FOLIO_ARTICLE_CANDIDATE: ${{ github.event.pull_request.head.sha || github.sha }}
+      FOLIO_REVIEW_DIR: ${{ runner.temp }}/article-viewport-review
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: folio-article-catalog-populated-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ env.FOLIO_REVIEW_DIR }}
+      - name: Export verified original keyboard viewports
+        shell: bash
+        run: |
+          node --input-type=module <<'NODE'
+          import fs from "node:fs";
+          import path from "node:path";
+          import { createHash } from "node:crypto";
+
+          const root = process.env.FOLIO_REVIEW_DIR;
+          const tests = path.join(root, "tests");
+          const profile = process.env.FOLIO_REVIEW_PROFILE;
+          const candidateCommit = process.env.FOLIO_ARTICLE_CANDIDATE;
+          const hash = bytes => createHash("sha256").update(bytes).digest("hex");
+          const source = fs.readFileSync(path.join(root, "source.txt"));
+          const identity = new Map(source.toString("utf8").trim().split("\n")
+            .filter(line => /^[a-z_]+=/.test(line)).map(line => line.split("=", 2)));
+          if (identity.get("candidate") !== candidateCommit ||
+              identity.get("fixture") !== "original-public-synthetic" ||
+              identity.get("fixture_variant") !== "populated") {
+            throw Error("Unexpected source receipt for viewport review.");
+          }
+
+          const sourceSha256 = hash(source);
+          const keys = new Set([
+            "keyboard-first-next", "keyboard-middle-next",
+            "keyboard-middle-previous", "keyboard-last-previous",
+          ]);
+          const matrix = JSON.parse(fs.readFileSync(path.join(root, "article-capture-matrix.json"), "utf8"));
+          const matches = matrix.filter(frame => frame.profile === profile && keys.has(frame.phase));
+          if (matches.length !== keys.size || new Set(matches.map(frame => frame.phase)).size !== keys.size) {
+            throw Error("Missing or repeated keyboard viewport for " + profile);
+          }
+
+          let total = 0;
+          for (const frame of matches) {
+            const { phase, file, sha256, viewport } = frame;
+            const location = path.resolve(tests, file);
+            if (!location.startsWith(tests + path.sep) ||
+                path.basename(location) !== "F014-ARTICLES-" + phase + ".png" ||
+                frame.candidateCommit !== candidateCommit ||
+                frame.candidateTree !== identity.get("tree") ||
+                frame.sourceReceiptSha256 !== sourceSha256) {
+              throw Error("Mismatched viewport receipt: " + phase);
+            }
+            const bytes = fs.readFileSync(location);
+            total += bytes.length;
+            if (total > 512 * 1024 || bytes.length < 24 ||
+                bytes.subarray(0, 8).toString("hex") !== "89504e470d0a1a0a" ||
+                bytes.readUInt32BE(16) !== viewport.width || bytes.readUInt32BE(20) !== viewport.height ||
+                hash(bytes) !== sha256) {
+              throw Error("Invalid original viewport bytes: " + phase);
+            }
+            const encoded = bytes.toString("base64");
+            const chunkSize = 4096;
+            const parts = Math.ceil(encoded.length / chunkSize);
+            for (let part = 0; part < parts; part++) {
+              console.log("FOLIO_VIEWPORT_PNG " + JSON.stringify({
+                profile, phase, file, sha256, width: viewport.width, height: viewport.height,
+                candidateCommit, state: "after", part, parts, bytes: bytes.length,
+                data: encoded.slice(part * chunkSize, (part + 1) * chunkSize),
+              }));
+            }
+          }
+          console.log("Exported " + matches.length + " verified original keyboard viewports for " + profile);
+          NODE
