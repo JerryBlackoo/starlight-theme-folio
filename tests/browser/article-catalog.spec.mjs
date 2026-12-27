@@ -9,6 +9,8 @@ test("articles, pagination, tags and archive navigation", async ({ page }, info)
   const catalog = page.locator(".folio-articles-shell");
   const summary = catalog.locator("[data-folio-articles-summary]");
   const pagination = catalog.getByRole("navigation", { name: "Article pages" });
+  const previousLink = pagination.getByRole("link", { name: "Previous", exact: true });
+  const nextLink = pagination.getByRole("link", { name: "Next", exact: true });
   const items = catalog.locator(".folio-day-link");
   await expect(catalog.getByRole("heading", { name: "Articles", exact: true })).toBeVisible();
   // Pin the original fixture inventory so both projections are independently checked.
@@ -57,9 +59,16 @@ test("articles, pagination, tags and archive navigation", async ({ page }, info)
       await expect(items.nth(1)).toContainText("Dated reading note");
       const previous = pagination.getByText("Previous", { exact: true });
       await expect(previous).toHaveAttribute("aria-disabled", "true");
-      await expect(pagination.getByRole("link", { name: "Previous", exact: true })).toHaveCount(0);
+      await expect(previousLink).toHaveCount(0);
       await expect(previous).toHaveJSProperty("tabIndex", -1);
       await capture(page, info, "F014-ARTICLES", "first", { fullPage: false });
+
+      await items.last().focus();
+      await page.keyboard.press("Tab");
+      await expect(nextLink).toBeFocused();
+      await capture(page, info, "F014-ARTICLES", "keyboard-first-next", { fullPage: false });
+      await page.keyboard.press("Enter");
+      continue;
     }
     if (number === 2) {
       expect(hrefs).toEqual(olderArticleRoutes);
@@ -85,6 +94,20 @@ test("articles, pagination, tags and archive navigation", async ({ page }, info)
       expect(await readHrefs(items)).toEqual(hrefs);
       await verifyViewport();
       await capture(page, info, "F014-ARTICLES", "reloaded", { fullPage: false });
+
+      await items.last().focus();
+      await page.keyboard.press("Tab");
+      await expect(previousLink).toBeFocused();
+      await page.keyboard.press("Tab");
+      await expect(nextLink).toBeFocused();
+      await capture(page, info, "F014-ARTICLES", "keyboard-middle-next", { fullPage: false });
+      await page.keyboard.press("Shift+Tab");
+      await expect(previousLink).toBeFocused();
+      await capture(page, info, "F014-ARTICLES", "keyboard-middle-previous", { fullPage: false });
+      await page.keyboard.press("Tab");
+      await expect(nextLink).toBeFocused();
+      await page.keyboard.press("Enter");
+      continue;
     }
     if (number === 3) {
       await expect(items.first()).toContainText("Undated reading note");
@@ -94,15 +117,25 @@ test("articles, pagination, tags and archive navigation", async ({ page }, info)
         "aria-disabled",
         "true"
       );
-      await expect(pagination.getByRole("link", { name: "Next", exact: true })).toHaveCount(0);
+      await expect(nextLink).toHaveCount(0);
       await expect(pagination.getByText("Next", { exact: true })).toHaveJSProperty("tabIndex", -1);
       await capture(page, info, "F014-ARTICLES", "last", { fullPage: false });
+
+      await items.last().focus();
+      await page.keyboard.press("Tab");
+      await expect(previousLink).toBeFocused();
+      await page.keyboard.press("Tab");
+      await expect(pagination.locator(":focus")).toHaveCount(0);
+      await expect(page.locator("a:focus, button:focus, [tabindex]:focus")).toHaveCount(1);
+      await page.keyboard.press("Shift+Tab");
+      await expect(previousLink).toBeFocused();
+      await capture(page, info, "F014-ARTICLES", "keyboard-last-previous", { fullPage: false });
     } else {
-      await pagination.getByRole("link", { name: "Next", exact: true }).click();
+      await nextLink.click();
     }
   }
 
-  await pagination.getByRole("link", { name: "Previous", exact: true }).click();
+  await page.keyboard.press("Enter");
   await expect(page).toHaveURL(
     new RegExp(lastPage === 2 ? "/posts/$" : "/posts/" + (lastPage - 1) + "/$")
   );
