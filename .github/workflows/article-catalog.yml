@@ -248,6 +248,34 @@ jobs:
           console.log("Verified " + receipts.size +
             " original captures, repeated paint hashes and separate candidate/harness identities.");
           console.log("Verified " + focusPairs + " matched before-and-after keyboard focus crop pairs.");
+          const exportFocusPngs = execFileSync("git", [
+              "-C", "application", "show", "-s",
+              "--format=%(trailers:key=Folio-Review-Focus-PNG,valueonly)", candidateCommit,
+            ], { encoding: "utf8" }).trim() === "yes";
+          if (exportFocusPngs && focusPairs) {
+            // Original PNGs from this synthetic fixture only. Small numbered
+            // records let reviewers recover the bytes through the job log API.
+            const crops = [...receipts.values()].flatMap(({ profile, phase, focusPaint }) =>
+              Object.entries(focusPaint ?? {}).map(([state, crop]) => {
+                const bytes = fs.readFileSync(path.join(tests, crop.file));
+                if (hash(bytes) !== crop.sha256) throw Error("Focus crop changed before export.");
+                return { profile, phase, state, ...crop, bytes };
+              }));
+            if (crops.length !== focusPairs * 2 ||
+                crops.reduce((size, crop) => size + crop.bytes.length, 0) > 384 * 1024) {
+              throw Error("Unexpected focus crop count or export size.");
+            }
+            for (const { bytes, ...metadata } of crops) {
+              const encoded = bytes.toString("base64");
+              const parts = Math.ceil(encoded.length / 1600);
+              for (let part = 0; part < parts; part++) {
+                console.log("FOLIO_FOCUS_PNG " + JSON.stringify({
+                  ...metadata, part, parts, bytes: bytes.length,
+                  data: encoded.slice(part * 1600, (part + 1) * 1600),
+                }));
+              }
+            }
+          }
           NODE
       - uses: actions/upload-artifact@v4
         if: always()
