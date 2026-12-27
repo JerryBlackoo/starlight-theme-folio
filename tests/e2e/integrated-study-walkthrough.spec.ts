@@ -110,60 +110,78 @@ test("F-014 tag index, selected articles, reload and Back", async ({ page }, inf
   const theme = palette(info);
   await choosePalette(page, theme);
 
+  const articlesByTag = {
+    "study-catalog": ["/fixtures/catalog-dated/", "/fixtures/catalog-undated/"],
+    synthetic: ["/fixtures/reading/", "/fixtures/catalog-dated/", "/fixtures/catalog-undated/"],
+    arithmetic: ["/fixtures/reading/"],
+  };
+  type FixtureTag = keyof typeof articlesByTag;
   const index = page.locator(".folio-tags-shell");
-  const tagLink = index.locator('a.folio-tag-pill[href="/tags/study-catalog/"]');
-  await expect(index.getByRole("heading", { level: 1, name: "Tags" })).toBeVisible();
-  await expect(tagLink.locator(".folio-tag-name")).toHaveText("study-catalog");
-  await expect(tagLink.locator(".folio-tag-count")).toHaveText("2");
+  const tagLink = (tag: FixtureTag) => index.locator(`a.folio-tag-pill[href="/tags/${tag}/"]`);
   const verifyViewport = async () => {
+    await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
     await expect
       .poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
       .toBe(true);
   };
-  await verifyViewport();
-  await capture(page, info, "INTEGRATED-STUDY", "tags-index", { fullPage: false });
+  const verifyIndex = async () => {
+    await expect(page).toHaveURL(/\/tags\/$/);
+    await expect(index.getByRole("heading", { level: 1, name: "Tags" })).toBeVisible();
+    for (const tag of Object.keys(articlesByTag) as FixtureTag[]) {
+      await expect(tagLink(tag).locator(".folio-tag-name")).toHaveText(tag);
+      await expect(tagLink(tag).locator(".folio-tag-count")).toHaveText(
+        String(articlesByTag[tag].length)
+      );
+    }
+    await verifyViewport();
+  };
 
   const detail = page.locator(".folio-tag-detail");
   const articleLinks = detail.locator(".folio-tag-posts a.folio-day-link");
-  const verifyDetail = async () => {
-    await expect(page).toHaveURL(/\/tags\/study-catalog\/$/);
-    await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
-    await expect(
-      detail.getByRole("heading", { level: 1, name: "Tag: study-catalog" })
-    ).toBeVisible();
-    await expect(
-      detail.locator(".folio-tag-meta").getByText("2 pages", { exact: true })
-    ).toBeVisible();
-    await expect(articleLinks).toHaveCount(2);
+  const verifyDetail = async (tag: FixtureTag) => {
+    const expected = articlesByTag[tag];
+    await expect(page).toHaveURL(url => url.pathname === `/tags/${tag}/`);
+    await expect(detail.getByRole("heading", { level: 1, name: `Tag: ${tag}` })).toBeVisible();
+    const count = new RegExp(`^${expected.length} pages?$`);
+    await expect(detail.locator(".folio-tag-meta").getByText(count)).toBeVisible();
+    await expect(articleLinks).toHaveCount(expected.length);
     const hrefs = await articleLinks.evaluateAll(links =>
-      links.map(link => link.getAttribute("href")).sort()
+      links.map(link => link.getAttribute("href"))
     );
-    expect(hrefs).toEqual(["/fixtures/catalog-dated/", "/fixtures/catalog-undated/"]);
+    expect(hrefs).toEqual(expected);
     await verifyViewport();
   };
-  await tagLink.click();
-  await verifyDetail();
+
+  await verifyIndex();
+  await capture(page, info, "INTEGRATED-STUDY", "tags-index", { fullPage: false });
+
+  await tagLink("study-catalog").click();
+  await verifyDetail("study-catalog");
   await capture(page, info, "INTEGRATED-STUDY", "tags-detail", { fullPage: false });
   await page.reload();
-  await verifyDetail();
+  await verifyDetail("study-catalog");
   await capture(page, info, "INTEGRATED-STUDY", "tags-reloaded", { fullPage: false });
 
   await detail.locator('a.folio-day-link[href="/fixtures/catalog-dated/"]').click();
   await expect(page).toHaveURL(/\/fixtures\/catalog-dated\/$/);
   await expect(page.getByRole("heading", { level: 1, name: "Dated reading note" })).toBeVisible();
-  await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
   await verifyViewport();
   await capture(page, info, "INTEGRATED-STUDY", "tags-article", { fullPage: false });
 
   await page.goBack();
-  await verifyDetail();
+  await verifyDetail("study-catalog");
   await capture(page, info, "INTEGRATED-STUDY", "tags-after-article", { fullPage: false });
 
   await page.goBack();
-  await expect(page).toHaveURL(/\/tags\/$/);
-  await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
-  await expect(index.getByRole("heading", { level: 1, name: "Tags" })).toBeVisible();
-  await expect(tagLink.locator(".folio-tag-count")).toHaveText("2");
-  await verifyViewport();
+  await verifyIndex();
   await capture(page, info, "INTEGRATED-STUDY", "tags-back", { fullPage: false });
+
+  // The broader and narrower tags share one article but retain separate results.
+  for (const tag of ["synthetic", "arithmetic"] as const) {
+    await tagLink(tag).click();
+    await verifyDetail(tag);
+    await capture(page, info, "INTEGRATED-STUDY", `tags-${tag}`, { fullPage: false });
+    await detail.getByRole("link", { name: "All tags", exact: true }).click();
+    await verifyIndex();
+  }
 });

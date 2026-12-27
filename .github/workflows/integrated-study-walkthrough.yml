@@ -107,6 +107,8 @@ jobs:
             "tags-article": "/fixtures/catalog-dated/",
             "tags-after-article": "/tags/study-catalog/",
             "tags-back": "/tags/",
+            "tags-synthetic": "/tags/synthetic/",
+            "tags-arithmetic": "/tags/arithmetic/",
           };
           const tests = path.join(out, "tests");
           const captures = new Map();
