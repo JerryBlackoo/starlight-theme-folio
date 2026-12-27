@@ -90,6 +90,8 @@ Fork 合成站点在 Chromium 的四种配置中通过单标签检查。桌面�
 
 候选提交 `206ee4068bd71cdd3a92b72285ec239c3f068cc5` 在 GitHub 托管 Chromium 中对分页按钮使用真实的 `Tab` 和 `Shift+Tab`，分别覆盖首页“Next”、中间页“Next”和“Previous”以及末页“Previous”。桌面与手机模拟的浅色、深色合计 16 对焦点前后裁剪。通过作业日志回读 32 张原始 PNG 并重新核对尺寸和 SHA-256，每对尺寸相同、摘要不同。目视复核时，四种配置的聚焦按钮均显示完整的可见边框，浅色显示深色边框，深色显示浅色边框。参考站分页键盘操作及逐图对照待实测。 [托管运行](https://github.com/JerryBlackoo/starlight-theme-folio/actions/runs/52139422219) [原始截图制品](https://github.com/JerryBlackoo/starlight-theme-folio/actions/runs/52139422219/artifacts/17987796939) [原始裁剪作业](https://github.com/JerryBlackoo/starlight-theme-folio/actions/runs/52139422219/job/161224610589)
 
+候选提交 `1b1b061912385b5c0f7b0b1d0a1126359da23130` 的托管作业复核了首页、中间页和末页共四种分页焦点状态。桌面视口为 1440 × 900，手机模拟视口为 390 × 844，两者各覆盖浅色和深色。从四个作业日志回读 16 张原始全视口 PNG，逐张核对尺寸、SHA-256 和候选提交。目视确认当前聚焦的分页按钮、页码与相邻控件无重叠，焦点边框完整可见。首页的上一页、末页的下一页保持禁用。参考站上的相应键盘操作与逐图对照待实测。 [托管运行](https://github.com/JerryBlackoo/starlight-theme-folio/actions/runs/52144570977) [原始截图制品](https://github.com/JerryBlackoo/starlight-theme-folio/actions/runs/52144570977/artifacts/17989769387)
+
 ## 首页、导航与检索
 
 | 功能与任务 | 路由或拟议测试环境 | 参考状态 | 证据 | 观察或待执行检查 | 后备方案 |
