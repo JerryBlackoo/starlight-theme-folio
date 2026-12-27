@@ -92,7 +92,7 @@ Fork 合成站点在 Chromium 的四种配置中通过单标签检查。桌面�
 
 候选提交 `1b1b061912385b5c0f7b0b1d0a1126359da23130` 的托管作业复核了首页、中间页和末页共四种分页焦点状态。桌面视口为 1440 × 900，手机模拟视口为 390 × 844，两者各覆盖浅色和深色。从四个作业日志回读 16 张原始全视口 PNG，逐张核对尺寸、SHA-256 和候选提交。目视确认当前聚焦的分页按钮、页码与相邻控件无重叠，焦点边框完整可见。首页的上一页、末页的下一页保持禁用。参考站上的相应键盘操作与逐图对照待实测。 [托管运行](https://github.com/JerryBlackoo/starlight-theme-folio/actions/runs/52144570977) [原始截图制品](https://github.com/JerryBlackoo/starlight-theme-folio/actions/runs/52144570977/artifacts/17989769387)
 
-候选提交 `8f6674eed6c1d72aca5d48d13bb4d01ee3cf352e` 新增空集合的全视口截图复核。桌面（1440 × 900）和手机模拟视口（390 × 844）各覆盖浅色和深色。四种配置分别捕获文章列表初始空态、空归档、空标签索引，以及从标签页返回文章列表的空态。托管 Chromium 的四项测试确认文章计数为零、归档与标签索引无条目、分页前后均禁用且各页无横向溢出。回读 16 张原始 PNG 并逐张核对尺寸、SHA-256 和候选提交。目视确认空态提示清晰，返回后分页状态保持且标签入口显示焦点轮廓。参考站的空数据行为与逐图对照待实测。 [托管运行](https://github.com/JerryBlackoo/starlight-theme-folio/actions/runs/52149090897) [空态截图制品](https://github.com/JerryBlackoo/starlight-theme-folio/actions/runs/52149090897/artifacts/17991529066)
+候选提交 `8f6674eed6c1d72aca5d48d13bb4d01ee3cf352e` 新增空集合的全视口截图复核。桌面（1440 × 900）和手机模拟视口（390 × 844）各覆盖浅色和深色。四种配置分别捕获文章列表初始空态、空归档、空标签索引，以及从标签页返回文章列表的空态。托管 Chromium 的四项测试确认文章计数为零、归档与标签索引无条目、分页前后均禁用且各页无横向溢出。回读 16 张原始 PNG 并逐张核对尺寸、SHA-256 和候选提交。目视确认空态提示清晰，返回后分页状态保持且标签入口显示轮廓。参考站的空数据行为与逐图对照待实测。 [托管运行](https://github.com/JerryBlackoo/starlight-theme-folio/actions/runs/52149090897) [空态截图制品](https://github.com/JerryBlackoo/starlight-theme-folio/actions/runs/52149090897/artifacts/17991529066)
 
 ## 首页、导航与检索
 
