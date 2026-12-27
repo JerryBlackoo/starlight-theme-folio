@@ -821,6 +821,21 @@ const tocTitle = folioT(Astro.locals, "folio.toc.title");
     }
 
     @media (max-width: 49.99rem) {
+      .title-wrapper :global(.site-title) {
+        font-size: 1rem;
+      }
+
+      .title-wrapper :global(.site-title > span:not(.sr-only)) {
+        display: -webkit-box;
+        -webkit-box-orient: vertical;
+        -webkit-line-clamp: 2;
+        line-clamp: 2;
+        overflow: hidden;
+        overflow-wrap: anywhere;
+        white-space: normal;
+        line-height: 1.15;
+      }
+
       .answers-count,
       .answers-label {
         display: none;

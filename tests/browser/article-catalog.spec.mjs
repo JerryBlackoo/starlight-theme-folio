@@ -216,6 +216,45 @@ test("articles, pagination, tags and archive navigation", async ({ page }, info)
   await expect(
     page.getByRole("heading", { name: "Undated reading note", exact: true })
   ).toBeVisible();
+  const siteTitle = page
+    .locator("[data-folio-header-root]")
+    .getByRole("link", { name: "Learning Site Fixture", exact: true });
+  await expect(siteTitle).toHaveAttribute("href", "/");
+  const verifyTitleFits = async () => {
+    await page.evaluate(() => document.fonts.ready.then(() => undefined));
+    await expect
+      .poll(() =>
+        siteTitle.evaluate(link => {
+          const label = link.querySelector("span:not(.sr-only)");
+          const wrapper = link.closest(".title-wrapper");
+          if (!label || !wrapper) return false;
+          const labelBox = label.getBoundingClientRect();
+          const wrapperBox = wrapper.getBoundingClientRect();
+          const text = document.createRange();
+          text.selectNodeContents(label);
+          const lines = [...text.getClientRects()];
+          return (
+            lines.length > 0 &&
+            lines.every(
+              line =>
+                line.left >= Math.max(labelBox.left, wrapperBox.left) - 1 &&
+                line.right <= Math.min(labelBox.right, wrapperBox.right) + 1 &&
+                line.top >= Math.max(labelBox.top, wrapperBox.top) - 1 &&
+                line.bottom <= Math.min(labelBox.bottom, wrapperBox.bottom) + 1
+            )
+          );
+        })
+      )
+      .toBe(true);
+  };
+  const viewport = page.viewportSize();
+  if (viewport.width === 390) {
+    await page.setViewportSize({ width: 320, height: viewport.height });
+    await verifyTitleFits();
+    await verifyViewport();
+    await page.setViewportSize(viewport);
+  }
+  await verifyTitleFits();
   await verifyViewport();
   await capture(page, info, "F014-ARTICLES", "archive-undated-open", { fullPage: false });
 
