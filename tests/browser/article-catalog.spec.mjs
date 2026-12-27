@@ -286,6 +286,11 @@ test("articles, pagination, tags and archive navigation", async ({ page }, info)
     await expectClosedDrawer();
     await expect(toggle).toBeFocused();
     await expect(drawer).toBeHidden();
+    if (!baseline) {
+      await expect(toggle).toHaveCSS("outline-style", "solid");
+      await expect(toggle).toHaveCSS("outline-width", "2px");
+      await expect(toggle).toHaveCSS("outline-offset", "2px");
+    }
     await capture(page, info, "F014-ARTICLES", "archive-undated-drawer-closed-compact", {
       fullPage: false,
     });
