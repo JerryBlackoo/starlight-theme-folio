@@ -51,11 +51,11 @@ jobs:
         shell: bash
         run: |
           requested="$(git -C application show -s --format='%(trailers:key=Folio-Review-Viewport-PNG,valueonly)' HEAD)"
-          if [ "$requested" = yes ]; then
-            echo "viewport_review=yes" >> "$GITHUB_OUTPUT"
-          else
-            echo "viewport_review=no" >> "$GITHUB_OUTPUT"
-          fi
+          case "$requested" in
+            yes) echo "viewport_review=populated" >> "$GITHUB_OUTPUT" ;;
+            empty) echo "viewport_review=empty" >> "$GITHUB_OUTPUT" ;;
+            *) echo "viewport_review=no" >> "$GITHUB_OUTPUT" ;;
+          esac
       - name: Preserve exact candidate identity before build
         shell: bash
         run: |
@@ -306,7 +306,7 @@ jobs:
 
   review-viewport:
     needs: browser
-    if: needs.browser.outputs.viewport_review == 'yes'
+    if: needs.browser.outputs.viewport_review == 'populated' || needs.browser.outputs.viewport_review == 'empty'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     strategy:
@@ -315,13 +315,14 @@ jobs:
         profile: [desktop-light, desktop-dark, mobile-light, mobile-dark]
     env:
       FOLIO_REVIEW_PROFILE: ${{ matrix.profile }}
+      FOLIO_REVIEW_FIXTURE: ${{ needs.browser.outputs.viewport_review }}
       FOLIO_ARTICLE_CANDIDATE: ${{ github.event.pull_request.head.sha || github.sha }}
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: folio-article-catalog-populated-${{ github.run_id }}-${{ github.run_attempt }}
+          name: folio-article-catalog-${{ env.FOLIO_REVIEW_FIXTURE }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/article-viewport-review
-      - name: Export verified original keyboard viewports
+      - name: Export verified original fixture viewports
         shell: bash
         run: |
           node --input-type=module <<'NODE'
@@ -332,6 +333,7 @@ jobs:
           const root = path.join(process.env.RUNNER_TEMP, "article-viewport-review");
           const tests = path.join(root, "tests");
           const profile = process.env.FOLIO_REVIEW_PROFILE;
+          const fixture = process.env.FOLIO_REVIEW_FIXTURE;
           const candidateCommit = process.env.FOLIO_ARTICLE_CANDIDATE;
           const hash = bytes => createHash("sha256").update(bytes).digest("hex");
           const source = fs.readFileSync(path.join(root, "source.txt"));
@@ -339,19 +341,24 @@ jobs:
             .filter(line => /^[a-z_]+=/.test(line)).map(line => line.split("=", 2)));
           if (identity.get("candidate") !== candidateCommit ||
               identity.get("fixture") !== "original-public-synthetic" ||
-              identity.get("fixture_variant") !== "populated") {
+              identity.get("fixture_variant") !== fixture) {
             throw Error("Unexpected source receipt for viewport review.");
           }
 
           const sourceSha256 = hash(source);
-          const keys = new Set([
-            "keyboard-first-next", "keyboard-middle-next",
-            "keyboard-middle-previous", "keyboard-last-previous",
-          ]);
+          const phases = {
+            populated: [
+              "keyboard-first-next", "keyboard-middle-next",
+              "keyboard-middle-previous", "keyboard-last-previous",
+            ],
+            empty: ["empty-articles", "empty-archives", "empty-tags", "empty-restored"],
+          };
+          if (!Object.hasOwn(phases, fixture)) throw Error("Unexpected review fixture.");
+          const keys = new Set(phases[fixture]);
           const matrix = JSON.parse(fs.readFileSync(path.join(root, "article-capture-matrix.json"), "utf8"));
           const matches = matrix.filter(frame => frame.profile === profile && keys.has(frame.phase));
           if (matches.length !== keys.size || new Set(matches.map(frame => frame.phase)).size !== keys.size) {
-            throw Error("Missing or repeated keyboard viewport for " + profile);
+            throw Error("Missing or repeated viewport for " + fixture + "/" + profile);
           }
 
           let total = 0;
@@ -378,11 +385,12 @@ jobs:
             const parts = Math.ceil(encoded.length / chunkSize);
             for (let part = 0; part < parts; part++) {
               console.log("FOLIO_VIEWPORT_PNG " + JSON.stringify({
-                profile, phase, file, sha256, width: viewport.width, height: viewport.height,
-                candidateCommit, state: "after", part, parts, bytes: bytes.length,
+                fixture, profile, phase, file, sha256, width: viewport.width, height: viewport.height,
+                candidateCommit, state: fixture === "empty" ? "observed" : "after",
+                part, parts, bytes: bytes.length,
                 data: encoded.slice(part * chunkSize, (part + 1) * chunkSize),
               }));
             }
           }
-          console.log("Exported " + matches.length + " verified original keyboard viewports for " + profile);
+          console.log("Exported " + matches.length + " verified original viewports for " + fixture + "/" + profile);
           NODE
