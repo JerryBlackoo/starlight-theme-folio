@@ -100,6 +100,8 @@ Fork 合成站点在 Chromium 的四种配置中通过单标签检查。桌面�
 
 同一合成笔记在 `8d946dba9c6d07e6c588bc3f9f9be51e54079a50` 补拍 320 × 844 原始全视口图。托管 Chromium 从归档打开笔记，核对站名文字边界和页面横向溢出后截图。浅色和深色下，站名均完整显示为两行，右侧搜索、阅读设置、主题和菜单按钮可见。独立复核者核对 PNG 尺寸与 SHA-256 并逐张目视。390 px 的站名仍为一行，两种主题的 390 px 和桌面对应图均与上一候选逐字节一致。参考站等效顶栏和断点仍待实测。 [浏览器检查](https://github.com/JerryBlackoo/starlight-theme-folio/actions/runs/52164730131) [原始截图制品](https://github.com/JerryBlackoo/starlight-theme-folio/actions/runs/52164730131/artifacts/17997418838)
 
+托管 Chromium 使用同一场景，从归档打开同一合成笔记，分别构建修复前的 `8eca8caea95fc189f2cf6786a88a567d6e8c3e44` 和修复后的 `635c449d7cb6d4f0534d5a0ecb0b676690f5ac75`，补齐 320 × 844 的浅色和深色前后原图。两种主题下，基线只显示站名前半段，末词 “Fixture” 被截掉。修复后站名完整换成两行，搜索、阅读设置、主题和菜单四个控件仍可见。逐张核对 PNG 尺寸和 SHA-256，前后图的路由、视口、主题和场景一致。参考站等效顶栏和断点仍待实测。 [修复前原图](https://github.com/JerryBlackoo/starlight-theme-folio/actions/runs/52170949821/artifacts/17999604060) [修复后原图](https://github.com/JerryBlackoo/starlight-theme-folio/actions/runs/52170949821/artifacts/18000127223) [浏览器检查](https://github.com/JerryBlackoo/starlight-theme-folio/actions/runs/52170949821)
+
 ## 首页、导航与检索
 
 | 功能与任务 | 路由或拟议测试环境 | 参考状态 | 证据 | 观察或待执行检查 | 后备方案 |
