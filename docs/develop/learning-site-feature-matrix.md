@@ -102,6 +102,10 @@ Fork 合成站点在 Chromium 的四种配置中通过单标签检查。桌面�
 
 托管 Chromium 使用同一场景，从归档打开同一合成笔记，分别构建修复前的 `8eca8caea95fc189f2cf6786a88a567d6e8c3e44` 和修复后的 `635c449d7cb6d4f0534d5a0ecb0b676690f5ac75`，补齐 320 × 844 的浅色和深色前后原图。两种主题下，基线只显示站名前半段，末词 “Fixture” 被截掉。修复后站名完整换成两行，搜索、阅读设置、主题和菜单四个控件仍可见。逐张核对 PNG 尺寸和 SHA-256，前后图的路由、视口、主题和场景一致。参考站等效顶栏和断点仍待实测。 [修复前原图](https://github.com/JerryBlackoo/starlight-theme-folio/actions/runs/52170949821/artifacts/17999604060) [修复后原图](https://github.com/JerryBlackoo/starlight-theme-folio/actions/runs/52170949821/artifacts/18000127223) [浏览器检查](https://github.com/JerryBlackoo/starlight-theme-folio/actions/runs/52170949821)
 
+在 320 × 844 的同一合成正文页，托管 Chromium 用键盘打开导航抽屉，按 `Tab` 检查焦点到达首页链接，再按 `Escape` 验证抽屉关闭、正文恢复交互和焦点回到菜单按钮。再次展开后把视口切到 800 px 并回到 320 px，断言抽屉保持关闭、正文解除 `inert`。两种主题的开关原图均完成尺寸、摘要和目视核对。参考站上的等效操作仍待实测。 [抽屉行为与修复前原图](https://github.com/JerryBlackoo/starlight-theme-folio/actions/runs/52184688250/artifacts/18006151262)
+
+候选 `30d3daefd3108f3f75828ee90827ddcc9a1fa8dc` 用现有主题强调色显示 2 px 的键盘焦点环。与直接父提交 `a8fb678d749c7174050fb3e72b4aa84a241689d2` 的同路由、同视口和同主题原图相比，关闭态的像素变化均限于菜单按钮外圈的区域 `x=274–311, y=5–42`。未聚焦的正文与抽屉展开图在各自主题下逐字节一致。深色和浅色关闭态均显示清晰的焦点环，正文和其他顶栏控件维持原位置。 [焦点修复后原图](https://github.com/JerryBlackoo/starlight-theme-folio/actions/runs/52185450273/artifacts/18005867492) [导航检查](https://github.com/JerryBlackoo/starlight-theme-folio/actions/runs/52185450276)
+
 ## 首页、导航与检索
 
 | 功能与任务 | 路由或拟议测试环境 | 参考状态 | 证据 | 观察或待执行检查 | 后备方案 |
