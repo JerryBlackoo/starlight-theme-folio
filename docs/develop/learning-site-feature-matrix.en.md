@@ -82,6 +82,8 @@ The [historical operation receipt](https://github.com/JerryBlackoo/starlight-the
 
 The original operator viewed the four crops. The original images remain in private evidence storage. This update indexes the receipt and capture identifiers. Independent image review, standard viewports and Fork before/after comparison remain pending.
 
+The integrated Fork fixture exercised the same single-tag actions on desktop Chromium in the light theme. The test checked the index, detail, reload and Back and matched the detail count to two distinct synthetic article links. The hosted run retained captures of the four states. Image comparison, phone, dark mode and independent review remain pending. [Hosted run](https://github.com/JerryBlackoo/starlight-theme-folio/actions/runs/52105966144) [Synthetic capture artifact](https://github.com/JerryBlackoo/starlight-theme-folio/actions/runs/52105966144/artifacts/17974053663)
+
 ## Home, navigation and search
 
 | Feature and issue | Route or proposed test setup | Reference status | Evidence | Observation or test to run | Fallback |

@@ -82,6 +82,8 @@
 
 四份局部图由原操作者查看，图像原件留在私有证据空间。本次将回执和截图编号编入矩阵，原图独立复查、标准视口及 Fork 前后对照待完成。
 
+Fork 合成站点已在原应用集成分支运行同样的单标签操作。Chromium 浅色桌面检查覆盖索引、详情、刷新、返回，并验证详情标注篇数与两条唯一的合成文章链接一致。该次运行保留四个页面状态的截图。截图逐张对照及手机、深色和独立复核待办。 [托管运行](https://github.com/JerryBlackoo/starlight-theme-folio/actions/runs/52105966144) [合成截图制品](https://github.com/JerryBlackoo/starlight-theme-folio/actions/runs/52105966144/artifacts/17974053663)
+
 ## 首页、导航与检索
 
 | 功能与任务 | 路由或拟议测试环境 | 参考状态 | 证据 | 观察或待执行检查 | 后备方案 |
