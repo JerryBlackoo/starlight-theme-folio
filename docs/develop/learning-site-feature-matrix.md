@@ -86,6 +86,8 @@ Fork 合成站点在 Chromium 的四种配置中通过单标签检查。桌面�
 
 文章列表另在同样的四种 Chromium 配置中验证。测试逐页浏览合成文章，核对总数、唯一链接、分页边界、第二页刷新后的顺序，以及归档页与文章列表的链接集合。托管运行核对首页、第二页刷新、末页及归档页共 16 张截图的路径、配色、尺寸和哈希。参考站翻页实测、图片对照和独立复核待办。 [托管运行](https://github.com/JerryBlackoo/starlight-theme-folio/actions/runs/52112693922) [合成截图制品](https://github.com/JerryBlackoo/starlight-theme-folio/actions/runs/52112693922/artifacts/17977681157)
 
+候选提交 `c58816b1173022170cef9516b88df962c0341516` 使用两篇同为 2025 年 12 月 25 日的原创合成笔记，核对同日条目顺序在文章列表、分页和归档中一致。归档按 2026 年、2025 年、未标注日期依次显示，组内计数与条目核对一致。浏览器从 2025 年分组打开文章后返回归档，顺序和计数保持一致。托管运行通过桌面和手机模拟的浅色、深色共四种配置，并核验 32 张原始视口截图。参考站的实机对照和独立复核待办。 [托管运行](https://github.com/JerryBlackoo/starlight-theme-folio/actions/runs/52120467872) [本次截图](https://github.com/JerryBlackoo/starlight-theme-folio/actions/runs/52120467872/artifacts/17979614851) [先前分页截图](https://github.com/JerryBlackoo/starlight-theme-folio/actions/runs/52117931685/artifacts/17979357345)
+
 ## 首页、导航与检索
 
 | 功能与任务 | 路由或拟议测试环境 | 参考状态 | 证据 | 观察或待执行检查 | 后备方案 |
