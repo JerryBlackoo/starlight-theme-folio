@@ -32,6 +32,7 @@ test("articles, pagination, tags and archive navigation", async ({ page }, info)
   const total = expectedArticles.length;
   const lastPage = Math.ceil(total / 2);
   const olderArticleRoutes = expectedArticles.slice(2, 4);
+  const undatedArticleRoutes = expectedArticles.slice(4);
   const readHrefs = links =>
     links.evaluateAll(nodes => nodes.map(node => node.getAttribute("href")));
   const verifyViewport = async () => {
@@ -174,11 +175,16 @@ test("articles, pagination, tags and archive navigation", async ({ page }, info)
   const archivedArticles = archive.locator(".folio-day-link");
   const yearLabels = archiveGroups.locator(".folio-year-label");
   const yearCounts = archiveGroups.locator(".folio-year-count");
+  const undatedGroup = archiveGroups.nth(2);
+  const undatedPosts = undatedGroup.locator(".folio-day-link");
+  const undatedNote = undatedGroup.getByRole("link", { name: "Undated reading note" });
   const verifyArchive = async () => {
     await expect(yearLabels).toHaveText(["2026", "2025", "Undated"]);
     await expect(yearCounts).toHaveText(["2", "2", String(total - 4)]);
     await expect(archivedArticles).toHaveCount(total);
     expect(await readHrefs(archivedArticles)).toEqual(expectedArticles);
+    expect(await readHrefs(undatedPosts)).toEqual(undatedArticleRoutes);
+    await expect(undatedGroup.locator("time.folio-day-date")).toHaveCount(0);
     await verifyViewport();
   };
   await verifyArchive();
@@ -201,6 +207,23 @@ test("articles, pagination, tags and archive navigation", async ({ page }, info)
   await expect(page).toHaveURL(/\/archives\/$/);
   await verifyArchive();
   await capture(page, info, "F014-ARTICLES", "archive-restored", { fullPage: false });
+
+  await undatedNote.scrollIntoViewIfNeeded();
+  await expect(undatedNote).toBeInViewport();
+  await capture(page, info, "F014-ARTICLES", "archive-undated", { fullPage: false });
+  await undatedNote.click();
+  await expect(page).toHaveURL(/\/fixtures\/catalog-undated\/$/);
+  await expect(
+    page.getByRole("heading", { name: "Undated reading note", exact: true })
+  ).toBeVisible();
+  await verifyViewport();
+  await capture(page, info, "F014-ARTICLES", "archive-undated-open", { fullPage: false });
+
+  await page.goBack();
+  await expect(page).toHaveURL(/\/archives\/$/);
+  await verifyArchive();
+  await undatedNote.scrollIntoViewIfNeeded();
+  await capture(page, info, "F014-ARTICLES", "archive-undated-restored", { fullPage: false });
 
   await page
     .locator("footer.folio-footer")

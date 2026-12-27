@@ -54,6 +54,7 @@ jobs:
           case "$requested" in
             yes) echo "viewport_review=populated" >> "$GITHUB_OUTPUT" ;;
             empty) echo "viewport_review=empty" >> "$GITHUB_OUTPUT" ;;
+            archive) echo "viewport_review=archive" >> "$GITHUB_OUTPUT" ;;
             *) echo "viewport_review=no" >> "$GITHUB_OUTPUT" ;;
           esac
       - name: Preserve exact candidate identity before build
@@ -184,6 +185,9 @@ jobs:
             archive: /^\/archives\/$/,
             "archive-older-open": /^\/fixtures\/catalog-archive-alpha\/$/,
             "archive-restored": /^\/archives\/$/,
+            "archive-undated": /^\/archives\/$/,
+            "archive-undated-open": /^\/fixtures\/catalog-undated\/$/,
+            "archive-undated-restored": /^\/archives\/$/,
           };
           const emptyRoutes = {
             "empty-articles": /^\/posts\/$/,
@@ -306,7 +310,10 @@ jobs:
 
   review-viewport:
     needs: browser
-    if: needs.browser.outputs.viewport_review == 'populated' || needs.browser.outputs.viewport_review == 'empty'
+    if: >-
+      needs.browser.outputs.viewport_review == 'populated' ||
+      needs.browser.outputs.viewport_review == 'empty' ||
+      needs.browser.outputs.viewport_review == 'archive'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     strategy:
@@ -315,7 +322,8 @@ jobs:
         profile: [desktop-light, desktop-dark, mobile-light, mobile-dark]
     env:
       FOLIO_REVIEW_PROFILE: ${{ matrix.profile }}
-      FOLIO_REVIEW_FIXTURE: ${{ needs.browser.outputs.viewport_review }}
+      FOLIO_REVIEW_SCENARIO: ${{ needs.browser.outputs.viewport_review }}
+      FOLIO_REVIEW_FIXTURE: ${{ needs.browser.outputs.viewport_review == 'empty' && 'empty' || 'populated' }}
       FOLIO_ARTICLE_CANDIDATE: ${{ github.event.pull_request.head.sha || github.sha }}
     steps:
       - uses: actions/download-artifact@v4
@@ -334,6 +342,7 @@ jobs:
           const tests = path.join(root, "tests");
           const profile = process.env.FOLIO_REVIEW_PROFILE;
           const fixture = process.env.FOLIO_REVIEW_FIXTURE;
+          const scenario = process.env.FOLIO_REVIEW_SCENARIO;
           const candidateCommit = process.env.FOLIO_ARTICLE_CANDIDATE;
           const hash = bytes => createHash("sha256").update(bytes).digest("hex");
           const source = fs.readFileSync(path.join(root, "source.txt"));
@@ -352,9 +361,13 @@ jobs:
               "keyboard-middle-previous", "keyboard-last-previous",
             ],
             empty: ["empty-articles", "empty-archives", "empty-tags", "empty-restored"],
+            archive: ["archive", "archive-undated", "archive-undated-open", "archive-undated-restored"],
           };
-          if (!Object.hasOwn(phases, fixture)) throw Error("Unexpected review fixture.");
-          const keys = new Set(phases[fixture]);
+          if (!Object.hasOwn(phases, scenario) ||
+              fixture !== (scenario === "empty" ? "empty" : "populated")) {
+            throw Error("Unexpected review scenario.");
+          }
+          const keys = new Set(phases[scenario]);
           const matrix = JSON.parse(fs.readFileSync(path.join(root, "article-capture-matrix.json"), "utf8"));
           const matches = matrix.filter(frame => frame.profile === profile && keys.has(frame.phase));
           if (matches.length !== keys.size || new Set(matches.map(frame => frame.phase)).size !== keys.size) {
@@ -386,7 +399,7 @@ jobs:
             for (let part = 0; part < parts; part++) {
               console.log("FOLIO_VIEWPORT_PNG " + JSON.stringify({
                 fixture, profile, phase, file, sha256, width: viewport.width, height: viewport.height,
-                candidateCommit, state: fixture === "empty" ? "observed" : "after",
+                candidateCommit, state: phase.startsWith("keyboard-") ? "after" : "observed",
                 part, parts, bytes: bytes.length,
                 data: encoded.slice(part * chunkSize, (part + 1) * chunkSize),
               }));
