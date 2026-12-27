@@ -227,25 +227,30 @@ test("articles, pagination, tags and archive navigation", async ({ page }, info)
         siteTitle.evaluate(link => {
           const label = link.querySelector("span:not(.sr-only)");
           const wrapper = link.closest(".title-wrapper");
-          if (!label || !wrapper) return false;
+          if (!label || !wrapper) return "Missing the title label or its wrapper";
           const labelBox = label.getBoundingClientRect();
           const wrapperBox = wrapper.getBoundingClientRect();
           const text = document.createRange();
           text.selectNodeContents(label);
           const lines = [...text.getClientRects()];
-          return (
-            lines.length > 0 &&
-            lines.every(
-              line =>
-                line.left >= Math.max(labelBox.left, wrapperBox.left) - 1 &&
-                line.right <= Math.min(labelBox.right, wrapperBox.right) + 1 &&
-                line.top >= Math.max(labelBox.top, wrapperBox.top) - 1 &&
-                line.bottom <= Math.min(labelBox.bottom, wrapperBox.bottom) + 1
-            )
+          const clipped = lines.some(
+            line =>
+              line.left < Math.max(labelBox.left, wrapperBox.left) - 1 ||
+              line.right > Math.min(labelBox.right, wrapperBox.right) + 1 ||
+              line.top < Math.max(labelBox.top, wrapperBox.top) - 1 ||
+              line.bottom > Math.min(labelBox.bottom, wrapperBox.bottom) + 1
           );
+          if (lines.length > 0 && !clipped) return null;
+          return {
+            width: window.innerWidth,
+            font: getComputedStyle(label).font,
+            label: labelBox.toJSON(),
+            wrapper: wrapperBox.toJSON(),
+            lines: lines.map(line => line.toJSON()),
+          };
         })
       )
-      .toBe(true);
+      .toBeNull();
   };
   const viewport = page.viewportSize();
   if (viewport.width === 390) {
