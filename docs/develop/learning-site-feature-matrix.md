@@ -82,7 +82,7 @@
 
 四份局部图由原操作者查看，图像原件留在私有证据空间。本次将回执和截图编号编入矩阵，原图独立复查、标准视口及 Fork 前后对照待完成。
 
-Fork 合成站点在 Chromium 的四种配置中通过单标签检查。桌面视口为 1440 × 900，手机模拟视口为 390 × 844，两种视口均测试浅色和深色。每种配置覆盖索引、详情、刷新和返回，校验详情计数与两条唯一的合成文章链接一致。托管运行核对了 16 张截图的路径、配色、像素尺寸和哈希。参考侧手机和深色观察、截图逐张对照及独立复核待办。 [托管运行](https://github.com/JerryBlackoo/starlight-theme-folio/actions/runs/52107094846) [合成截图制品](https://github.com/JerryBlackoo/starlight-theme-folio/actions/runs/52107094846/artifacts/17974793024)
+Fork 合成站点在 Chromium 的四种配置中通过单标签检查。桌面视口为 1440 × 900，手机模拟视口为 390 × 844，两种视口均测试浅色和深色。每种配置覆盖索引、详情、详情刷新、打开合成文章、返回详情和返回索引。测试检查了详情计数、两条唯一文章链接、主题保持和页面横向溢出。托管运行核对了 24 张截图的路径、配色、像素尺寸和哈希。参考侧打开文章、手机和深色观察、截图对照及独立复核待办。 [托管运行](https://github.com/JerryBlackoo/starlight-theme-folio/actions/runs/52109874205) [合成截图制品](https://github.com/JerryBlackoo/starlight-theme-folio/actions/runs/52109874205/artifacts/17976328120)
 
 ## 首页、导航与检索
 
