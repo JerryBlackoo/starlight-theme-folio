@@ -88,6 +88,8 @@ Fork 合成站点在 Chromium 的四种配置中通过单标签检查。桌面�
 
 候选提交 `c58816b1173022170cef9516b88df962c0341516` 使用两篇同为 2025 年 12 月 25 日的原创合成笔记，核对同日条目顺序在文章列表、分页和归档中一致。归档按 2026 年、2025 年、未标注日期依次显示，组内计数与条目核对一致。浏览器从 2025 年分组打开文章后返回归档，顺序和计数保持一致。托管运行通过桌面和手机模拟的浅色、深色共四种配置，并核验 32 张原始视口截图。参考站的实机对照和独立复核待办。 [托管运行](https://github.com/JerryBlackoo/starlight-theme-folio/actions/runs/52120467872) [本次截图](https://github.com/JerryBlackoo/starlight-theme-folio/actions/runs/52120467872/artifacts/17979614851) [先前分页截图](https://github.com/JerryBlackoo/starlight-theme-folio/actions/runs/52117931685/artifacts/17979357345)
 
+候选提交 `206ee4068bd71cdd3a92b72285ec239c3f068cc5` 在 GitHub 托管 Chromium 中对分页按钮使用真实的 `Tab` 和 `Shift+Tab`，分别覆盖首页“Next”、中间页“Next”和“Previous”以及末页“Previous”。桌面与手机模拟的浅色、深色合计 16 对焦点前后裁剪。通过作业日志回读 32 张原始 PNG 并重新核对尺寸和 SHA-256，每对尺寸相同、摘要不同。目视复核时，四种配置的聚焦按钮均显示完整的可见边框，浅色显示深色边框，深色显示浅色边框。参考站分页键盘操作及逐图对照待实测。 [托管运行](https://github.com/JerryBlackoo/starlight-theme-folio/actions/runs/52139422219) [原始截图制品](https://github.com/JerryBlackoo/starlight-theme-folio/actions/runs/52139422219/artifacts/17987796939) [原始裁剪作业](https://github.com/JerryBlackoo/starlight-theme-folio/actions/runs/52139422219/job/161224610589)
+
 ## 首页、导航与检索
 
 | 功能与任务 | 路由或拟议测试环境 | 参考状态 | 证据 | 观察或待执行检查 | 后备方案 |
