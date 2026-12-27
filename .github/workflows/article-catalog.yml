@@ -25,6 +25,7 @@ jobs:
         fixture: [populated, empty]
     env:
       FOLIO_ARTICLE_FIXTURE: ${{ matrix.fixture }}
+      FOLIO_ARTICLE_CANDIDATE: ${{ github.event.pull_request.head.sha || github.sha }}
       ARTICLE_CATALOG_SPEC: ${{ matrix.fixture == 'empty' && 'article-empty.spec.mjs' || 'article-catalog.spec.mjs' }}
     steps:
       - uses: actions/checkout@v4
@@ -96,9 +97,62 @@ jobs:
           import fs from "node:fs";
           import path from "node:path";
           import { createHash } from "node:crypto";
+          import { execFileSync } from "node:child_process";
 
           const root = path.join(process.env.RUNNER_TEMP, "article-catalog");
           const tests = path.join(root, "tests");
+          const hash = bytes => createHash("sha256").update(bytes).digest("hex");
+          const git = (checkout, revision) =>
+            execFileSync("git", ["-C", checkout, "rev-parse", revision], {
+              encoding: "utf8",
+            }).trim();
+          const sourceBytes = fs.readFileSync(path.join(root, "source.txt"));
+          const source = new Map(
+            sourceBytes.toString("utf8").split("\n")
+              .filter(line => /^[a-z_]+=/.test(line))
+              .map(line => line.split("=", 2))
+          );
+          const candidateCommit = git("application", "HEAD");
+          const candidateTree = git("application", "HEAD^{tree}");
+          const captureHarnessCommit = git("harness", "HEAD");
+          if (candidateCommit !== process.env.FOLIO_ARTICLE_CANDIDATE ||
+              source.get("candidate") !== candidateCommit ||
+              source.get("tree") !== candidateTree ||
+              source.get("harness") !== captureHarnessCommit ||
+              source.get("fixture") !== "original-public-synthetic" ||
+              source.get("fixture_variant") !== process.env.FOLIO_ARTICLE_FIXTURE) {
+            throw Error("The article evidence does not match the checked-out inputs.");
+          }
+          const sourceReceiptSha256 = hash(sourceBytes);
+
+          const verifyPaintProof = (folder, metadata, png, sha256) => {
+            // The frozen helper runs from the harness checkout, while its browser
+            // loads the separately built candidate application.
+            const location = "capture-attempts/" + png.slice(0, -4);
+            const proofPath = location + "/index.json";
+            if (metadata.sourceCommit !== captureHarnessCommit ||
+                metadata.stabilization?.captureProof !== proofPath) {
+              throw Error("Missing harness identity or invalid paint proof path: " + png);
+            }
+            const proofBytes = fs.readFileSync(path.join(folder, proofPath));
+            const proof = JSON.parse(proofBytes.toString("utf8"));
+            const attempts = proof.attempts;
+            if (proof.sourceCommit !== captureHarnessCommit || proof.stable !== true ||
+                proof.requiredConsecutiveIdenticalImages !== 2 ||
+                proof.animationFramesBeforeEachImage !== 2 ||
+                !Array.isArray(attempts) || attempts.length < 2 || attempts.length > 6 ||
+                attempts.at(-2)?.sha256 !== sha256 || attempts.at(-1)?.sha256 !== sha256) {
+              throw Error("Missing repeated stable render: " + png);
+            }
+            for (const [index, attempt] of attempts.entries()) {
+              const attemptPath = location + "/attempt-" + (index + 1) + ".png";
+              if (attempt.path !== attemptPath ||
+                  hash(fs.readFileSync(path.join(folder, attemptPath))) !== attempt.sha256) {
+                throw Error("Invalid original capture attempt: " + attemptPath);
+              }
+            }
+            return { file: proofPath, sha256: hash(proofBytes), attempts: attempts.length };
+          };
           const profiles = {
             "desktop-light": [1440, 900, "gray"],
             "desktop-dark": [1440, 900, "dark"],
@@ -139,7 +193,7 @@ jobs:
               const key = data.project + "/" + phase;
               const png = name.replace(/\.json$/, ".png");
               const bytes = fs.readFileSync(path.join(folder, png));
-              const sha256 = createHash("sha256").update(bytes).digest("hex");
+              const sha256 = hash(bytes);
               if (!profile || !routes[phase] || receipts.has(key) || data.phase !== phase ||
                   !routes[phase].test(new URL(data.url).pathname) ||
                   data.theme !== profile[2] || data.viewport.width !== profile[0] ||
@@ -149,8 +203,13 @@ jobs:
                   bytes.readUInt32BE(16) !== profile[0] || bytes.readUInt32BE(20) !== profile[1]) {
                 throw Error("Invalid article screenshot: " + key);
               }
-              receipts.set(key, { phase, profile: data.project, url: data.url,
-                file: dir.name + "/" + png, viewport: data.viewport, theme: data.theme, sha256 });
+              const proof = verifyPaintProof(folder, data, png, sha256);
+              receipts.set(key, {
+                phase, profile: data.project, url: data.url,
+                file: dir.name + "/" + png, viewport: data.viewport, theme: data.theme, sha256,
+                candidateCommit, candidateTree, captureHarnessCommit, sourceReceiptSha256,
+                paintProof: { ...proof, file: dir.name + "/" + proof.file },
+              });
             }
           }
           for (const profile of Object.keys(profiles)) {
@@ -160,7 +219,8 @@ jobs:
           }
           fs.writeFileSync(path.join(root, "article-capture-matrix.json"),
             JSON.stringify([...receipts.values()], null, 2) + "\n");
-          console.log("Verified " + receipts.size + " original article and archive captures.");
+          console.log("Verified " + receipts.size +
+            " original captures, repeated paint hashes and separate candidate/harness identities.");
           NODE
       - uses: actions/upload-artifact@v4
         if: always()
