@@ -56,12 +56,12 @@ The theme ships en / zh-CN copy; content mirroring and sidebar `translations` be
 
 ## Fonts
 
-Chinese and Western fonts are chosen separately from the "Fonts" group of the reader settings panel; the default is `{ cjk: 'song', latin: 'serif' }`. Bundled faces must be woff2:
+Chinese and Western fonts are chosen separately from the "Fonts" group of the reader settings panel; the built-in default is `{ cjk: 'hei', latin: 'mono' }`. A non-empty `cjk` / `latin` array replaces that group's built-in list. The custom example below explicitly selects its registered `zhi-song` / `mono` entries; local font files must be woff2:
 
 ```ts
 folio({
   fonts: {
-    default: { cjk: "song", latin: "serif" },
+    default: { cjk: "zhi-song", latin: "mono" },
     cjk: [{ id: "zhi-song", label: "霞鹜新致宋", stack: "'Folio ZhiSong', 'Songti SC', serif", woff2: "assets/fonts/zhi-song.woff2" }],
     latin: [{ id: "mono", label: "等宽", stack: "'Folio Maple Mono', ui-monospace, monospace", woff2: "assets/fonts/maple-mono.woff2" }],
   },

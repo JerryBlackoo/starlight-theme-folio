@@ -11,6 +11,8 @@ English | [中文](index.md)
 
 ## Workflow
 
+The [learning-site source map](learning-site-source-map.en.md) records the F-002 baseline, complete reading ledger, and source responsibilities.
+
 1. Decide where the change belongs: theme source and docs go to `main`, demo-only work goes to `demo`.
 2. Update the matching documentation triplet (Chinese, English, `.i18n.yaml`) alongside code changes.
 3. Run the verification gates in [`testing.en.md`](testing.en.md) for your branch.

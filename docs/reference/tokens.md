@@ -101,6 +101,6 @@
 | `folio-toc-folded` | `0` / `1` | 右栏 TOC 折叠状态 |
 | `folio-search-back` | URL（sessionStorage） | 顶栏搜索回到上次结果 |
 | `folio-lang` | locale 码（如 `en` / `zh`） | 语言偏好（仅显式选择时写） |
-| `umami.disabled` | `"1"` | 禁用页脚 Umami 脚本注入与访问量接口请求 |
+| `umami.disabled` | `"1"` | 禁用 Umami 追踪脚本与虚拟 PV 上报；此偏好不禁用公开计数读取，配置完整且未命中缓存时在入页触发一次读取流程（无轮询） |
 
 键名一经发布视为公开契约；改名需提供迁移说明。

@@ -27,12 +27,12 @@
 │   ├── options.ts          # option schema and validation
 │   ├── schema.ts           # front matter extensions
 │   ├── i18n/               # en and zh-CN UI dictionaries
-│   ├── assets/             # 61 icons/*.svg, Maple Mono, and Latin Modern Math woff2
+│   ├── assets/             # 90 icons/*.svg, Maple Mono, and Latin Modern Math woff2
 │   ├── styles/             # palette / fonts / base / scrollbar / layout / chrome / callout / doc-prose / mathml / select-dropdown / kit / answers / print
 │   ├── lib/                # reader-prefs / fonts / toc / mobile-nav / select-dropdown / related / url-prediction / answers / categories / ai-prompts / locale / kit
 │   ├── markdown/           # remark / rehype plugins (including table-layout & 8-color marker)
 │   ├── build/              # prose-patch / data-store / optimize-svg / og / llms / mcp-index
-│   ├── components/         # Starlight overrides (incl. PageFrame, MobileMenuToggle, PostRows) and 22 Kit components
+│   ├── components/         # Starlight overrides (incl. PageFrame, MobileMenuToggle, PostRows) and 30 Kit components
 │   └── routes/             # injected /search, /print, /categories, /raw, /robots.txt, /rss.xml
 └── scripts/                # zero-dependency docs, icon, and content gates
 ```
