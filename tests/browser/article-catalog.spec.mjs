@@ -172,6 +172,7 @@ test("articles, pagination, tags and archive navigation", async ({ page }, info)
   await expect(tag).not.toBeFocused();
   const tagBorder = () => tag.evaluate(node => getComputedStyle(node).borderTopColor);
   const restingBorder = await tagBorder();
+  await verifyViewport();
   await captureTag("tags-keyboard-index");
   await precedingTag.focus();
   await page.keyboard.press("Tab");
@@ -179,6 +180,7 @@ test("articles, pagination, tags and archive navigation", async ({ page }, info)
   await expect(tag).toBeInViewport({ ratio: 1 });
   await expect.poll(() => tag.evaluate(node => node.matches(":focus-visible"))).toBe(true);
   await expect.poll(tagBorder).not.toBe(restingBorder);
+  await verifyViewport();
   await captureTag("tags-keyboard-index-focused");
 
   await page.keyboard.press("Enter");
@@ -193,6 +195,7 @@ test("articles, pagination, tags and archive navigation", async ({ page }, info)
   ]);
   await verifyViewport();
   await expect(allTags).not.toBeFocused();
+  await expect(allTags).toHaveCSS("text-decoration-line", "none");
   await captureTag("tags-keyboard-detail");
 
   await detailArticles.first().focus();
@@ -201,6 +204,7 @@ test("articles, pagination, tags and archive navigation", async ({ page }, info)
   await expect(allTags).toBeInViewport({ ratio: 1 });
   await expect.poll(() => allTags.evaluate(node => node.matches(":focus-visible"))).toBe(true);
   await expect(allTags).toHaveCSS("text-decoration-line", "underline");
+  await verifyViewport();
   await captureTag("tags-keyboard-detail-focused");
 
   await page.keyboard.press("Enter");
