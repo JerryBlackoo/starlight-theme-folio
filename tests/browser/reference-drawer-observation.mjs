@@ -11,7 +11,11 @@ const contentSelector = ".main-frame";
 const menuOptions = [
   "[data-folio-mobile-menu-toggle]",
   "starlight-menu-button button",
-  `header button[aria-expanded][aria-controls="starlight__sidebar"]`,
+  `button[aria-expanded][aria-controls="starlight__sidebar"]:not(#starlight__sidebar *)`,
+  `button[popovertarget="starlight__sidebar"]:not(#starlight__sidebar *)`,
+  `header button[aria-expanded]:is([aria-label="菜单"], [aria-label="Menu"])`,
+  `header button[aria-expanded]:is([aria-label="打开导航"], [aria-label="打开菜单"])`,
+  `header button[aria-expanded]:is([aria-label="Open navigation"], [aria-label="Open menu"])`,
 ];
 const footerOptions = [
   "#starlight__sidebar [data-folio-sidebar-toggle]",
@@ -31,6 +35,16 @@ async function visibleControl(page, options) {
 const viewport = { width: 320, height: 844 };
 const observations = [];
 const blockedRequests = {};
+async function captureFrame(page) {
+  const bytes = await page.screenshot({ animations: "disabled", timeout: 8000 });
+  return {
+    width: bytes.readUInt32BE(16),
+    height: bytes.readUInt32BE(20),
+    sha256: createHash("sha256").update(bytes).digest("hex"),
+    bytes: bytes.length,
+  };
+}
+
 let step = "launch";
 let result = { status: "incomplete" };
 
@@ -126,17 +140,7 @@ try {
               : null,
           };
         }, selectors);
-        const bytes = await page.screenshot({ animations: "disabled", timeout: 8000 });
-        observations.push({
-          phase,
-          geometry,
-          frame: {
-            width: bytes.readUInt32BE(16),
-            height: bytes.readUInt32BE(20),
-            sha256: createHash("sha256").update(bytes).digest("hex"),
-            bytes: bytes.length,
-          },
-        });
+        observations.push({ phase, geometry, frame: await captureFrame(page) });
       };
       const menu = page.locator(selectors.menu);
       step = "initial";
@@ -175,10 +179,26 @@ try {
         result = { status: "open_state_unverified" };
       }
     } else {
+      step = "initial_control_diagnostics";
+      const geometry = await page.evaluate(options => {
+        const viewport = document.querySelector('meta[name="viewport"]');
+        return {
+          viewportWidth: window.innerWidth,
+          viewportHeight: window.innerHeight,
+          clientWidth: document.documentElement.clientWidth,
+          declaresDeviceWidth: viewport?.getAttribute("content")?.includes("width=device-width") ?? false,
+          candidateCounts: options.map(selector => document.querySelectorAll(selector).length),
+        };
+      }, menuOptions);
+      observations.push({ phase: "initial", geometry, frame: await captureFrame(page) });
       result = { status: "control_contract_not_observed", controls };
     }
   } else {
-    result = { status: "reference_unavailable", httpStatus: response?.status() ?? null, atReference };
+    result = {
+      status: "reference_unavailable",
+      httpStatus: response?.status() ?? null,
+      atReference,
+    };
   }
 } catch (error) {
   result = { status: "incomplete", step, error: error.name };
