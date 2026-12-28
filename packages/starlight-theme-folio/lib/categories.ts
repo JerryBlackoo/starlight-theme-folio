@@ -112,6 +112,13 @@ export function buildCategoryIndex(tree: CategoryNode[]): Map<string, ResolvedCa
     for (const node of nodes) {
       const seg = slugifySegment(node.path);
       const fullPath = parentPath ? `${parentPath}/${seg}` : seg;
+      const previous = index.get(fullPath);
+      if (previous) {
+        throw new Error(
+          `[starlight-theme-folio] Duplicate category route ${JSON.stringify(fullPath)} from ` +
+            `${JSON.stringify(previous.node.path)} and ${JSON.stringify(node.path)}.`
+        );
+      }
       index.set(fullPath, {
         path: fullPath,
         name: node.name?.trim() || node.path,
