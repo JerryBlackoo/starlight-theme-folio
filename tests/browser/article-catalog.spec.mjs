@@ -162,11 +162,62 @@ test("articles, pagination, tags and archive navigation", async ({ page }, info)
   );
   await catalog.getByRole("link", { name: "Tags", exact: true }).click();
   await expect(page).toHaveURL(/\/tags\/$/);
-  const tag = page.locator(".folio-tag-pill").filter({ hasText: "study-catalog" });
+  const tag = page.locator('a.folio-tag-pill[href="/tags/study-catalog/"]');
+  const precedingTag = page.locator('a.folio-tag-pill[href="/tags/synthetic/"]');
+  const captureTag = phase => capture(page, info, "F014-ARTICLES", phase, { fullPage: false });
   await expect(tag).toHaveCount(1);
-  await tag.click();
-  await expect(page.locator(".folio-tag-detail .folio-day-link")).toHaveCount(2);
+  await expect(tag.locator(".folio-tag-count")).toHaveText("2");
+
+  await page.mouse.move(0, 0);
+  await expect(tag).not.toBeFocused();
+  const tagBorder = () => tag.evaluate(node => getComputedStyle(node).borderTopColor);
+  const restingBorder = await tagBorder();
+  await verifyViewport();
+  await captureTag("tags-keyboard-index");
+  await precedingTag.focus();
+  await page.keyboard.press("Tab");
+  await expect(tag).toBeFocused();
+  await expect(tag).toBeInViewport({ ratio: 1 });
+  await expect.poll(() => tag.evaluate(node => node.matches(":focus-visible"))).toBe(true);
+  await expect.poll(tagBorder).not.toBe(restingBorder);
+  await verifyViewport();
+  await captureTag("tags-keyboard-index-focused");
+
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(/\/tags\/study-catalog\/$/);
+  const detail = page.locator(".folio-tag-detail");
+  const detailArticles = detail.locator(".folio-tag-posts .folio-day-link");
+  const allTags = detail.getByRole("link", { name: "All tags", exact: true });
+  await expect(detail.getByRole("heading", { level: 1, name: "Tag: study-catalog" })).toBeVisible();
+  expect(await readHrefs(detailArticles)).toEqual([
+    "/fixtures/catalog-dated/",
+    "/fixtures/catalog-undated/",
+  ]);
+  await verifyViewport();
+  await expect(allTags).not.toBeFocused();
+  await expect(allTags).toHaveCSS("text-decoration-line", "none");
+  await captureTag("tags-keyboard-detail");
+
+  await detailArticles.first().focus();
+  await page.keyboard.press("Shift+Tab");
+  await expect(allTags).toBeFocused();
+  await expect(allTags).toBeInViewport({ ratio: 1 });
+  await expect.poll(() => allTags.evaluate(node => node.matches(":focus-visible"))).toBe(true);
+  await expect(allTags).toHaveCSS("text-decoration-line", "underline");
+  await verifyViewport();
+  await captureTag("tags-keyboard-detail-focused");
+
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(/\/tags\/$/);
+  await expect(tag.locator(".folio-tag-count")).toHaveText("2");
+  await verifyViewport();
+  await captureTag("tags-keyboard-restored");
+
   await page.goBack();
+  await expect(page).toHaveURL(/\/tags\/study-catalog\/$/);
+  await expect(detailArticles).toHaveCount(2);
+  await page.goBack();
+  await expect(page).toHaveURL(/\/tags\/$/);
   await expect(tag).toBeVisible();
 
   await page.goto("/archives/");
