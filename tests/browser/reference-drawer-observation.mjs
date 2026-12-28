@@ -104,7 +104,7 @@ async function observeDrawerNewTab(page, capture, isReference, documentStatuses)
   };
 }
 
-async function observeDrawerTouch(page, menu, selection, capture, documentStatuses) {
+async function observeDrawerTouch(page, menu, selection, capture, destinationResponses) {
   await capture("touch-initial");
   for (const [phase, expected] of [
     ["touch-open", "true"],
@@ -129,21 +129,41 @@ async function observeDrawerTouch(page, menu, selection, capture, documentStatus
     page.waitForURL(destination.href, { waitUntil: "domcontentloaded" }),
     link.tap(),
   ]);
-  const httpStatus = documentStatuses.get(destination.pathname) ?? null;
   const sameTab = page.context().pages().length === pageCount && page.url() === destination.href;
-  if (!sameTab || httpStatus === null || httpStatus < 200 || httpStatus >= 300) {
-    return { status: "destination_unverified", sameTab, httpStatus };
-  }
-  const heading = page.locator("main h1, .main-frame h1").filter({ visible: true }).first();
+  if (!sameTab) return { status: "destination_unverified", sameTab, destinationResponses };
+  const heading = page
+    .getByRole("heading", { level: 1, name: "英语易错易混词记录", exact: true })
+    .filter({ visible: true });
   await heading.waitFor({ state: "visible" });
   await capture("touch-arrived");
-  return { status: "observed", sameTab, httpStatus, destination: destination.pathname };
+
+  let canonicalGetStatus = null;
+  let canonicalGetError = null;
+  if (!destinationResponses.some(({ status }) => status >= 200 && status < 300)) {
+    try {
+      const response = await page.request.get(destination.href, { maxRedirects: 0, timeout: 8000 });
+      canonicalGetStatus = response.status();
+      await response.dispose();
+    } catch (error) {
+      canonicalGetError = error.name;
+    }
+  }
+  return {
+    status: "observed",
+    sameTab,
+    destination: destination.pathname,
+    headingObserved: true,
+    destinationResponses,
+    canonicalGetStatus,
+    canonicalGetError,
+  };
 }
 
 const viewport = { width: 320, height: 844 };
 const observations = [];
 const blockedRequests = {};
 const documentStatuses = new Map();
+const destinationResponses = [];
 async function captureFrame(page) {
   const bytes = await page.screenshot({ animations: "disabled", timeout: 8000 });
   return {
@@ -204,6 +224,9 @@ try {
       return route.abort("blockedbyclient");
     }
     if (kind === "document") documentStatuses.set(target.pathname, response.status());
+    if (touchScenario && target.href === destination.href && destinationResponses.length < 8) {
+      destinationResponses.push({ resourceType: kind, status: response.status() });
+    }
     return route.fulfill({ response });
   });
   const page = await context.newPage();
@@ -269,7 +292,13 @@ try {
       const menu = page.locator(selectors.menu.selector).nth(selectors.menu.index);
       if (touchScenario) {
         step = "touch";
-        result = await observeDrawerTouch(page, menu, selectors.menu, capture, documentStatuses);
+        result = await observeDrawerTouch(
+          page,
+          menu,
+          selectors.menu,
+          capture,
+          destinationResponses
+        );
       } else {
         step = "initial";
         await capture("initial");
