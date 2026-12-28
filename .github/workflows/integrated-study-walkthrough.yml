@@ -8,6 +8,7 @@ on:
       - "packages/starlight-theme-folio/index.ts"
       - "packages/starlight-theme-folio/lib/categories.ts"
       - "tests/category-index.test.ts"
+      - "tests/fixtures/category-route-collision.config.mjs"
       - "packages/starlight-theme-folio/routes/categories-branch.astro"
       - "packages/starlight-theme-folio/routes/categories-index.astro"
       - "packages/starlight-theme-folio/i18n/en.ts"
@@ -58,6 +59,12 @@ jobs:
           bun install --frozen-lockfile
           bun run format:check
           bun test tests/category-index.test.ts
+          rejection="$INTEGRATION_REPORT/category-route-rejection.txt"
+          if bunx astro build --config tests/fixtures/category-route-collision.config.mjs >"$rejection" 2>&1; then
+            cat "$rejection"
+            exit 1
+          fi
+          grep -F 'Duplicate category route "exam-notes" from "Exam Notes" and "exam_notes".' "$rejection"
           install -D -m 644 tests/fixtures/category-assignment/assigned-note.txt src/content/docs/others/assigned-note.md
           install -D -m 644 tests/fixtures/category-assignment/unassigned-note.txt src/content/docs/unassigned-fixture/unassigned-note.md
           bun run lint
@@ -111,7 +118,7 @@ jobs:
           const test="tests/e2e/integrated-study-walkthrough.spec.ts";
           const scenario=fs.readFileSync(path.join(app,test));
           fs.writeFileSync(path.join(harness,test),scenario);
-          const sourcePaths=["astro.config.mjs","packages/starlight-theme-folio/options.ts","packages/starlight-theme-folio/index.ts","packages/starlight-theme-folio/lib/categories.ts","tests/category-index.test.ts","src/components/HomePage.astro","src/content/docs/fixtures/study-tools.md","src/config/learning-reader-appearance.mjs","src/config/learning-navigation.mjs","src/components/PracticeSession.astro","src/content/docs/fixtures/reading.mdx","src/components/QuestionSearch.astro","src/components/QuestionNote.astro","src/lib/learning/storage.ts","src/content/docs/fixtures/catalog-dated.md","src/content/docs/fixtures/catalog-undated.md","packages/starlight-theme-folio/routes/tags-index.astro","packages/starlight-theme-folio/components/TagDetailView.astro","packages/starlight-theme-folio/components/PostRows.astro","packages/starlight-theme-folio/lib/tags.ts","packages/starlight-theme-folio/routes/categories-branch.astro","packages/starlight-theme-folio/routes/categories-index.astro","packages/starlight-theme-folio/i18n/en.ts","packages/starlight-theme-folio/i18n/zh-cn.ts","packages/starlight-theme-folio/components/CategorySubTree.astro","packages/starlight-theme-folio/components/CategoryCard.astro","src/content/docs/fixtures/practice.mdx","src/content/docs/depth-fixture/level-two/level-three/level-four/deep-note.md","tests/fixtures/category-assignment/assigned-note.txt","tests/fixtures/category-assignment/unassigned-note.txt",test];
+          const sourcePaths=["astro.config.mjs","packages/starlight-theme-folio/options.ts","packages/starlight-theme-folio/index.ts","packages/starlight-theme-folio/lib/categories.ts","tests/category-index.test.ts","tests/fixtures/category-route-collision.config.mjs","src/components/HomePage.astro","src/content/docs/fixtures/study-tools.md","src/config/learning-reader-appearance.mjs","src/config/learning-navigation.mjs","src/components/PracticeSession.astro","src/content/docs/fixtures/reading.mdx","src/components/QuestionSearch.astro","src/components/QuestionNote.astro","src/lib/learning/storage.ts","src/content/docs/fixtures/catalog-dated.md","src/content/docs/fixtures/catalog-undated.md","packages/starlight-theme-folio/routes/tags-index.astro","packages/starlight-theme-folio/components/TagDetailView.astro","packages/starlight-theme-folio/components/PostRows.astro","packages/starlight-theme-folio/lib/tags.ts","packages/starlight-theme-folio/routes/categories-branch.astro","packages/starlight-theme-folio/routes/categories-index.astro","packages/starlight-theme-folio/i18n/en.ts","packages/starlight-theme-folio/i18n/zh-cn.ts","packages/starlight-theme-folio/components/CategorySubTree.astro","packages/starlight-theme-folio/components/CategoryCard.astro","src/content/docs/fixtures/practice.mdx","src/content/docs/depth-fixture/level-two/level-three/level-four/deep-note.md","tests/fixtures/category-assignment/assigned-note.txt","tests/fixtures/category-assignment/unassigned-note.txt",test];
           const sourceHashes=Object.fromEntries(sourcePaths.map(p=>[p,sha(fs.readFileSync(path.join(app,p)))]));
           const tagProjects=["desktop-light","desktop-dark","mobile-light","mobile-dark"];
           const config=`import base from ${JSON.stringify(pathToFileURL(path.join(harness,"playwright.config.ts")).href)};\nconst names=${JSON.stringify(tagProjects)};\nconst projects=base.projects.filter(p=>names.includes(p.name)).map(p=>p.name==="desktop-light"?p:{...p,grep:/F-014 tag index|F-013 category disclosure/});\nif(projects.length!==names.length) throw Error("Missing tag browser project");\nexport default {...base,projects,testDir:${JSON.stringify(path.join(harness,"tests/e2e"))},testMatch:"integrated-study-walkthrough.spec.ts",outputDir:${JSON.stringify(path.join(out,"tests"))},reporter:[["list"],["json",{outputFile:${JSON.stringify(path.join(out,"results.json"))}}]],webServer:{...base.webServer,cwd:${JSON.stringify(app)}}};\n`;
@@ -244,6 +251,7 @@ jobs:
             ${{ env.INTEGRATION_REPORT }}/results.json
             ${{ env.INTEGRATION_REPORT }}/tag-capture-matrix.json
             ${{ env.INTEGRATION_REPORT }}/category-capture-matrix.json
+            ${{ env.INTEGRATION_REPORT }}/category-route-rejection.txt
             ${{ env.INTEGRATION_REPORT }}/category-review-*.jpg
             ${{ env.INTEGRATION_REPORT }}/assignment-review-*.jpg
             ${{ env.INTEGRATION_REPORT }}/reference-tag-observation.json
