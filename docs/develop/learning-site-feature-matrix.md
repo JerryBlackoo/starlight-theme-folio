@@ -200,6 +200,8 @@ GitHub 托管 Chromium 在 390 × 844 模拟手机视口中实测参考站[标�
 
 [PR #108](https://github.com/JerryBlackoo/starlight-theme-folio/pull/108) 在合成站点的同一个浏览器会话中接续这条路径。进入阅读正文后，再按两次 Tab 到达站名链接。按 Tab 移出焦点，用 Shift+Tab 返回，站名完整入镜且显示 1 px 的键盘焦点轮廓。按 Enter 进入首页，第一次后退返回同一篇文章，第二次后退返回原分类。主题保留，分组收起，文章链接隐藏且未恢复焦点。四种配置的 20 张原创 PNG 通过复核，其中 8 张新增站名聚焦和首页截图逐张查看，其余 12 张与 [#107 原图](https://github.com/JerryBlackoo/starlight-theme-folio/actions/runs/52373661802/artifacts/18081329010) 逐字节一致。此组合的公开参考对照、真机和第一次后退后的站名焦点恢复仍待核。 [托管原图](https://github.com/JerryBlackoo/starlight-theme-folio/actions/runs/52383538777/artifacts/18087845626)
 
+[PR #109](https://github.com/JerryBlackoo/starlight-theme-folio/pull/109) 在 390 × 844 和 1440 × 900 的浏览器视口中，以灰色主题完成同一路径的公开参考对照。两种视口都从阅读正文再按两次 Tab 聚焦站名。Shift+Tab 返回站名时可见 1 px 焦点轮廓。按 Enter 后首页正文可见，期间观测到一次同源 GET fetch 返回 200。第一次后退返回原文章，焦点落在页面 body。第二次后退回到原分类，灰色主题保留，分组收起，文章链接隐藏且未聚焦。四种合成站点配置的 20 张原创 PNG 与 #108 逐字节一致。公开参考保留交互指标和截图元数据。真机验证与公开参考像素对比仍待验。 [托管证据](https://github.com/JerryBlackoo/starlight-theme-folio/actions/runs/52392361391/artifacts/18090991091)
+
 ## 首页、导航与检索
 
 | 功能与任务 | 路由或拟议测试环境 | 参考状态 | 证据 | 观察或待执行检查 | 后备方案 |
