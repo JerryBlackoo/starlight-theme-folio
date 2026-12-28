@@ -7,12 +7,19 @@ const reference = new URL(
   "https://bu.cnies.org/posts/graduate-entrance/english/vocabulary/english-vocabulary-memory/"
 );
 const requestedScenario = process.argv[2];
-const scenario = ["drawer-link", "drawer-touch", "drawer-touch-dark"].includes(requestedScenario)
+const referenceScenarios = [
+  "drawer-link",
+  "drawer-touch",
+  "drawer-touch-dark",
+  "drawer-touch-history",
+];
+const scenario = referenceScenarios.includes(requestedScenario)
   ? requestedScenario
   : "drawer-footer";
 const linkScenario = scenario === "drawer-link";
 const darkTouchScenario = scenario === "drawer-touch-dark";
-const touchScenario = scenario === "drawer-touch" || darkTouchScenario;
+const historyTouchScenario = scenario === "drawer-touch-history";
+const touchScenario = scenario === "drawer-touch" || darkTouchScenario || historyTouchScenario;
 const destination = new URL(
   "/posts/graduate-entrance/english/vocabulary/english-vocabulary-error-log/",
   reference
@@ -166,6 +173,20 @@ async function observeDrawerTouch(page, menu, selection, capture, destinationRes
   await heading.waitFor({ state: "visible" });
   await capture("touch-arrived");
 
+  if (historyTouchScenario) {
+    await page.goBack({ waitUntil: "domcontentloaded" });
+    await page.waitForURL(reference.href, { waitUntil: "domcontentloaded" });
+    await page
+      .getByRole("heading", { level: 1, name: "考研英语词汇记忆方法", exact: true })
+      .waitFor({ state: "visible" });
+    await capture("touch-history-back");
+
+    await page.goForward({ waitUntil: "domcontentloaded" });
+    await page.waitForURL(destination.href, { waitUntil: "domcontentloaded" });
+    await heading.waitFor({ state: "visible" });
+    await capture("touch-history-forward");
+  }
+
   let canonicalGetStatus = null;
   let canonicalGetError = null;
   if (!destinationResponses.some(({ status }) => status >= 200 && status < 300)) {
@@ -182,6 +203,7 @@ async function observeDrawerTouch(page, menu, selection, capture, destinationRes
     sameTab,
     destination: destination.pathname,
     headingObserved: true,
+    historyObserved: historyTouchScenario || undefined,
     destinationResponses,
     canonicalGetStatus,
     canonicalGetError,
