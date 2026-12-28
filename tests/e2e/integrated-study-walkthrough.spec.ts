@@ -1,5 +1,6 @@
 // Only original application fixtures on the loopback preview; no private learning records.
 import { writeFile } from "node:fs/promises";
+import type { Locator } from "@playwright/test";
 import { test, expect, capture, choosePalette, palette } from "./helpers";
 
 test("Integrated study desk, practice, stable search and local note", async ({ page }, info) => {
@@ -238,6 +239,17 @@ test("F-013 category disclosure retains article links", async ({ page }, info) =
     );
   };
 
+  const tabTo = async (target: Locator) => {
+    for (let tabs = 1; tabs <= 96; tabs++) {
+      await page.keyboard.press("Tab");
+      const focused = await target.evaluate(
+        element => document.activeElement === element && element.matches(":focus-visible")
+      );
+      if (focused) return tabs;
+    }
+    throw Error("The category control did not receive sequential keyboard focus.");
+  };
+
   await verify(false, "categories-initial");
   await expand.focus();
   await expect(expand).toBeFocused();
@@ -247,10 +259,16 @@ test("F-013 category disclosure retains article links", async ({ page }, info) =
   await verify(false, "categories-collapsed");
   await page.reload();
   await verify(false, "categories-reloaded");
-  await expand.press("Enter");
+  const expandTabs = await tabTo(expand);
+  await page.keyboard.press("Enter");
+  await expect(collapse).toBeEnabled();
   const readingLink = branches.locator('a[href="/fixtures/reading/"]');
   await expect(readingLink).toBeVisible();
-  await readingLink.focus();
+  const articleTabs = await tabTo(readingLink);
+  await writeFile(
+    info.outputPath("category-disclosure-categories-keyboard.json"),
+    JSON.stringify({ profile: info.project.name, expandTabs, articleTabs }) + "\n"
+  );
   await expect(readingLink).toBeFocused();
   await capture(page, info, "INTEGRATED-STUDY", "categories-disclosed-focused", {
     fullPage: false,
