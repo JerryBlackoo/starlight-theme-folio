@@ -85,6 +85,7 @@ jobs:
             drawer) echo "viewport_review=drawer" >> "$GITHUB_OUTPUT" ;;
             drawer-link) echo "viewport_review=drawer-link" >> "$GITHUB_OUTPUT" ;;
             drawer-touch) echo "viewport_review=drawer-touch" >> "$GITHUB_OUTPUT" ;;
+            drawer-touch-history) echo "viewport_review=drawer-touch-history" >> "$GITHUB_OUTPUT" ;;
             drawer-footer) echo "viewport_review=drawer-footer" >> "$GITHUB_OUTPUT" ;;
             *) echo "viewport_review=no" >> "$GITHUB_OUTPUT" ;;
           esac
@@ -482,6 +483,7 @@ jobs:
       needs.browser.outputs.viewport_review == 'drawer' ||
       needs.browser.outputs.viewport_review == 'drawer-link' ||
       needs.browser.outputs.viewport_review == 'drawer-touch' ||
+      needs.browser.outputs.viewport_review == 'drawer-touch-history' ||
       needs.browser.outputs.viewport_review == 'drawer-footer'
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -498,7 +500,7 @@ jobs:
       - uses: actions/download-artifact@v4
         if: >-
           (env.FOLIO_REVIEW_SCENARIO != 'drawer' && env.FOLIO_REVIEW_SCENARIO != 'drawer-link' &&
-          env.FOLIO_REVIEW_SCENARIO != 'drawer-touch' &&
+          !startsWith(env.FOLIO_REVIEW_SCENARIO, 'drawer-touch') &&
           env.FOLIO_REVIEW_SCENARIO != 'drawer-footer') || startsWith(matrix.profile, 'mobile-')
         with:
           name: folio-article-catalog-${{ env.FOLIO_REVIEW_FIXTURE }}-${{ github.run_id }}-${{ github.run_attempt }}
@@ -516,7 +518,7 @@ jobs:
           name: folio-article-catalog-drawer-link-before-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/article-drawer-link-before
       - uses: actions/download-artifact@v4
-        if: needs.browser.outputs.viewport_review == 'drawer-touch' && startsWith(matrix.profile, 'mobile-')
+        if: startsWith(needs.browser.outputs.viewport_review, 'drawer-touch') && startsWith(matrix.profile, 'mobile-')
         with:
           name: folio-article-catalog-drawer-touch-webkit-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/article-drawer-touch-webkit
@@ -528,7 +530,7 @@ jobs:
       - name: Export verified original fixture viewports
         if: >-
           (env.FOLIO_REVIEW_SCENARIO != 'drawer' && env.FOLIO_REVIEW_SCENARIO != 'drawer-link' &&
-          env.FOLIO_REVIEW_SCENARIO != 'drawer-touch' &&
+          !startsWith(env.FOLIO_REVIEW_SCENARIO, 'drawer-touch') &&
           env.FOLIO_REVIEW_SCENARIO != 'drawer-footer') || startsWith(matrix.profile, 'mobile-')
         shell: bash
         run: |
@@ -572,8 +574,8 @@ jobs:
             "drawer-touch": [
               "drawer-touch-start", "drawer-touch-open",
               "drawer-touch-closed", "drawer-touch-destination",
-              "drawer-touch-back", "drawer-touch-forward",
             ],
+            "drawer-touch-history": ["drawer-touch-back", "drawer-touch-forward"],
             tags: [
               "tags-keyboard-index",
               "tags-keyboard-index-focused",
@@ -618,7 +620,7 @@ jobs:
             return matches.map(frame => ({ source, frame }));
           };
           const matches = select(readSource(root, fixture, candidateCommit), keys);
-          if (scenario === "drawer-touch") {
+          if (scenario.startsWith("drawer-touch")) {
             const webkit = select(readSource(
               path.join(process.env.RUNNER_TEMP, "article-drawer-touch-webkit"),
               "drawer-touch-webkit", candidateCommit
@@ -680,7 +682,10 @@ jobs:
             }
             const bytes = fs.readFileSync(location);
             total += bytes.length;
-            if (total > 512 * 1024 || bytes.length < 24 ||
+            if (total > 512 * 1024) {
+              throw Error("Viewport review export exceeds 512 KiB: " + phase);
+            }
+            if (bytes.length < 24 ||
                 bytes.subarray(0, 8).toString("hex") !== "89504e470d0a1a0a" ||
                 bytes.readUInt32BE(16) !== viewport.width || bytes.readUInt32BE(20) !== viewport.height ||
                 hash(bytes) !== sha256) {
