@@ -239,23 +239,42 @@ async function selectDarkTheme(page) {
 
 async function publicPaletteSignals(page) {
   return page.evaluate(() => {
-    const labelPattern = /调色|主题|外观|阅读设置|palette|appearance|theme/i;
-    const plainLabel = /^[\p{L}\p{N} ()·—/]{1,36}$/u;
+    const labelPattern = /调色|主题|外观|阅读|设置|背景|palette|appearance|theme|settings|layout/i;
+    const plainLabel = /^[\p{L}\p{N} ()（）·—/：_-]{1,36}$/u;
+    const plainId = /^[a-z][a-z0-9_-]{0,31}$/i;
     const labels = new Set();
-    const selector = "header button, header summary, header [role=button]";
-    const controls = document.querySelectorAll(selector);
+    const controlIds = new Set();
+    let visibleTopControls = 0;
+    const controls = document.querySelectorAll('button, summary, [role="button"]');
     for (const control of controls) {
-      if (!control.getClientRects().length || getComputedStyle(control).visibility !== "visible") {
+      const bounds = control.getBoundingClientRect();
+      if (
+        bounds.width <= 0 ||
+        bounds.height <= 0 ||
+        bounds.top < 0 ||
+        bounds.top > 120 ||
+        getComputedStyle(control).visibility !== "visible"
+      ) {
         continue;
       }
+      visibleTopControls++;
+      if (plainId.test(control.id)) controlIds.add(control.id);
       for (const value of [control.getAttribute("aria-label"), control.getAttribute("title")]) {
         if (value && labelPattern.test(value) && plainLabel.test(value)) labels.add(value);
       }
     }
     const choices = document.querySelectorAll("button, label, [role=radio], [role=option], span");
     const options = Array.from(choices).filter(element => element.textContent?.trim() === "深色");
+    const dialogs = new Set();
+    for (const option of options) {
+      const dialog = option.closest("dialog, [role=dialog]");
+      if (dialog?.id && plainId.test(dialog.id)) dialogs.add(dialog.id);
+    }
     return {
-      headerLabels: [...labels].slice(0, 8),
+      nearTopLabels: [...labels].slice(0, 8),
+      nearTopControlIds: [...controlIds].slice(0, 12),
+      visibleTopControls,
+      associatedDialogIds: [...dialogs].slice(0, 2),
       darkOptions: options.length,
       visibleDarkOptions: options.filter(element => {
         const style = getComputedStyle(element);
