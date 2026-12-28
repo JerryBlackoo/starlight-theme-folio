@@ -19,6 +19,7 @@ const referenceScenarios = [
   "header-focus",
   "header-focus-reverse",
   "header-focus-desktop",
+  "header-focus-paint",
 ];
 const scenario = referenceScenarios.includes(requestedScenario)
   ? requestedScenario
@@ -27,7 +28,8 @@ const linkScenario = scenario === "drawer-link";
 const headerScenario = scenario === "header-title";
 const homeHistory = scenario === "header-home-history";
 const homeScenario = scenario === "header-home" || homeHistory;
-const desktopFocusScenario = scenario === "header-focus-desktop";
+const focusPaintScenario = scenario === "header-focus-paint";
+const desktopFocusScenario = scenario === "header-focus-desktop" || focusPaintScenario;
 const reverseFocusScenario = scenario === "header-focus-reverse" || desktopFocusScenario;
 const focusScenario = scenario === "header-focus" || reverseFocusScenario;
 const darkTouchScenario = scenario === "drawer-touch-dark";
@@ -229,8 +231,8 @@ const observations = [];
 const blockedRequests = {};
 const documentStatuses = new Map();
 const destinationResponses = [];
-async function captureFrame(page) {
-  const bytes = await page.screenshot({ animations: "disabled", timeout: 8000 });
+async function captureFrame(page, clip) {
+  const bytes = await page.screenshot({ animations: "disabled", timeout: 8000, clip });
   return {
     width: bytes.readUInt32BE(16),
     height: bytes.readUInt32BE(20),
@@ -413,6 +415,32 @@ async function observeHeaderHome(page, observations, palettes = ["gray", "dark"]
   return { status: paletteRetained ? "observed" : "palette_not_preserved" };
 }
 
+async function captureTitlePaint(page, title) {
+  const clip = await title.evaluate(link => {
+    const bounds = link.getBoundingClientRect();
+    const x = Math.floor(bounds.left) - 4;
+    const y = Math.floor(bounds.top) - 4;
+    const right = Math.ceil(bounds.right) + 4;
+    const bottom = Math.ceil(bounds.bottom) + 4;
+    if (
+      x < 0 ||
+      y < 0 ||
+      right > innerWidth ||
+      bottom > innerHeight ||
+      scrollX !== 0 ||
+      scrollY !== 0
+    ) {
+      return null;
+    }
+    return { x, y, width: right - x, height: bottom - y };
+  });
+  if (!clip) return null;
+
+  const frame = await captureFrame(page, clip);
+  if (frame.width !== clip.width || frame.height !== clip.height) return null;
+  return { clip, frame };
+}
+
 async function observeHeaderFocus(page, observations, palettes = ["gray", "dark"]) {
   const title = page.locator("a.site-title").filter({ visible: true });
   const phase = async (state, width, palette, tabs) => {
@@ -428,7 +456,9 @@ async function observeHeaderFocus(page, observations, palettes = ["gray", "dark"
         boxShadow: css.boxShadow,
       };
     });
-    observations.push({ state, width, palette, tabs, style, frame: await captureFrame(page) });
+    const row = { state, width, palette, tabs, style, frame: await captureFrame(page) };
+    if (focusPaintScenario) row.titlePaint = await captureTitlePaint(page, title);
+    observations.push(row);
   };
 
   const viewports = desktopFocusScenario ? [viewport] : [viewport, { width: 390, height: 844 }];
@@ -481,7 +511,25 @@ async function observeHeaderFocus(page, observations, palettes = ["gray", "dark"
       row.style.focusVisible === focused
     );
   });
-  return { status: verified ? "observed" : "focus_state_unverified" };
+  if (!verified) return { status: "focus_state_unverified" };
+  if (focusPaintScenario) {
+    for (const palette of palettes) {
+      const phaseNames = ["before", "focused", "tabbed-past", "reverse-focused"];
+      const crops = phaseNames.map(state =>
+        observations.find(row => row.palette === palette && row.state === state)?.titlePaint
+      );
+      const expectedClip = JSON.stringify(crops[0]?.clip);
+      if (crops.some(crop => !crop || JSON.stringify(crop.clip) !== expectedClip)) {
+        return { status: "focus_paint_geometry_unverified", palette };
+      }
+
+      const [before, focused, past, returned] = crops.map(crop => crop.frame.sha256);
+      if (before === focused || before !== past || focused !== returned) {
+        return { status: "focus_paint_transition_unverified", palette };
+      }
+    }
+  }
+  return { status: "observed" };
 }
 
 async function observeSeparatePalettes(context, page, observe) {
