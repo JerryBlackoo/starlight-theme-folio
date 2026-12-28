@@ -330,6 +330,21 @@ test("F-013 category disclosure excludes unassigned notes", async ({ page }, inf
   await expect(card.locator(".folio-cat-card__count-line").last()).toHaveText(/^1\s*page$/);
   await otherCategory.scrollIntoViewIfNeeded();
   await expect(otherCategory).toBeInViewport();
+  const titleFits = await otherCategory.evaluate(link => {
+    const heading = link.closest("h2");
+    if (!heading) return false;
+    const bounds = heading.getBoundingClientRect();
+    const range = document.createRange();
+    range.selectNodeContents(link);
+    const fragments = Array.from(range.getClientRects());
+    return (
+      fragments.length > 0 &&
+      fragments.every(
+        fragment => fragment.left >= bounds.left - 1 && fragment.right <= bounds.right + 1
+      )
+    );
+  });
+  expect(titleFits).toBe(true);
   await capture(page, info, "INTEGRATED-STUDY", "categories-assigned-card", { fullPage: false });
 
   await otherCategory.click();
