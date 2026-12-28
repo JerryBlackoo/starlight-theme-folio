@@ -151,11 +151,8 @@ async function associatedPaletteTrigger(page) {
       if (!id || /\s/.test(id)) return [];
       const target = document.getElementById(id);
       const text = target?.textContent ?? "";
-      return text.includes("外观与阅读设置") &&
-        text.includes("背景色") &&
-        text.includes("深色")
-        ? [CSS.escape(id)]
-        : [];
+      const isPalette = ["外观与阅读设置", "背景色", "深色"].every(label => text.includes(label));
+      return isPalette ? [CSS.escape(id)] : [];
     });
   });
   if (matches.length !== 1) return null;
