@@ -48,6 +48,23 @@ export default defineConfig({
                   { path: "empty-sample", name: "Empty sample" },
                 ],
               },
+              {
+                path: "depth-fixture",
+                name: "Nested samples",
+                children: [
+                  {
+                    path: "level-two",
+                    name: "Research collection",
+                    children: [
+                      {
+                        path: "level-three",
+                        name: "Notes collection",
+                        children: [{ path: "level-four", name: "Leaf collection" }],
+                      },
+                    ],
+                  },
+                ],
+              },
             ],
             // Keep application-owned article and mistake views outside document categories.
             skipTopLevel: ["posts", "mistakes"],

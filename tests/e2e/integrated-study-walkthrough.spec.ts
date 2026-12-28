@@ -263,3 +263,46 @@ test("F-013 category disclosure retains article links", async ({ page }, info) =
   await expect(main.getByRole("heading", { level: 1, name: "Synthetic samples" })).toBeVisible();
   await expect(main.getByRole("link", { name: "Empty sample", exact: true })).toHaveCount(0);
 });
+
+test("F-013 category disclosure reaches a fourth-level article", async ({ page }, info) => {
+  const leaf = "/categories/depth-fixture/level-two/level-three/level-four/";
+  const article = "/depth-fixture/level-two/level-three/level-four/deep-note/";
+  await page.goto("/categories/");
+  await choosePalette(page, palette(info));
+  await page.getByRole("link", { name: "Nested samples", exact: true }).click();
+  await expect(page).toHaveURL(url => url.pathname === "/categories/depth-fixture/");
+
+  const main = page.locator("[data-folio-cat-root]");
+  await expect(main.getByRole("heading", { level: 1, name: "Nested samples" })).toBeVisible();
+  await expect(main.locator(".folio-cat-total")).toHaveText(/^1 /);
+  const branches = main.locator("details[data-folio-cat-branch]");
+  const openBranches = main.locator("details[data-folio-cat-branch][open]");
+  const articleLink = main.getByRole("link", { name: "Nested study note", exact: true });
+  await expect(branches).toHaveCount(3);
+  await expect(openBranches).toHaveCount(0);
+  await expect(articleLink).toHaveCount(0);
+  await capture(page, info, "INTEGRATED-STUDY", "categories-deep-collapsed", { fullPage: false });
+
+  const expand = main.getByRole("button", { name: "Expand all", exact: true });
+  await expand.focus();
+  await expect(expand).toBeFocused();
+  await expand.press("Enter");
+  await expect(openBranches).toHaveCount(3);
+  await expect(articleLink).toHaveAttribute("href", article);
+  await expect(articleLink).toBeVisible();
+  const fits = await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth);
+  expect(fits).toBe(true);
+  await capture(page, info, "INTEGRATED-STUDY", "categories-deep-expanded", { fullPage: false });
+
+  await main.getByRole("link", { name: "Leaf collection", exact: true }).click();
+  await expect(page).toHaveURL(url => url.pathname === leaf);
+  await expect(main.getByRole("heading", { level: 1, name: "Leaf collection" })).toBeVisible();
+  await expect(main.locator(".folio-cat-total")).toHaveText(/^1 /);
+  await expect(branches).toHaveCount(0);
+  await expect(articleLink).toBeVisible();
+  await capture(page, info, "INTEGRATED-STUDY", "categories-deep-leaf", { fullPage: false });
+
+  await articleLink.click();
+  await expect(page).toHaveURL(url => url.pathname === article);
+  await expect(page.getByRole("heading", { level: 1, name: "Nested study note" })).toBeVisible();
+});
