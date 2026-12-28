@@ -545,6 +545,8 @@ jobs:
       needs.browser.outputs.viewport_review == 'drawer-footer'
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    permissions:
+      actions: read
     strategy:
       fail-fast: false
       matrix:
@@ -555,35 +557,88 @@ jobs:
       FOLIO_REVIEW_FIXTURE: ${{ needs.browser.outputs.viewport_review == 'empty' && 'empty' || 'populated' }}
       FOLIO_ARTICLE_CANDIDATE: ${{ github.event.pull_request.head.sha || github.sha }}
     steps:
+      - name: Resolve fixture artifacts from this workflow run
+        id: fixture_artifacts
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          node --input-type=module <<'NODE'
+          import fs from "node:fs";
+
+          const runId = process.env.GITHUB_RUN_ID;
+          const currentAttempt = Number(process.env.GITHUB_RUN_ATTEMPT);
+          const variants = {
+            current: process.env.FOLIO_REVIEW_FIXTURE,
+            masthead: "masthead-before",
+            drawer_link: "drawer-link-before",
+            drawer_webkit: "drawer-touch-webkit",
+            drawer_footer: "drawer-footer-before",
+          };
+          const prefixes = new Map(Object.entries(variants).map(([key, variant]) =>
+            ["folio-article-catalog-" + variant + "-" + runId + "-", key]
+          ));
+          const latest = new Map();
+          if (currentAttempt > 1) {
+            // GitHub can reuse a successful matrix leg without republishing its artifact.
+            const endpoint = process.env.GITHUB_API_URL + "/repos/" + process.env.GITHUB_REPOSITORY +
+              "/actions/runs/" + runId + "/artifacts";
+            for (let page = 1; ; page += 1) {
+              const response = await fetch(endpoint + "?per_page=100&page=" + page, {
+                headers: {
+                  "Accept": "application/vnd.github+json",
+                  "Authorization": "Bearer " + process.env.GH_TOKEN,
+                },
+              });
+              if (!response.ok) throw Error("Unable to list fixture artifacts: " + response.status);
+              const { artifacts } = await response.json();
+              for (const { name, expired } of artifacts) {
+                if (expired) continue;
+                const suffixStart = name.lastIndexOf("-") + 1;
+                const key = prefixes.get(name.slice(0, suffixStart));
+                const attempt = Number(name.slice(suffixStart));
+                if (key && Number.isSafeInteger(attempt) && attempt > (latest.get(key) ?? 0)
+                    && attempt <= currentAttempt) {
+                  latest.set(key, attempt);
+                }
+              }
+              if (artifacts.length < 100) break;
+            }
+          }
+          const outputs = [...prefixes].map(([prefix, key]) =>
+            key + "=" + prefix + (latest.get(key) ?? currentAttempt) + "\n"
+          ).join("");
+          fs.appendFileSync(process.env.GITHUB_OUTPUT, outputs);
+          NODE
       - uses: actions/download-artifact@v4
         if: >-
           (env.FOLIO_REVIEW_SCENARIO != 'drawer' && env.FOLIO_REVIEW_SCENARIO != 'drawer-link' &&
           !startsWith(env.FOLIO_REVIEW_SCENARIO, 'drawer-touch') &&
           env.FOLIO_REVIEW_SCENARIO != 'drawer-footer') || startsWith(matrix.profile, 'mobile-')
         with:
-          name: folio-article-catalog-${{ env.FOLIO_REVIEW_FIXTURE }}-${{ github.run_id }}-${{ github.run_attempt }}
+          name: ${{ steps.fixture_artifacts.outputs.current }}
           path: ${{ runner.temp }}/article-viewport-review
       - uses: actions/download-artifact@v4
         if: >-
           (needs.browser.outputs.viewport_review == 'archive' ||
           needs.browser.outputs.viewport_review == 'drawer') && startsWith(matrix.profile, 'mobile-')
         with:
-          name: folio-article-catalog-masthead-before-${{ github.run_id }}-${{ github.run_attempt }}
+          name: ${{ steps.fixture_artifacts.outputs.masthead }}
           path: ${{ runner.temp }}/article-masthead-before
       - uses: actions/download-artifact@v4
         if: needs.browser.outputs.viewport_review == 'drawer-link' && startsWith(matrix.profile, 'mobile-')
         with:
-          name: folio-article-catalog-drawer-link-before-${{ github.run_id }}-${{ github.run_attempt }}
+          name: ${{ steps.fixture_artifacts.outputs.drawer_link }}
           path: ${{ runner.temp }}/article-drawer-link-before
       - uses: actions/download-artifact@v4
         if: startsWith(needs.browser.outputs.viewport_review, 'drawer-touch') && startsWith(matrix.profile, 'mobile-')
         with:
-          name: folio-article-catalog-drawer-touch-webkit-${{ github.run_id }}-${{ github.run_attempt }}
+          name: ${{ steps.fixture_artifacts.outputs.drawer_webkit }}
           path: ${{ runner.temp }}/article-drawer-touch-webkit
       - uses: actions/download-artifact@v4
         if: needs.browser.outputs.viewport_review == 'drawer-footer' && startsWith(matrix.profile, 'mobile-')
         with:
-          name: folio-article-catalog-drawer-footer-before-${{ github.run_id }}-${{ github.run_attempt }}
+          name: ${{ steps.fixture_artifacts.outputs.drawer_footer }}
           path: ${{ runner.temp }}/article-drawer-footer-before
       - name: Export verified original fixture viewports
         if: >-
