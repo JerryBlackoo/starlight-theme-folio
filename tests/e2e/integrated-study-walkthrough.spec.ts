@@ -187,8 +187,10 @@ test("F-014 tag index, selected articles, reload and Back", async ({ page }, inf
 });
 
 test("F-013 category disclosure retains article links", async ({ page }, info) => {
-  await page.goto("/categories/fixtures/");
+  await page.goto("/categories/");
   await choosePalette(page, palette(info));
+  await page.getByRole("link", { name: "Synthetic samples", exact: true }).click();
+  await expect(page).toHaveURL(url => url.pathname === "/categories/fixtures/");
   const main = page.locator("[data-folio-cat-root]");
   await expect(main.getByRole("heading", { level: 1, name: "Synthetic samples" })).toBeVisible();
 
@@ -212,8 +214,8 @@ test("F-013 category disclosure retains article links", async ({ page }, info) =
       }))
     );
     expect(paths).toEqual([
-      { path: "/fixtures/reading", inClosedGroup: !open },
-      { path: "/fixtures/practice", inClosedGroup: !open },
+      { path: "/fixtures/reading/", inClosedGroup: !open },
+      { path: "/fixtures/practice/", inClosedGroup: !open },
     ]);
     const fits = await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth);
     expect(fits).toBe(true);
@@ -229,7 +231,12 @@ test("F-013 category disclosure retains article links", async ({ page }, info) =
   await verify(true, "categories-expanded");
   await page.reload();
   await verify(true, "categories-reloaded");
-  await branches.locator('a[href="/fixtures/reading"]').click();
-  await expect(page).toHaveURL(url => url.pathname === "/fixtures/reading");
+  await branches.locator('a[href="/fixtures/reading/"]').click();
+  await expect(page).toHaveURL(url => url.pathname === "/fixtures/reading/");
   await expect(page.getByRole("heading", { level: 1, name: "Reading sample" })).toBeVisible();
+
+  await page.goBack();
+  await main.getByRole("link", { name: "Reading samples", exact: true }).click();
+  await expect(page).toHaveURL(url => url.pathname === "/categories/fixtures/reading/");
+  await expect(main.getByRole("heading", { level: 1, name: "Reading samples" })).toBeVisible();
 });

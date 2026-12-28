@@ -42,18 +42,15 @@ const localeCtx = resolveLocaleFromAstro(Astro.locals, Astro.url, folioConfig.si
 const lang = localeCtx.lang;
 const labels = getFolioLabels(lang);
 
-const rawBasePath = catConfig ? catConfig.basePath : "/categories";
-const basePath = localizePath(rawBasePath, localeCtx, folioConfig.site, baseUrl).replace(
-  /\/+$/,
-  ""
-);
+const basePath = (catConfig ? catConfig.basePath : "/categories").replace(/\/+$/, "");
+const siteHref = (path: string) => localizePath(path, localeCtx, folioConfig.site, baseUrl);
 const contentPrefix = catConfig ? catConfig.contentPrefix : "";
 const skip = new Set(catConfig ? catConfig.skipTopLevel : []);
 const tree = catConfig ? catConfig.tree : [];
 
 const current = findCategoryByPath(tree, cata);
 const pageTitle = current ? resolveCategoryName(current, lang) : cata;
-const currentHref = `${basePath}/${cata}`;
+const currentHref = siteHref(`${basePath}/${cata}`);
 
 type CategoryDoc = {
   id: string;
@@ -95,7 +92,7 @@ function formatDate(entry: CategoryDoc): string | undefined {
 }
 
 function docHref(entry: CategoryDoc): string {
-  return `${baseUrl}/${entry.id.replace(/\/index$/, "")}`;
+  return siteHref(`/${entry.id.replace(/\/index$/, "")}`);
 }
 
 function toPostRow(entry: CategoryDoc): PostRowItem {
@@ -126,7 +123,7 @@ function buildBranch(node: CategoryNode, fullPath: string, level: number): Categ
     directPosts.length + children.reduce((sum, child) => sum + child.totalCount, 0);
   return {
     name: resolveCategoryName(node, lang),
-    href: `${basePath}/${fullPath}`,
+    href: siteHref(`${basePath}/${fullPath}`),
     level,
     totalCount,
     children,
@@ -135,7 +132,7 @@ function buildBranch(node: CategoryNode, fullPath: string, level: number): Categ
 }
 
 const breadcrumbs: Array<{ name: string; href: string }> = [
-  { name: labels["folio.categories.title"], href: basePath },
+  { name: labels["folio.categories.title"], href: siteHref(basePath || "/") },
 ];
 const segs = cata.split("/");
 for (let i = 0; i < segs.length; i += 1) {
@@ -143,7 +140,7 @@ for (let i = 0; i < segs.length; i += 1) {
   const found = findCategoryByPath(tree, p);
   breadcrumbs.push({
     name: found ? resolveCategoryName(found, lang) : segs[i],
-    href: `${basePath}/${p}`,
+    href: siteHref(`${basePath}/${p}`),
   });
 }
 

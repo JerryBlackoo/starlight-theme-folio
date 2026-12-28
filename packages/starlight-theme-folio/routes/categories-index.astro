@@ -25,11 +25,8 @@ const localeCtx = resolveLocaleFromAstro(Astro.locals, Astro.url, folioConfig.si
 const lang = localeCtx.lang;
 const labels = getFolioLabels(lang);
 
-const rawBasePath = catConfig ? catConfig.basePath : "/categories";
-const basePath = localizePath(rawBasePath, localeCtx, folioConfig.site, baseUrl).replace(
-  /\/+$/,
-  ""
-);
+const basePath = (catConfig ? catConfig.basePath : "/categories").replace(/\/+$/, "");
+const siteHref = (path: string) => localizePath(path, localeCtx, folioConfig.site, baseUrl);
 const contentPrefix = catConfig ? catConfig.contentPrefix : "";
 const skip = new Set(catConfig ? catConfig.skipTopLevel : []);
 const tree = catConfig ? catConfig.tree : [];
@@ -87,7 +84,7 @@ const cards = topCats
         }).length;
         return {
           name: resolveCategoryName(child, lang),
-          href: `${basePath}/${subPath}`,
+          href: siteHref(`${basePath}/${subPath}`),
           count,
         };
       })
@@ -95,11 +92,11 @@ const cards = topCats
 
     return {
       name: resolveCategoryName(cat, lang),
-      href: `${basePath}/${cat.path}`,
+      href: siteHref(`${basePath}/${cat.path}`),
       totalCount: matching.length,
       subcats,
       posts: matching.map(doc => ({
-        href: `${baseUrl}/${doc.id.replace(/\/index$/, "")}`,
+        href: siteHref(`/${doc.id.replace(/\/index$/, "")}`),
         title: doc.data.title,
       })),
       subcatsCountLabel: labels["folio.categories.subcatsCount"].replace(
