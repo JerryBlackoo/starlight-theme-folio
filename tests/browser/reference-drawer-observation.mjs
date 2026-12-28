@@ -422,16 +422,8 @@ async function captureTitlePaint(page, title) {
     const y = Math.floor(bounds.top) - 4;
     const right = Math.ceil(bounds.right) + 4;
     const bottom = Math.ceil(bounds.bottom) + 4;
-    if (
-      x < 0 ||
-      y < 0 ||
-      right > innerWidth ||
-      bottom > innerHeight ||
-      scrollX !== 0 ||
-      scrollY !== 0
-    ) {
-      return null;
-    }
+    const onScreen = x >= 0 && y >= 0 && right <= innerWidth && bottom <= innerHeight;
+    if (!onScreen || scrollX !== 0 || scrollY !== 0) return null;
     return { x, y, width: right - x, height: bottom - y };
   });
   if (!clip) return null;
@@ -515,9 +507,10 @@ async function observeHeaderFocus(page, observations, palettes = ["gray", "dark"
   if (focusPaintScenario) {
     for (const palette of palettes) {
       const phaseNames = ["before", "focused", "tabbed-past", "reverse-focused"];
-      const crops = phaseNames.map(state =>
-        observations.find(row => row.palette === palette && row.state === state)?.titlePaint
-      );
+      const crops = phaseNames.map(state => {
+        const row = observations.find(item => item.palette === palette && item.state === state);
+        return row?.titlePaint;
+      });
       const expectedClip = JSON.stringify(crops[0]?.clip);
       if (crops.some(crop => !crop || JSON.stringify(crop.clip) !== expectedClip)) {
         return { status: "focus_paint_geometry_unverified", palette };
