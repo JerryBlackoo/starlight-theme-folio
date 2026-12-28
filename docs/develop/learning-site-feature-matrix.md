@@ -82,7 +82,7 @@
 
 四份局部图由原操作者查看，图像原件留在私有证据空间。本次将回执和截图编号编入矩阵，原图独立复查、标准视口及 Fork 前后对照待完成。
 
-Fork 合成站点在 Chromium 的四种配置中通过单标签检查。桌面视口为 1440 × 900，手机模拟视口为 390 × 844，两种视口均测试浅色和深色。每种配置覆盖索引、详情、详情刷新、打开合成文章、返回详情和返回索引。测试检查了详情计数、两条唯一文章链接、主题保持和页面横向溢出。托管运行核对了 24 张截图的路径、配色、像素尺寸和哈希。参考侧打开文章和逐图对照仍待实测。 [托管运行](https://github.com/JerryBlackoo/starlight-theme-folio/actions/runs/52109874205) [合成截图制品](https://github.com/JerryBlackoo/starlight-theme-folio/actions/runs/52109874205/artifacts/17976328120)
+Fork 合成站点在 Chromium 的四种配置中通过单标签检查。桌面视口为 1440 × 900，手机模拟视口为 390 × 844，两种视口均测试浅色和深色。每种配置覆盖索引、详情、详情刷新、打开合成文章、返回详情和返回索引。测试检查了详情计数、两条唯一文章链接、主题保持和页面横向溢出。托管运行核对了 24 张截图的路径、配色、像素尺寸和哈希。参考文章的键盘进入与返回见下文。逐图对照仍待实测。 [托管运行](https://github.com/JerryBlackoo/starlight-theme-folio/actions/runs/52109874205) [合成截图制品](https://github.com/JerryBlackoo/starlight-theme-folio/actions/runs/52109874205/artifacts/17976328120)
 
 文章列表另在同样的四种 Chromium 配置中验证。测试逐页浏览合成文章，核对总数、唯一链接、分页边界、第二页刷新后的顺序，以及归档页与文章列表的链接集合。托管运行核对首页、第二页刷新、末页及归档页共 16 张截图的路径、配色、尺寸和哈希。参考站翻页实测、图片对照和独立复核待办。 [托管运行](https://github.com/JerryBlackoo/starlight-theme-folio/actions/runs/52112693922) [合成截图制品](https://github.com/JerryBlackoo/starlight-theme-folio/actions/runs/52112693922/artifacts/17977681157)
 
@@ -132,6 +132,8 @@ GitHub 托管 Chromium 在 390 × 844 模拟手机视口中实测参考站[标�
 
 另一次托管复测从标签详情的首条文章链接按 Shift+Tab，焦点到达「换个标签」且可见。按 Enter 回到索引，随后用浏览器后退重新进入标签详情。两种媒体偏好均实际使用灰色主题，索引仍有 554 个标签路径，回到详情仍有 33 条不同文章链接。 [候选提交](https://github.com/JerryBlackoo/starlight-theme-folio/pull/104/commits/0af63ed27420f3fb2ba2cea87198337e8c1056af) [详情返回入口检查](https://github.com/JerryBlackoo/starlight-theme-folio/actions/runs/52247658336) [参考证据](https://github.com/JerryBlackoo/starlight-theme-folio/actions/runs/52247658336/artifacts/18031720173)
 
+从参考标签详情的「换个标签」入口按 Tab，焦点移到[线性代数核心公式与解题方法](https://bu.cnies.org/posts/graduate-entrance/math/2027-quick-review/06-linear-algebra/)。按 Enter 打开文章并核对可见标题，浏览器后退恢复标签详情及 33 条不同文章链接。两组采样均为 390 × 844，实际显示灰色。 [候选提交](https://github.com/JerryBlackoo/starlight-theme-folio/pull/104/commits/aba9ef774d984ed7355f2046f39c9cfd1904c5ab) [托管文章检查](https://github.com/JerryBlackoo/starlight-theme-folio/actions/runs/52250762442) [参考测量及摘要](https://github.com/JerryBlackoo/starlight-theme-folio/actions/runs/52250762442/artifacts/18032560499)
+
 ## 首页、导航与检索
 
 | 功能与任务 | 路由或拟议测试环境 | 参考状态 | 证据 | 观察或待执行检查 | 后备方案 |
@@ -142,7 +144,7 @@ GitHub 托管 Chromium 在 390 × 844 模拟手机视口中实测参考站[标�
 | [`F-012.drawer`](https://github.com/JerryBlackoo/starlight-theme-folio/issues/13) | [英语词汇记忆](https://bu.cnies.org/posts/graduate-entrance/english/vocabulary/english-vocabulary-memory/) | `OBSERVED_PARTIAL` | [键盘开关](https://github.com/JerryBlackoo/starlight-theme-folio/actions/runs/52239271144) · [打开新标签页](https://github.com/JerryBlackoo/starlight-theme-folio/actions/runs/52240950367) | 键盘开关、焦点差异与新标签页返回均已实测。 | 真机触屏及参考侧逐图对照仍待实测。 |
 | [`F-013.tree`](https://github.com/JerryBlackoo/starlight-theme-folio/issues/14) | `/categories/` | `OBSERVED_DOM_NO_CAPTURE` | F001-REF-07 + IDX-02 + F001-CLOUD-05 | 从总览进入 `/categories/graduate-entrance/`，等待 URL 稳定后核对标题及分类路径导航。初次过早采样保留；更深层级、展开和去重计数未测。 | 用深层、空类、多归属及未分类样例检查漏项。 |
 | [`F-014.posts`](https://github.com/JerryBlackoo/starlight-theme-folio/issues/15) | `/posts/` | `OBSERVED_UI` | F001-REF-01 + IDX-02 + F001-CLOUD-03 | 本轮从桌面页头进入文章页，看到列表入口与侧栏。尚未测试翻页、刷新、返回、排序、重复项和每页条数。 | 以跨页合成数据覆盖同日和缺日期条目。 |
-| [`F-014.tags`](https://github.com/JerryBlackoo/starlight-theme-folio/issues/15) | `/tags/`、`/tags/{tag}/` | `OBSERVED_INTERACTION` | IDX-02 + F001-CLOUD-05 + TAG-01～04 · [移动键盘实测](https://github.com/JerryBlackoo/starlight-theme-folio/actions/runs/52246641982) · [详情返回入口检查](https://github.com/JerryBlackoo/starlight-theme-folio/actions/runs/52247658336) | 桌面与模拟手机的单标签流程均已实测，移动键盘可聚焦、进详情并历史返回。 | 参考侧多标签、打开文章、深色主题及逐图对照仍待实测。 |
+| [`F-014.tags`](https://github.com/JerryBlackoo/starlight-theme-folio/issues/15) | `/tags/`、`/tags/{tag}/` | `OBSERVED_INTERACTION` | IDX-02 + F001-CLOUD-05 + TAG-01～04 · [移动键盘实测](https://github.com/JerryBlackoo/starlight-theme-folio/actions/runs/52246641982) · [详情返回入口检查](https://github.com/JerryBlackoo/starlight-theme-folio/actions/runs/52247658336) · [文章进入与返回](https://github.com/JerryBlackoo/starlight-theme-folio/actions/runs/52250762442) | 桌面与模拟手机的单标签流程均已实测，移动键盘可聚焦、进详情并历史返回。 | 参考侧多标签、深色主题及逐图对照仍待实测。 |
 | [`F-014.archives`](https://github.com/JerryBlackoo/starlight-theme-folio/issues/15) | `/archives/` | `OBSERVED_DOM_NO_CAPTURE` | F001-REF-06 + IDX-02 + F001-CLOUD-05 | 进入归档，观察到 2026、2025、2024、2020 与未标注日期分组。打开文章、日期过滤及分页未测。 | 在合成归档中单列无日期条目，未知规则留待复核。 |
 | [`F-030.shortcut`](https://github.com/JerryBlackoo/starlight-theme-folio/issues/31) | `/`、`/search/` | `OBSERVED_PARTIAL` | IDX-01 + F001-CLOUD-05 + F001-CLOUD-KBD-01 | 首页和搜索页的就绪后复测都记录到 `BODY` 焦点。输入框存在。输入框聚焦、退出和移动端验收待办。 | 若浏览器接管快捷键，保留按键失败证据，另测点击入口。 |
 | [`F-030.query`](https://github.com/JerryBlackoo/starlight-theme-folio/issues/31) | `/search/?q={query}` | `OBSERVED_INTERACTION` | F001-REF-02 + F001-CLOUD-05 | 中文查询、合成无匹配词和清空均实际操作；清空后输入为空、URL 无查询，焦点为搜索框。连续替换仅验证最终状态，没有测试 IME 合成、响应倒序或历史返回。 | 用延迟倒序的两个合成查询检查旧结果覆盖。 |
