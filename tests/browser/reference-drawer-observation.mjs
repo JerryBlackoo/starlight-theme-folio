@@ -6,12 +6,28 @@ import { chromium } from "@playwright/test";
 const reference = new URL(
   "https://bu.cnies.org/posts/graduate-entrance/english/vocabulary/english-vocabulary-memory/"
 );
-const selectors = {
-  menu: "[data-folio-mobile-menu-toggle]",
-  drawer: "#starlight__sidebar",
-  footer: "#starlight__sidebar [data-folio-sidebar-toggle]",
-  content: ".main-frame",
-};
+const drawerSelector = "#starlight__sidebar";
+const contentSelector = ".main-frame";
+const menuOptions = [
+  "[data-folio-mobile-menu-toggle]",
+  "starlight-menu-button button",
+  `header button[aria-expanded][aria-controls="starlight__sidebar"]`,
+];
+const footerOptions = [
+  "#starlight__sidebar [data-folio-sidebar-toggle]",
+  `#starlight__sidebar button[aria-controls="starlight__sidebar"]`,
+  `#starlight__sidebar button[aria-label="关闭导航"]`,
+  `#starlight__sidebar button[aria-label="Close navigation"]`,
+];
+
+async function visibleControl(page, options) {
+  for (const option of options) {
+    const control = page.locator(option);
+    if ((await control.count()) === 1 && (await control.isVisible())) return option;
+  }
+  return null;
+}
+
 const viewport = { width: 320, height: 844 };
 const observations = [];
 const blockedRequests = {};
@@ -57,38 +73,47 @@ try {
   const page = await context.newPage();
   page.setDefaultTimeout(8000);
   step = "load";
-  const response = await page.goto(reference.href, { waitUntil: "domcontentloaded", timeout: 15000 });
+  const response = await page.goto(reference.href, {
+    waitUntil: "domcontentloaded",
+    timeout: 15000,
+  });
   const isReference = () => {
     const active = new URL(page.url());
     return active.origin === reference.origin && active.pathname === reference.pathname;
   };
   const atReference = isReference();
   if (response?.ok() && atReference) {
-    const controls = await page.evaluate(
-      sel =>
-        Object.fromEntries(
-          Object.entries(sel).map(([key, selector]) => [
-            key,
-            document.querySelectorAll(selector).length,
-          ])
-        ),
-      selectors
-    );
-    if (Object.values(controls).every(count => count === 1)) {
+    const menuSelector = await visibleControl(page, menuOptions);
+    const controls = {
+      menu: menuSelector !== null,
+      drawer: await page.locator(drawerSelector).count(),
+      content: await page.locator(contentSelector).count(),
+    };
+    if (controls.menu && controls.drawer === 1 && controls.content === 1) {
+      const selectors = {
+        menu: menuSelector,
+        drawer: drawerSelector,
+        content: contentSelector,
+        footer: null,
+      };
       const capture = async phase => {
         const geometry = await page.evaluate(sel => {
           const menu = document.querySelector(sel.menu);
           const drawer = document.querySelector(sel.drawer);
-          const footer = document.querySelector(sel.footer);
+          const footer = sel.footer ? document.querySelector(sel.footer) : null;
           const content = document.querySelector(sel.content);
+          const bounds = drawer.getBoundingClientRect();
           const expanded = menu.getAttribute("aria-expanded");
           const theme = document.documentElement.getAttribute("data-theme");
           return {
             menuExpanded: expanded === "true" || expanded === "false" ? expanded : null,
             drawerDisplayed:
-              drawer.getClientRects().length > 0 && getComputedStyle(drawer).visibility !== "hidden",
+              bounds.width > 0 &&
+              bounds.right > 0 &&
+              bounds.left < window.innerWidth &&
+              getComputedStyle(drawer).visibility !== "hidden",
             footerHasFocus: document.activeElement === footer,
-            footerVisibleFocus: footer.matches(":focus-visible"),
+            footerVisibleFocus: footer?.matches(":focus-visible") ?? false,
             menuHasFocus: document.activeElement === menu,
             menuVisibleFocus: menu.matches(":focus-visible"),
             contentInert: content.hasAttribute("inert"),
@@ -114,26 +139,37 @@ try {
         });
       };
       const menu = page.locator(selectors.menu);
-      const footer = page.locator(selectors.footer);
       step = "initial";
       await capture("initial");
       step = "open";
       await menu.focus();
       await page.keyboard.press("Enter");
-      await footer.waitFor({ state: "visible" });
-      await footer.focus();
-      await page.keyboard.press("Shift+Tab");
-      await page.keyboard.press("Tab");
+      await page.waitForFunction(selector => {
+        const button = document.querySelector(selector);
+        return button?.getAttribute("aria-expanded") === "true";
+      }, selectors.menu);
+      selectors.footer = await visibleControl(page, footerOptions);
+      if (selectors.footer) {
+        await page.locator(selectors.footer).focus();
+        await page.keyboard.press("Shift+Tab");
+        await page.keyboard.press("Tab");
+      }
       await capture("open");
       const open = observations.at(-1).geometry;
-      if (open.footerHasFocus && open.drawerDisplayed && open.menuExpanded === "true") {
+      const footerObservable = Boolean(selectors.footer && open.footerHasFocus);
+      if (open.drawerDisplayed && open.menuExpanded === "true") {
         step = "close";
+        if (!footerObservable) await menu.focus();
         await page.keyboard.press("Enter");
-        await footer.waitFor({ state: "hidden" });
+        await page.waitForFunction(selector => {
+          const button = document.querySelector(selector);
+          return button?.getAttribute("aria-expanded") === "false";
+        }, selectors.menu);
         await capture("closed");
         result = {
-          status: "observed",
+          status: footerObservable ? "observed" : "menu_only_observed",
           sameRoute: isReference(),
+          footerDiscovered: Boolean(selectors.footer),
         };
       } else {
         result = { status: "open_state_unverified" };

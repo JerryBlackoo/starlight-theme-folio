@@ -115,6 +115,19 @@ jobs:
         run: |
           bun install --frozen-lockfile
           bunx playwright install --with-deps "$FOLIO_ARTICLE_BROWSER"
+      - name: Observe public reference drawer without publishing source captures
+        if: matrix.fixture == 'populated' && steps.review_request.outputs.reference_review == 'drawer-footer'
+        working-directory: harness
+        shell: bash
+        run: |
+          target=tests/browser/reference-drawer-observation.mjs
+          (
+            cd ../application
+            bunx prettier "$target" > "$RUNNER_TEMP/reference-drawer-format.mjs"
+            diff -u "$target" "$RUNNER_TEMP/reference-drawer-format.mjs" || test "$?" -eq 1
+          )
+          cp "../application/$target" ./
+          bun ./reference-drawer-observation.mjs
       - name: Prepare the browser scenario and source receipt
         shell: bash
         run: |
@@ -435,19 +448,6 @@ jobs:
             }
           }
           NODE
-      - name: Observe public reference drawer without publishing source captures
-        if: matrix.fixture == 'populated' && steps.review_request.outputs.reference_review == 'drawer-footer'
-        working-directory: harness
-        shell: bash
-        run: |
-          target=tests/browser/reference-drawer-observation.mjs
-          (
-            cd ../application
-            bunx prettier "$target" > "$RUNNER_TEMP/reference-drawer-format.mjs"
-            diff -u "$target" "$RUNNER_TEMP/reference-drawer-format.mjs" || test "$?" -eq 1
-          )
-          cp "../application/$target" ./
-          bun ./reference-drawer-observation.mjs
       - uses: actions/upload-artifact@v4
         if: always()
         with:
