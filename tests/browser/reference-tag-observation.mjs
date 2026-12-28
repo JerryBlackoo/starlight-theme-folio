@@ -1045,20 +1045,21 @@ async function captureCategory(page, phase) {
       link => link.getClientRects().length && getComputedStyle(link).visibility === "visible"
     );
     const isInClosedDetails = link => {
-      for (let details = link.closest("details"); details;
-        details = details.parentElement?.closest("details")) {
+      for (
+        let details = link.closest("details");
+        details;
+        details = details.parentElement?.closest("details")
+      ) {
         const summary = Array.from(details.children).find(child => child.tagName === "SUMMARY");
         if (!details.open && !summary?.contains(link)) return true;
       }
       return false;
     };
-    const pathsInClosedDetails = new Set(
-      links.filter(isInClosedDetails).map(link => link.pathname)
-    );
+    const pathsInClosedDetails = new Set(links.filter(isInClosedDetails).map(link => link.pathname));
+    const isVisibleOutsideClosedDetails = link =>
+      !isInClosedDetails(link) && link.checkVisibility({ visibilityProperty: true });
     const browserVisiblePaths = new Set(
-      links.filter(link =>
-        !isInClosedDetails(link) && link.checkVisibility({ visibilityProperty: true })
-      ).map(link => link.pathname)
+      links.filter(isVisibleOutsideClosedDetails).map(link => link.pathname)
     );
     const declared = document.title.match(/(\d+)\s*篇/);
     return {
