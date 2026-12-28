@@ -380,3 +380,68 @@ test("articles, pagination, tags and archive navigation", async ({ page }, info)
   await items.first().click();
   await expect(page.getByRole("heading", { name: "Reading sample", exact: true })).toBeVisible();
 });
+
+test("compact drawer closes on keyboard navigation and history", async ({ page }, info) => {
+  const viewport = page.viewportSize();
+  test.skip(viewport.width !== 390, "This check exercises the compact mobile drawer");
+  await page.setViewportSize({ width: 320, height: viewport.height });
+
+  const theme = palette(info);
+  await page.goto("/archives/");
+  await choosePalette(page, theme);
+  await page.getByRole("link", { name: "Undated reading note", exact: true }).click();
+
+  const root = page.locator("html");
+  const toggle = page.locator("[data-folio-mobile-menu-toggle]");
+  const drawer = page.locator("#starlight__sidebar");
+  const main = page.locator(".main-frame");
+  const home = drawer.getByRole("link", { name: "Home", exact: true });
+  const reading = drawer.getByRole("link", { name: "Reading sample", exact: true });
+  const verifyClosed = async (route, heading) => {
+    await expect(page).toHaveURL(url => url.pathname === route);
+    await expect(page.getByRole("heading", { name: heading, exact: true })).toBeVisible();
+    await expect(root).toHaveAttribute("data-theme", theme);
+    await expect(root).not.toHaveAttribute("data-folio-mobile-nav", "open");
+    await expect(toggle).toBeVisible();
+    await expect(toggle).toHaveAttribute("aria-expanded", "false");
+    await expect(drawer).toBeHidden();
+    await expect(drawer.locator(":focus")).toHaveCount(0);
+    await expect(main).toHaveCount(1);
+    await expect(main).not.toHaveAttribute("inert", /.*/);
+    await expect
+      .poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+      .toBe(true);
+  };
+  const open = async () => {
+    await toggle.press("Enter");
+    await expect(drawer).toBeVisible();
+    await expect(toggle).toHaveAttribute("aria-expanded", "true");
+    await expect(main).toHaveAttribute("inert", "");
+  };
+  const frame = name => capture(page, info, "F014-ARTICLES", name, { fullPage: false });
+  const origin = "/fixtures/catalog-undated/";
+  const destination = "/fixtures/reading/";
+
+  await verifyClosed(origin, "Undated reading note");
+  await open();
+  await page.keyboard.press("Tab");
+  await expect(home).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(reading).toBeFocused();
+  await expect(reading).toHaveAttribute("href", destination);
+  await expect.poll(() => reading.evaluate(node => node.matches(":focus-visible"))).toBe(true);
+  await frame("drawer-history-link");
+
+  await page.keyboard.press("Enter");
+  await verifyClosed(destination, "Reading sample");
+  await frame("drawer-history-destination");
+
+  await page.goBack();
+  await verifyClosed(origin, "Undated reading note");
+  await frame("drawer-history-back");
+
+  await open();
+  await page.goForward();
+  await verifyClosed(destination, "Reading sample");
+  await frame("drawer-history-forward");
+});

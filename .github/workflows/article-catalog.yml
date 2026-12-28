@@ -66,6 +66,7 @@ jobs:
             empty) echo "viewport_review=empty" >> "$GITHUB_OUTPUT" ;;
             archive) echo "viewport_review=archive" >> "$GITHUB_OUTPUT" ;;
             tags) echo "viewport_review=tags" >> "$GITHUB_OUTPUT" ;;
+            drawer) echo "viewport_review=drawer" >> "$GITHUB_OUTPUT" ;;
             *) echo "viewport_review=no" >> "$GITHUB_OUTPUT" ;;
           esac
       - name: Preserve exact candidate identity before build
@@ -231,9 +232,18 @@ jobs:
             "archive-undated-drawer-open-compact",
             "archive-undated-drawer-closed-compact",
           ];
-          const compactRoutes = Object.fromEntries(
-            compactPhases.map(phase => [phase, populatedRoutes["archive-undated-open"]])
-          );
+          const drawerHistoryRoutes = {
+            "drawer-history-link": /^\/fixtures\/catalog-undated\/$/,
+            "drawer-history-destination": /^\/fixtures\/reading\/$/,
+            "drawer-history-back": /^\/fixtures\/catalog-undated\/$/,
+            "drawer-history-forward": /^\/fixtures\/reading\/$/,
+          };
+          const compactRoutes = {
+            ...Object.fromEntries(
+              compactPhases.map(phase => [phase, populatedRoutes["archive-undated-open"]])
+            ),
+            ...drawerHistoryRoutes,
+          };
           const routesFor = profile => routes === populatedRoutes && profile.startsWith("mobile-")
             ? { ...routes, ...compactRoutes }
             : routes;
@@ -271,7 +281,7 @@ jobs:
               const phase = match[1];
               const profile = (!baseline || data.project.startsWith("mobile-")) && profiles[data.project];
               const route = profile && routesFor(data.project)[phase];
-              const width = compactPhases.includes(phase) ? 320 : profile?.[0];
+              const width = Object.hasOwn(compactRoutes, phase) ? 320 : profile?.[0];
               const key = data.project + "/" + phase;
               const png = name.replace(/\.json$/, ".png");
               const bytes = fs.readFileSync(path.join(folder, png));
@@ -358,7 +368,8 @@ jobs:
       needs.browser.outputs.viewport_review == 'populated' ||
       needs.browser.outputs.viewport_review == 'empty' ||
       needs.browser.outputs.viewport_review == 'archive' ||
-      needs.browser.outputs.viewport_review == 'tags'
+      needs.browser.outputs.viewport_review == 'tags' ||
+      needs.browser.outputs.viewport_review == 'drawer'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     strategy:
@@ -372,15 +383,19 @@ jobs:
       FOLIO_ARTICLE_CANDIDATE: ${{ github.event.pull_request.head.sha || github.sha }}
     steps:
       - uses: actions/download-artifact@v4
+        if: env.FOLIO_REVIEW_SCENARIO != 'drawer' || startsWith(matrix.profile, 'mobile-')
         with:
           name: folio-article-catalog-${{ env.FOLIO_REVIEW_FIXTURE }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/article-viewport-review
       - uses: actions/download-artifact@v4
-        if: needs.browser.outputs.viewport_review == 'archive' && startsWith(matrix.profile, 'mobile-')
+        if: >-
+          (needs.browser.outputs.viewport_review == 'archive' ||
+          needs.browser.outputs.viewport_review == 'drawer') && startsWith(matrix.profile, 'mobile-')
         with:
           name: folio-article-catalog-masthead-before-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/article-masthead-before
       - name: Export verified original fixture viewports
+        if: env.FOLIO_REVIEW_SCENARIO != 'drawer' || startsWith(matrix.profile, 'mobile-')
         shell: bash
         run: |
           node --input-type=module <<'NODE'
@@ -415,6 +430,7 @@ jobs:
             ],
             empty: ["empty-articles", "empty-archives", "empty-tags", "empty-restored"],
             archive: ["archive", "archive-undated", "archive-undated-open", "archive-undated-restored"],
+            drawer: [],
             tags: [
               "tags-keyboard-index",
               "tags-keyboard-index-focused",
@@ -434,7 +450,14 @@ jobs:
                   "archive-undated-drawer-open-compact",
                   "archive-undated-drawer-closed-compact",
                 ]
-              : []
+              : scenario === "drawer"
+                ? [
+                    "drawer-history-link",
+                    "drawer-history-destination",
+                    "drawer-history-back",
+                    "drawer-history-forward",
+                  ]
+                : []
           );
           const keys = new Set([...phases[scenario], ...compactPhases]);
           const select = (source, phases) => {
