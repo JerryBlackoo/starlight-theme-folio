@@ -1,3 +1,4 @@
+import { writeFile } from "node:fs/promises";
 import { capture, choosePalette, expect, palette, test } from "./helpers";
 
 test("articles, pagination, tags and archive navigation", async ({ page }, info) => {
@@ -637,4 +638,15 @@ test("touch toggles the drawer and follows a same-tab sidebar link", async ({ pa
   await expect(page.getByRole("heading", { name: "Reading sample", exact: true })).toBeVisible();
   await expect.poll(() => pointerTypes).toEqual(["touch", "touch", "touch", "touch"]);
   await frame("drawer-touch-destination");
+  const browser = page.context().browser();
+  expect(browser).not.toBeNull();
+  await writeFile(
+    info.outputPath("drawer-touch-input.json"),
+    JSON.stringify({
+      browser: browser.browserType().name(),
+      version: browser.version(),
+      profile: info.project.name,
+      pointerTypes,
+    }) + "\n"
+  );
 });

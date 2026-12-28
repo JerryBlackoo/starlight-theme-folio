@@ -28,9 +28,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        fixture: [populated, empty, masthead-before, drawer-link-before]
+        fixture: [populated, empty, masthead-before, drawer-link-before, drawer-touch-webkit]
     env:
       FOLIO_ARTICLE_FIXTURE: ${{ matrix.fixture }}
+      FOLIO_ARTICLE_BROWSER: ${{ matrix.fixture == 'drawer-touch-webkit' && 'webkit' || 'chromium' }}
       FOLIO_ARTICLE_CANDIDATE: ${{ github.event.pull_request.head.sha || github.sha }}
       FOLIO_ARTICLE_SCENARIO_CHECKOUT: ${{ (matrix.fixture == 'masthead-before' || matrix.fixture == 'drawer-link-before') && 'scenario' || 'application' }}
       ARTICLE_CATALOG_SPEC: ${{ matrix.fixture == 'empty' && 'article-empty.spec.mjs' || 'article-catalog.spec.mjs' }}
@@ -86,6 +87,7 @@ jobs:
               application/src/content/docs/fixtures/catalog-undated.md
             echo "fixture=original-public-synthetic"
             echo "fixture_variant=$FOLIO_ARTICLE_FIXTURE"
+            echo "browser=$FOLIO_ARTICLE_BROWSER"
           } > "$RUNNER_TEMP/article-catalog/source.txt"
       - name: Build actual original application
         working-directory: application
@@ -98,7 +100,7 @@ jobs:
         working-directory: harness
         run: |
           bun install --frozen-lockfile
-          bunx playwright install --with-deps chromium
+          bunx playwright install --with-deps "$FOLIO_ARTICLE_BROWSER"
       - name: Prepare the browser scenario and source receipt
         shell: bash
         run: |
@@ -108,8 +110,13 @@ jobs:
           import base from "./playwright.config";
           import path from "node:path";
           const out = path.join(process.env.RUNNER_TEMP!, "article-catalog");
+          const browserName = process.env.FOLIO_ARTICLE_BROWSER;
+          if (browserName !== "chromium" && browserName !== "webkit") {
+            throw new Error("Unexpected article catalog browser");
+          }
           export default {
             ...base,
+            use: { ...base.use, browserName },
             testMatch: "article-catalog.spec.mjs",
             outputDir: path.join(out, "tests"),
             reporter: [["list"], ["json", { outputFile: path.join(out, "results.json") }]],
@@ -126,6 +133,8 @@ jobs:
           fi
           if [[ "$FOLIO_ARTICLE_FIXTURE" == drawer-link-before ]]; then
             projects+=(--grep "opening a drawer link in a new tab")
+          elif [[ "$FOLIO_ARTICLE_FIXTURE" == drawer-touch-webkit ]]; then
+            projects=(--project mobile-light --project mobile-dark --grep "touch toggles the drawer")
           fi
           bunx playwright test --config article-catalog.config.mts "${projects[@]}"
       - name: Verify the article captures for each browser profile
@@ -157,6 +166,8 @@ jobs:
           const fixture = process.env.FOLIO_ARTICLE_FIXTURE;
           const beforeMasthead = fixture === "masthead-before";
           const beforeDrawerLink = fixture === "drawer-link-before";
+          const webkitTouch = fixture === "drawer-touch-webkit";
+          const browser = webkitTouch ? "webkit" : "chromium";
           const baseline = beforeMasthead || beforeDrawerLink;
           const expectedApplication = beforeMasthead
             ? process.env.FOLIO_MASTHEAD_BASELINE
@@ -170,7 +181,8 @@ jobs:
               source.get("tree") !== candidateTree ||
               source.get("harness") !== captureHarnessCommit ||
               source.get("fixture") !== "original-public-synthetic" ||
-              source.get("fixture_variant") !== process.env.FOLIO_ARTICLE_FIXTURE) {
+              source.get("fixture_variant") !== fixture ||
+              source.get("browser") !== browser || process.env.FOLIO_ARTICLE_BROWSER !== browser) {
             throw Error("The article evidence does not match the checked-out inputs.");
           }
           const sourceReceiptSha256 = hash(sourceBytes);
@@ -268,6 +280,7 @@ jobs:
           };
           const routesFor = profile => {
             if (beforeDrawerLink) return drawerLinkRoutes;
+            if (webkitTouch) return drawerTouchRoutes;
             if (routes !== populatedRoutes || !profile.startsWith("mobile-")) return routes;
             return {
               ...routes,
@@ -307,7 +320,8 @@ jobs:
               if (!match) continue;
               const data = JSON.parse(fs.readFileSync(path.join(folder, name), "utf8"));
               const phase = match[1];
-              const profile = (!baseline || data.project.startsWith("mobile-")) && profiles[data.project];
+              const profile = (!(baseline || webkitTouch) || data.project.startsWith("mobile-")) &&
+                profiles[data.project];
               const route = profile && routesFor(data.project)[phase];
               const compact = Object.hasOwn(compactRoutes, phase) ||
                 Object.hasOwn(drawerLinkRoutes, phase) || Object.hasOwn(drawerTouchRoutes, phase);
@@ -326,8 +340,18 @@ jobs:
                 throw Error("Invalid article screenshot: " + key);
               }
               const proof = verifyPaintProof(folder, data, png, sha256);
+              let touchInput;
+              if (Object.hasOwn(drawerTouchRoutes, phase)) {
+                touchInput = JSON.parse(fs.readFileSync(path.join(folder, "drawer-touch-input.json"), "utf8"));
+                if (touchInput.browser !== browser || !touchInput.version ||
+                    touchInput.profile !== data.project ||
+                    JSON.stringify(touchInput.pointerTypes) !== '["touch","touch","touch","touch"]') {
+                  throw Error("Invalid browser and touch receipt: " + key);
+                }
+              }
               receipts.set(key, {
-                phase, profile: data.project, url: data.url,
+                phase, profile: data.project, url: data.url, browser,
+                ...(touchInput ? { touchInput } : {}),
                 file: dir.name + "/" + png, viewport: data.viewport, theme: data.theme, sha256,
                 candidateCommit, candidateTree, scenarioCommit, captureHarnessCommit, sourceReceiptSha256,
                 paintProof: { ...proof, file: dir.name + "/" + proof.file },
@@ -338,7 +362,7 @@ jobs:
             }
           }
           for (const profile of Object.keys(profiles)) {
-            if (baseline && !profile.startsWith("mobile-")) continue;
+            if ((baseline || webkitTouch) && !profile.startsWith("mobile-")) continue;
             for (const phase of Object.keys(routesFor(profile))) {
               if (!receipts.has(profile + "/" + phase)) throw Error("Missing " + profile + "/" + phase);
             }
@@ -389,6 +413,7 @@ jobs:
             ${{ runner.temp }}/article-catalog/tests/*/F014-ARTICLES-*.png
             ${{ runner.temp }}/article-catalog/tests/*/capture-attempts/F014-ARTICLES-*/**
             ${{ runner.temp }}/article-catalog/tests/*/pagination-focus/*.png
+            ${{ runner.temp }}/article-catalog/tests/*/drawer-touch-input.json
           if-no-files-found: error
           retention-days: 14
 
@@ -433,6 +458,11 @@ jobs:
         with:
           name: folio-article-catalog-drawer-link-before-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/article-drawer-link-before
+      - uses: actions/download-artifact@v4
+        if: needs.browser.outputs.viewport_review == 'drawer-touch' && startsWith(matrix.profile, 'mobile-')
+        with:
+          name: folio-article-catalog-drawer-touch-webkit-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/article-drawer-touch-webkit
       - name: Export verified original fixture viewports
         if: >-
           (env.FOLIO_REVIEW_SCENARIO != 'drawer' && env.FOLIO_REVIEW_SCENARIO != 'drawer-link' &&
@@ -454,14 +484,16 @@ jobs:
             const source = fs.readFileSync(path.join(folder, "source.txt"));
             const identity = new Map(source.toString("utf8").trim().split("\n")
               .filter(line => /^[a-z_]+=/.test(line)).map(line => line.split("=", 2)));
+            const browser = variant === "drawer-touch-webkit" ? "webkit" : "chromium";
             if (identity.get("candidate") !== applicationCommit ||
-                identity.get("scenario") !== candidateCommit ||
+                identity.get("scenario") !== candidateCommit || identity.get("browser") !== browser ||
                 identity.get("fixture") !== "original-public-synthetic" ||
                 identity.get("fixture_variant") !== variant) {
               throw Error("Unexpected source receipt for viewport review.");
             }
             return {
-              folder, variant, applicationCommit, tree: identity.get("tree"), sourceSha256: hash(source),
+              folder, variant, applicationCommit, browser,
+              tree: identity.get("tree"), sourceSha256: hash(source),
             };
           };
           const phases = {
@@ -519,6 +551,23 @@ jobs:
             return matches.map(frame => ({ source, frame }));
           };
           const matches = select(readSource(root, fixture, candidateCommit), keys);
+          if (scenario === "drawer-touch") {
+            const webkit = select(readSource(
+              path.join(process.env.RUNNER_TEMP, "article-drawer-touch-webkit"),
+              "drawer-touch-webkit", candidateCommit
+            ), keys);
+            const chromiumByPhase = new Map(matches.map(({ frame }) => [frame.phase, frame]));
+            for (const { frame } of webkit) {
+              const chromium = chromiumByPhase.get(frame.phase);
+              if (chromium.url !== frame.url || chromium.theme !== frame.theme ||
+                  chromium.viewport.width !== frame.viewport.width ||
+                  chromium.viewport.height !== frame.viewport.height ||
+                  chromium.touchInput?.browser !== "chromium" || frame.touchInput?.browser !== "webkit") {
+                throw Error("The engine pair covers different inputs: " + frame.phase);
+              }
+            }
+            matches.push(...webkit);
+          }
           if (compactPhases.size) {
             const drawerLink = scenario === "drawer-link";
             const variant = drawerLink ? "drawer-link-before" : "masthead-before";
@@ -550,7 +599,7 @@ jobs:
             if (!location.startsWith(tests + path.sep) ||
                 path.basename(location) !== "F014-ARTICLES-" + phase + ".png" ||
                 frame.candidateCommit !== source.applicationCommit ||
-                frame.candidateTree !== source.tree ||
+                frame.candidateTree !== source.tree || frame.browser !== source.browser ||
                 frame.scenarioCommit !== candidateCommit ||
                 frame.sourceReceiptSha256 !== source.sourceSha256) {
               throw Error("Mismatched viewport receipt: " + phase);
@@ -571,7 +620,7 @@ jobs:
             const parts = Math.ceil(encoded.length / chunkSize);
             for (let part = 0; part < parts; part++) {
               console.log("FOLIO_VIEWPORT_PNG " + JSON.stringify({
-                fixture: source.variant, profile, phase, file, sha256,
+                fixture: source.variant, browser: source.browser, profile, phase, file, sha256,
                 width: viewport.width, height: viewport.height,
                 candidateCommit: source.applicationCommit, scenarioCommit: candidateCommit, state,
                 part, parts, bytes: bytes.length,
