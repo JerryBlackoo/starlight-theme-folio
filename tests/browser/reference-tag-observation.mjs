@@ -15,9 +15,14 @@ const allowedArticles = [article.href, articleAlias.href];
 const detailAlias = new URL(detail.href.slice(0, -1));
 const indexAlias = new URL(index.href.slice(0, -1));
 const allowedDetails = [detail.href, detailAlias.href];
+const alternate = new URL("高等数学/", index);
+const alternateAlias = new URL(alternate.href.slice(0, -1));
+const allowedAlternates = [alternate.href, alternateAlias.href];
+const knownTagDetails = [...allowedDetails, ...allowedAlternates];
 const allowedIndexes = [index.href, indexAlias.href];
 const canonicalDestinations = new Map([
   [detailAlias.href, detail.href],
+  [alternateAlias.href, alternate.href],
   [indexAlias.href, index.href],
   [articleAlias.href, article.href],
 ]);
@@ -27,15 +32,17 @@ const documentPaths = new Set([
   indexAlias.pathname,
   detail.pathname,
   detailAlias.pathname,
+  alternate.pathname,
+  alternateAlias.pathname,
   article.pathname,
   articleAlias.pathname,
 ]);
 const tagLinks = "main a[href]:not([download])";
 const viewport = { width: 390, height: 844 };
 
-async function capture(page, phase) {
+async function capture(page, phase, selectedUrls = allowedDetails) {
   const measurements = await page.evaluate(
-    ({ indexPath, detailUrls }) => {
+    ({ indexPath, detailUrls, selectedUrls }) => {
       const main = document.querySelector("main");
       const indexPage = location.pathname === indexPath;
       const detailPage = detailUrls.includes(location.href);
@@ -44,7 +51,7 @@ async function capture(page, phase) {
       const paths = links
         .filter(anchor => anchor.origin === location.origin)
         .map(anchor => anchor.pathname);
-      const selected = links.find(anchor => detailUrls.includes(anchor.href));
+      const selected = links.find(anchor => selectedUrls.includes(anchor.href));
       const detailHeading = detailPage ? main?.querySelector("h1") : null;
       const label = indexPage ? selected?.textContent : detailHeading?.parentElement?.textContent;
       const badge = indexPage ? label?.match(/(\d+)\s*(?:篇)?\s*$/) : label?.match(/(\d+)\s*篇/);
@@ -71,7 +78,7 @@ async function capture(page, phase) {
         ),
       };
     },
-    { indexPath: index.pathname, detailUrls: allowedDetails }
+    { indexPath: index.pathname, detailUrls: knownTagDetails, selectedUrls }
   );
   const png = await page.screenshot({ animations: "disabled", timeout: 8000 });
   const current = new URL(page.url());
@@ -487,6 +494,102 @@ async function observeTagArticle(page) {
   }
 }
 
+async function observeSelectionControls(page) {
+  const main = page.locator("main");
+  const visibleCount = selector => main.locator(selector).filter({ visible: true }).count();
+  const [multiple, checkboxes, toggles, searches] = await Promise.all([
+    visibleCount("select[multiple], [aria-multiselectable=true]"),
+    visibleCount('input[type="checkbox"], [role="checkbox"]'),
+    visibleCount("button[aria-pressed], [role=button][aria-pressed]"),
+    visibleCount('input[type="search"], [role="searchbox"]'),
+  ]);
+  return { multiple, checkboxes, toggles, searches };
+}
+
+async function publicArticlePaths(page) {
+  return page.locator("main a[href]:not([download])").evaluateAll(links => {
+    const paths = links
+      .filter(link => link.origin === location.origin && link.pathname.startsWith("/posts/"))
+      .map(link => link.pathname);
+    return [...new Set(paths)].sort();
+  });
+}
+
+async function observeAlternateTag(page) {
+  const frames = [];
+  let step = "primary_membership";
+  try {
+    const primary = await publicArticlePaths(page);
+    if (!primary.length) return { status: "primary_articles_unavailable" };
+    step = "return_to_index";
+    const changeTag = page
+      .locator("main")
+      .getByRole("link", { name: "换个标签", exact: true })
+      .filter({ visible: true });
+    if ((await changeTag.count()) !== 1) return { status: "alternate_return_link_unavailable" };
+    const knownIndex = await changeTag.evaluate(
+      (link, hrefs) => hrefs.includes(link.href) && !link.hasAttribute("download"),
+      allowedIndexes
+    );
+    if (!knownIndex) return { status: "alternate_return_destination_unverified" };
+    await changeTag.press("Enter");
+    await page.waitForURL(index.href, { waitUntil: "domcontentloaded" });
+    await page.locator("main").waitFor();
+    const indexControls = await observeSelectionControls(page);
+    frames.push(await capture(page, "alternate_index", allowedAlternates));
+
+    step = "open_alternate";
+    const tag = page
+      .locator("main")
+      .getByRole("link", { name: /^高等数学\s*\d+\s*(?:篇)?$/ })
+      .filter({ visible: true });
+    if ((await tag.count()) !== 1) {
+      return { status: "alternate_tag_unavailable", indexControls, frames };
+    }
+    const knownAlternate = await tag.evaluate(
+      (link, hrefs) => hrefs.includes(link.href) && !link.hasAttribute("download"),
+      allowedAlternates
+    );
+    if (!knownAlternate) return { status: "alternate_destination_unverified", indexControls, frames };
+    await tag.press("Enter");
+    await page.waitForURL(alternate.href, { waitUntil: "domcontentloaded" });
+    await page.locator("main").getByRole("heading", { level: 1, name: /高等数学/ }).waitFor();
+    const alternateArticles = await publicArticlePaths(page);
+    const detailControls = await observeSelectionControls(page);
+    frames.push(await capture(page, "alternate_detail", allowedAlternates));
+
+    step = "history_to_index";
+    await page.goBack({ waitUntil: "domcontentloaded" });
+    await page.waitForURL(index.href, { waitUntil: "domcontentloaded" });
+    await page.locator("main").waitFor();
+    frames.push(await capture(page, "index_after_alternate", allowedAlternates));
+
+    step = "history_to_primary";
+    await page.goBack({ waitUntil: "domcontentloaded" });
+    await waitForDetail(page);
+    const restored = await publicArticlePaths(page);
+    frames.push(await capture(page, "primary_after_alternate"));
+
+    const alternateSet = new Set(alternateArticles);
+    const common = primary.filter(route => alternateSet.has(route)).length;
+    return {
+      status: alternateArticles.length ? "observed" : "alternate_articles_unavailable",
+      indexControls,
+      detailControls,
+      memberships: {
+        primary: primary.length,
+        alternate: alternateArticles.length,
+        common,
+        primaryRestored:
+          restored.length === primary.length && primary.every((route, i) => route === restored[i]),
+      },
+      frames,
+    };
+  } catch (error) {
+    return { status: "incomplete", step, error: error.name, frames };
+  }
+}
+
 async function observeTag(browser, colorScheme) {
   const context = await browser.newContext({
     viewport,
@@ -561,6 +664,7 @@ async function observeTag(browser, colorScheme) {
     frames.push(await capture(page, "returned"));
     const returnLink = await observeDetailReturnLink(page);
     const articlePath = returnLink.status === "observed" ? await observeTagArticle(page) : null;
+    const alternateTag = articlePath?.status === "observed" ? await observeAlternateTag(page) : null;
     return {
       colorScheme,
       themeSelection,
@@ -570,6 +674,7 @@ async function observeTag(browser, colorScheme) {
       documentReceipts,
       returnLink,
       articlePath,
+      alternateTag,
     };
   } catch (error) {
     return { colorScheme, themeSelection, status: "incomplete", step, error: error.name, frames };
@@ -598,6 +703,7 @@ await writeFile(
     {
       source: index.href,
       tagRoute: detail.pathname,
+      alternateTagRoute: alternate.pathname,
       publicPaletteFallback: home.href,
       tagLinkAlias: detailAlias.pathname,
       tagIndexAlias: indexAlias.pathname,
