@@ -515,3 +515,57 @@ test("compact drawer closes on keyboard navigation and history", async ({ page }
   await verifyDestinationTitle();
   await frame("drawer-history-forward");
 });
+
+test("opening a drawer link in a new tab preserves the current drawer", async ({ page }, info) => {
+  const viewport = page.viewportSize();
+  test.skip(viewport.width !== 390, "This check exercises the compact mobile drawer");
+  test.skip(process.env.FOLIO_ARTICLE_FIXTURE === "masthead-before", "Uses its own exact baseline");
+  await page.setViewportSize({ width: 320, height: viewport.height });
+
+  const origin = "/fixtures/catalog-undated/";
+  const destination = "/fixtures/reading/";
+  const baseline = process.env.FOLIO_ARTICLE_FIXTURE === "drawer-link-before";
+  const theme = palette(info);
+  await page.goto(origin);
+  await choosePalette(page, theme);
+  const toggle = page.locator("[data-folio-mobile-menu-toggle]");
+  const drawer = page.locator("#starlight__sidebar");
+  const main = page.locator(".main-frame");
+  const link = drawer.getByRole("link", { name: "Reading sample", exact: true });
+  const frame = phase => capture(page, info, "F014-ARTICLES", phase, { fullPage: false });
+  const assertDrawer = async open => {
+    await expect(page).toHaveURL(url => url.pathname === origin);
+    await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
+    await expect(toggle).toHaveAttribute("aria-expanded", String(open));
+    if (open) {
+      await expect(drawer).toBeVisible();
+      await expect(main).toHaveAttribute("inert", "");
+    } else {
+      await expect(drawer).toBeHidden();
+      await expect(main).not.toHaveAttribute("inert", /.*/);
+    }
+  };
+
+  await toggle.press("Enter");
+  await assertDrawer(true);
+  await expect(link).toHaveAttribute("href", destination);
+  await frame("drawer-new-tab-ready");
+
+  const [newTab] = await Promise.all([
+    page.context().waitForEvent("page"),
+    link.click({ modifiers: ["ControlOrMeta"] }),
+  ]);
+  try {
+    await expect(newTab).toHaveURL(url => url.pathname === destination);
+    await expect(newTab.getByRole("heading", { name: "Reading sample", exact: true })).toBeVisible();
+  } finally {
+    await newTab.close();
+  }
+  await assertDrawer(!baseline);
+  await frame("drawer-new-tab-returned");
+
+  await page.keyboard.press("Escape");
+  await assertDrawer(false);
+  if (!baseline) await expect(toggle).toBeFocused();
+  await frame("drawer-new-tab-escape");
+});

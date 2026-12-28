@@ -17,6 +17,7 @@ permissions:
 
 env:
   FOLIO_MASTHEAD_BASELINE: 8eca8caea95fc189f2cf6786a88a567d6e8c3e44
+  FOLIO_DRAWER_LINK_BASELINE: ccc44bcff272fb1e27cb91da636cf8fe64575044
 
 jobs:
   browser:
@@ -27,20 +28,20 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        fixture: [populated, empty, masthead-before]
+        fixture: [populated, empty, masthead-before, drawer-link-before]
     env:
       FOLIO_ARTICLE_FIXTURE: ${{ matrix.fixture }}
       FOLIO_ARTICLE_CANDIDATE: ${{ github.event.pull_request.head.sha || github.sha }}
-      FOLIO_ARTICLE_SCENARIO_CHECKOUT: ${{ matrix.fixture == 'masthead-before' && 'scenario' || 'application' }}
+      FOLIO_ARTICLE_SCENARIO_CHECKOUT: ${{ (matrix.fixture == 'masthead-before' || matrix.fixture == 'drawer-link-before') && 'scenario' || 'application' }}
       ARTICLE_CATALOG_SPEC: ${{ matrix.fixture == 'empty' && 'article-empty.spec.mjs' || 'article-catalog.spec.mjs' }}
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ matrix.fixture == 'masthead-before' && env.FOLIO_MASTHEAD_BASELINE || env.FOLIO_ARTICLE_CANDIDATE }}
+          ref: ${{ matrix.fixture == 'masthead-before' && env.FOLIO_MASTHEAD_BASELINE || matrix.fixture == 'drawer-link-before' && env.FOLIO_DRAWER_LINK_BASELINE || env.FOLIO_ARTICLE_CANDIDATE }}
           path: application
           persist-credentials: false
       - uses: actions/checkout@v4
-        if: matrix.fixture == 'masthead-before'
+        if: env.FOLIO_ARTICLE_SCENARIO_CHECKOUT == 'scenario'
         with:
           ref: ${{ env.FOLIO_ARTICLE_CANDIDATE }}
           path: scenario
@@ -67,6 +68,7 @@ jobs:
             archive) echo "viewport_review=archive" >> "$GITHUB_OUTPUT" ;;
             tags) echo "viewport_review=tags" >> "$GITHUB_OUTPUT" ;;
             drawer) echo "viewport_review=drawer" >> "$GITHUB_OUTPUT" ;;
+            drawer-link) echo "viewport_review=drawer-link" >> "$GITHUB_OUTPUT" ;;
             *) echo "viewport_review=no" >> "$GITHUB_OUTPUT" ;;
           esac
       - name: Preserve exact candidate identity before build
@@ -118,8 +120,11 @@ jobs:
         shell: bash
         run: |
           projects=()
-          if [[ "$FOLIO_ARTICLE_FIXTURE" == masthead-before ]]; then
+          if [[ "$FOLIO_ARTICLE_SCENARIO_CHECKOUT" == scenario ]]; then
             projects=(--project mobile-light --project mobile-dark)
+          fi
+          if [[ "$FOLIO_ARTICLE_FIXTURE" == drawer-link-before ]]; then
+            projects+=(--grep "opening a drawer link in a new tab")
           fi
           bunx playwright test --config article-catalog.config.mts "${projects[@]}"
       - name: Verify the article captures for each browser profile
@@ -148,10 +153,15 @@ jobs:
           const candidateTree = git("application", "HEAD^{tree}");
           const captureHarnessCommit = git("harness", "HEAD");
           const scenarioCommit = git(process.env.FOLIO_ARTICLE_SCENARIO_CHECKOUT, "HEAD");
-          const baseline = process.env.FOLIO_ARTICLE_FIXTURE === "masthead-before";
-          const expectedApplication = baseline
+          const fixture = process.env.FOLIO_ARTICLE_FIXTURE;
+          const beforeMasthead = fixture === "masthead-before";
+          const beforeDrawerLink = fixture === "drawer-link-before";
+          const baseline = beforeMasthead || beforeDrawerLink;
+          const expectedApplication = beforeMasthead
             ? process.env.FOLIO_MASTHEAD_BASELINE
-            : process.env.FOLIO_ARTICLE_CANDIDATE;
+            : beforeDrawerLink
+              ? process.env.FOLIO_DRAWER_LINK_BASELINE
+              : process.env.FOLIO_ARTICLE_CANDIDATE;
           if (candidateCommit !== expectedApplication ||
               scenarioCommit !== process.env.FOLIO_ARTICLE_CANDIDATE ||
               source.get("scenario") !== scenarioCommit ||
@@ -238,15 +248,22 @@ jobs:
             "drawer-history-back": /^\/fixtures\/catalog-undated\/$/,
             "drawer-history-forward": /^\/fixtures\/reading\/$/,
           };
+          const drawerLinkRoutes = {
+            "drawer-new-tab-ready": /^\/fixtures\/catalog-undated\/$/,
+            "drawer-new-tab-returned": /^\/fixtures\/catalog-undated\/$/,
+            "drawer-new-tab-escape": /^\/fixtures\/catalog-undated\/$/,
+          };
           const compactRoutes = {
             ...Object.fromEntries(
               compactPhases.map(phase => [phase, populatedRoutes["archive-undated-open"]])
             ),
             ...drawerHistoryRoutes,
           };
-          const routesFor = profile => routes === populatedRoutes && profile.startsWith("mobile-")
-            ? { ...routes, ...compactRoutes }
-            : routes;
+          const routesFor = profile => {
+            if (beforeDrawerLink) return drawerLinkRoutes;
+            if (routes !== populatedRoutes || !profile.startsWith("mobile-")) return routes;
+            return { ...routes, ...compactRoutes, ...(beforeMasthead ? {} : drawerLinkRoutes) };
+          };
           const receipts = new Map();
           let focusPairs = 0;
           const readFocusPaint = (dir, folder, phase) => {
@@ -281,7 +298,8 @@ jobs:
               const phase = match[1];
               const profile = (!baseline || data.project.startsWith("mobile-")) && profiles[data.project];
               const route = profile && routesFor(data.project)[phase];
-              const width = Object.hasOwn(compactRoutes, phase) ? 320 : profile?.[0];
+              const compact = Object.hasOwn(compactRoutes, phase) || Object.hasOwn(drawerLinkRoutes, phase);
+              const width = compact ? 320 : profile?.[0];
               const key = data.project + "/" + phase;
               const png = name.replace(/\.json$/, ".png");
               const bytes = fs.readFileSync(path.join(folder, png));
@@ -369,7 +387,8 @@ jobs:
       needs.browser.outputs.viewport_review == 'empty' ||
       needs.browser.outputs.viewport_review == 'archive' ||
       needs.browser.outputs.viewport_review == 'tags' ||
-      needs.browser.outputs.viewport_review == 'drawer'
+      needs.browser.outputs.viewport_review == 'drawer' ||
+      needs.browser.outputs.viewport_review == 'drawer-link'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     strategy:
@@ -383,7 +402,9 @@ jobs:
       FOLIO_ARTICLE_CANDIDATE: ${{ github.event.pull_request.head.sha || github.sha }}
     steps:
       - uses: actions/download-artifact@v4
-        if: env.FOLIO_REVIEW_SCENARIO != 'drawer' || startsWith(matrix.profile, 'mobile-')
+        if: >-
+          (env.FOLIO_REVIEW_SCENARIO != 'drawer' && env.FOLIO_REVIEW_SCENARIO != 'drawer-link') ||
+          startsWith(matrix.profile, 'mobile-')
         with:
           name: folio-article-catalog-${{ env.FOLIO_REVIEW_FIXTURE }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/article-viewport-review
@@ -394,8 +415,15 @@ jobs:
         with:
           name: folio-article-catalog-masthead-before-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/article-masthead-before
+      - uses: actions/download-artifact@v4
+        if: needs.browser.outputs.viewport_review == 'drawer-link' && startsWith(matrix.profile, 'mobile-')
+        with:
+          name: folio-article-catalog-drawer-link-before-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/article-drawer-link-before
       - name: Export verified original fixture viewports
-        if: env.FOLIO_REVIEW_SCENARIO != 'drawer' || startsWith(matrix.profile, 'mobile-')
+        if: >-
+          (env.FOLIO_REVIEW_SCENARIO != 'drawer' && env.FOLIO_REVIEW_SCENARIO != 'drawer-link') ||
+          startsWith(matrix.profile, 'mobile-')
         shell: bash
         run: |
           node --input-type=module <<'NODE'
@@ -431,6 +459,7 @@ jobs:
             empty: ["empty-articles", "empty-archives", "empty-tags", "empty-restored"],
             archive: ["archive", "archive-undated", "archive-undated-open", "archive-undated-restored"],
             drawer: [],
+            "drawer-link": [],
             tags: [
               "tags-keyboard-index",
               "tags-keyboard-index-focused",
@@ -457,7 +486,9 @@ jobs:
                     "drawer-history-back",
                     "drawer-history-forward",
                   ]
-                : []
+                : scenario === "drawer-link"
+                  ? ["drawer-new-tab-ready", "drawer-new-tab-returned", "drawer-new-tab-escape"]
+                  : []
           );
           const keys = new Set([...phases[scenario], ...compactPhases]);
           const select = (source, phases) => {
@@ -472,8 +503,13 @@ jobs:
           };
           const matches = select(readSource(root, fixture, candidateCommit), keys);
           if (compactPhases.size) {
-            const folder = path.join(process.env.RUNNER_TEMP, "article-masthead-before");
-            const baseline = readSource(folder, "masthead-before", process.env.FOLIO_MASTHEAD_BASELINE);
+            const drawerLink = scenario === "drawer-link";
+            const variant = drawerLink ? "drawer-link-before" : "masthead-before";
+            const application = drawerLink
+              ? process.env.FOLIO_DRAWER_LINK_BASELINE
+              : process.env.FOLIO_MASTHEAD_BASELINE;
+            const folder = path.join(process.env.RUNNER_TEMP, "article-" + variant);
+            const baseline = readSource(folder, variant, application);
             const beforeFrames = select(baseline, compactPhases);
             const afterFrames = new Map(matches.map(({ frame }) => [frame.phase, frame]));
             for (const { frame: before } of beforeFrames) {
@@ -481,7 +517,8 @@ jobs:
               if (before.url !== after.url || before.theme !== after.theme ||
                   before.viewport.width !== 320 || after.viewport.width !== 320 ||
                   before.viewport.height !== 844 || after.viewport.height !== 844 ||
-                  (before.phase === "archive-undated-open-compact" && before.sha256 === after.sha256)) {
+                  ((before.phase === "archive-undated-open-compact" ||
+                    before.phase === "drawer-new-tab-returned") && before.sha256 === after.sha256)) {
                 throw Error("Invalid compact before/after pair: " + before.phase);
               }
             }
@@ -509,7 +546,7 @@ jobs:
                 hash(bytes) !== sha256) {
               throw Error("Invalid original viewport bytes: " + phase);
             }
-            const state = source.variant === "masthead-before" ? "before"
+            const state = source.variant.endsWith("-before") ? "before"
               : compactPhases.has(phase) || phase.startsWith("keyboard-") ? "after"
               : "observed";
             const encoded = bytes.toString("base64");

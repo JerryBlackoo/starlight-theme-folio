@@ -78,9 +78,22 @@ const closeLabel = folioT(Astro.locals, "folio.sidebar.closeDrawer");
     if (pane && !pane.dataset.folioMobilePaneLinkInit) {
       pane.dataset.folioMobilePaneLinkInit = "1";
       pane.addEventListener("click", event => {
-        if (desktopMq.matches) return;
-        const link = (event.target as Element | null)?.closest("a[href]");
-        if (link) setMobileNavOpen(false);
+        if (
+          desktopMq.matches ||
+          event.defaultPrevented ||
+          event.button !== 0 ||
+          event.altKey ||
+          event.ctrlKey ||
+          event.metaKey ||
+          event.shiftKey
+        ) {
+          return;
+        }
+        const link = event.target instanceof Element ? event.target.closest("a[href]") : null;
+        if (!(link instanceof HTMLAnchorElement) || link.hasAttribute("download")) return;
+        if (link.target && link.target.toLowerCase() !== "_self") return;
+
+        setMobileNavOpen(false);
       });
     }
 
