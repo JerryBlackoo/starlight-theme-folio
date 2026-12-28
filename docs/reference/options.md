@@ -281,6 +281,8 @@ export default defineConfig({
 
 `categories` 驱动 `/categories` 总览与分支页、面包屑与搜索分类树。解析时会先剥离语言前缀（如 `zh/`），再按最长路径前缀匹配节点，确保中英文索引键稳定一致、展示名按当前语言渲染。
 
+在分类节点上设置 `additionalDocs: ["guides/topic"]`，可按去除语言前缀后的文档 ID 将同一篇文档列入多个分类。分类页和生成的侧栏使用这些归属，文档使用自己的原链接。父类按不同文档计数。面包屑和搜索的主要分类取自文档所在路径。
+
 | 键 | 类型 | 默认值 | 说明 |
 | --- | --- | --- | --- |
 | `tree` | `FolioCategoryNode[]` | 必填 | 多级分类树，每项含 `path`、`name`、可选 `translations` 与 `children` |

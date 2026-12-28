@@ -1,5 +1,6 @@
 // Only original application fixtures on the loopback preview; no private learning records.
-import { test, expect, capture, choosePalette } from "./helpers";
+import { writeFile } from "node:fs/promises";
+import { test, expect, capture, choosePalette, palette } from "./helpers";
 
 test("Integrated study desk, practice, stable search and local note", async ({ page }, info) => {
   test.setTimeout(90_000);
@@ -102,4 +103,403 @@ test("Integrated study desk, practice, stable search and local note", async ({ p
   await expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
     true
   );
+});
+
+test("F-014 tag index, selected articles, reload and Back", async ({ page }, info) => {
+  test.setTimeout(90_000);
+  await page.goto("/tags/");
+  const theme = palette(info);
+  await choosePalette(page, theme);
+
+  const articlesByTag = {
+    "study-catalog": ["/fixtures/catalog-dated/", "/fixtures/catalog-undated/"],
+    synthetic: ["/fixtures/reading/", "/fixtures/catalog-dated/", "/fixtures/catalog-undated/"],
+    arithmetic: ["/fixtures/reading/"],
+  };
+  type FixtureTag = keyof typeof articlesByTag;
+  const index = page.locator(".folio-tags-shell");
+  const tagLink = (tag: FixtureTag) => index.locator(`a.folio-tag-pill[href="/tags/${tag}/"]`);
+  const verifyViewport = async () => {
+    await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
+    await expect
+      .poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+      .toBe(true);
+  };
+  const verifyIndex = async () => {
+    await expect(page).toHaveURL(/\/tags\/$/);
+    await expect(index.getByRole("heading", { level: 1, name: "Tags" })).toBeVisible();
+    for (const tag of Object.keys(articlesByTag) as FixtureTag[]) {
+      await expect(tagLink(tag).locator(".folio-tag-name")).toHaveText(tag);
+      await expect(tagLink(tag).locator(".folio-tag-count")).toHaveText(
+        String(articlesByTag[tag].length)
+      );
+    }
+    await verifyViewport();
+  };
+
+  const detail = page.locator(".folio-tag-detail");
+  const articleLinks = detail.locator(".folio-tag-posts a.folio-day-link");
+  const verifyDetail = async (tag: FixtureTag) => {
+    const expected = articlesByTag[tag];
+    await expect(page).toHaveURL(url => url.pathname === `/tags/${tag}/`);
+    await expect(detail.getByRole("heading", { level: 1, name: `Tag: ${tag}` })).toBeVisible();
+    const count = new RegExp(`^${expected.length} pages?$`);
+    await expect(detail.locator(".folio-tag-meta").getByText(count)).toBeVisible();
+    await expect(articleLinks).toHaveCount(expected.length);
+    const hrefs = await articleLinks.evaluateAll(links =>
+      links.map(link => link.getAttribute("href"))
+    );
+    expect(hrefs).toEqual(expected);
+    await verifyViewport();
+  };
+
+  await verifyIndex();
+  await capture(page, info, "INTEGRATED-STUDY", "tags-index", { fullPage: false });
+
+  await tagLink("study-catalog").click();
+  await verifyDetail("study-catalog");
+  await capture(page, info, "INTEGRATED-STUDY", "tags-detail", { fullPage: false });
+  await page.reload();
+  await verifyDetail("study-catalog");
+  await capture(page, info, "INTEGRATED-STUDY", "tags-reloaded", { fullPage: false });
+
+  await detail.locator('a.folio-day-link[href="/fixtures/catalog-dated/"]').click();
+  await expect(page).toHaveURL(/\/fixtures\/catalog-dated\/$/);
+  await expect(page.getByRole("heading", { level: 1, name: "Dated reading note" })).toBeVisible();
+  await verifyViewport();
+  await capture(page, info, "INTEGRATED-STUDY", "tags-article", { fullPage: false });
+
+  await page.goBack();
+  await verifyDetail("study-catalog");
+  await capture(page, info, "INTEGRATED-STUDY", "tags-after-article", { fullPage: false });
+
+  await page.goBack();
+  await verifyIndex();
+  await capture(page, info, "INTEGRATED-STUDY", "tags-back", { fullPage: false });
+
+  // The broader and narrower tags share one article but retain separate results.
+  for (const tag of ["synthetic", "arithmetic"] as const) {
+    await tagLink(tag).click();
+    await verifyDetail(tag);
+    await capture(page, info, "INTEGRATED-STUDY", `tags-${tag}`, { fullPage: false });
+    await detail.getByRole("link", { name: "All tags", exact: true }).click();
+    await verifyIndex();
+  }
+});
+
+test("F-013 category disclosure retains article links", async ({ page }, info) => {
+  await page.goto("/categories/");
+  await choosePalette(page, palette(info));
+  await page.getByRole("link", { name: "Synthetic samples", exact: true }).click();
+  await expect(page).toHaveURL(url => url.pathname === "/categories/fixtures/");
+  const main = page.locator("[data-folio-cat-root]");
+  await expect(main.getByRole("heading", { level: 1, name: "Synthetic samples" })).toBeVisible();
+
+  const branches = main.locator("details[data-folio-cat-branch]");
+  const openBranches = main.locator("details[data-folio-cat-branch][open]");
+  const expand = main.getByRole("button", { name: "Expand all", exact: true });
+  const collapse = main.getByRole("button", { name: "Collapse all", exact: true });
+  const articleLinks = branches.locator(".folio-cat-body a");
+  const verify = async (open: boolean, phase: string) => {
+    await expect(branches).toHaveCount(2);
+    await expect(openBranches).toHaveCount(open ? 2 : 0);
+    await expect(articleLinks).toHaveCount(2);
+    await expect(main.getByRole("link", { name: "Empty sample", exact: true })).toHaveCount(0);
+    await expect(open ? expand : collapse).toBeDisabled();
+    await expect(open ? collapse : expand).toBeEnabled();
+
+    const paths = await articleLinks.evaluateAll(links =>
+      links.map(link => ({
+        path: link.getAttribute("href"),
+        inClosedGroup: Boolean(link.closest("details:not([open])")),
+        browserVisible: link.checkVisibility({ visibilityProperty: true }),
+      }))
+    );
+    expect(paths.map(({ path, inClosedGroup }) => ({ path, inClosedGroup }))).toEqual([
+      { path: "/fixtures/reading/", inClosedGroup: !open },
+      { path: "/fixtures/practice/", inClosedGroup: !open },
+    ]);
+    const browserVisibleArticlePathsOutsideClosedDetails = new Set(
+      paths.filter(link => !link.inClosedGroup && link.browserVisible).map(link => link.path)
+    ).size;
+    expect(browserVisibleArticlePathsOutsideClosedDetails).toBe(open ? 2 : 0);
+    const fits = await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth);
+    expect(fits).toBe(true);
+    await capture(page, info, "INTEGRATED-STUDY", phase, { fullPage: false });
+    const metrics = {
+      openDetails: await openBranches.count(),
+      articlePaths: new Set(paths.map(link => link.path)).size,
+      browserVisibleArticlePathsOutsideClosedDetails,
+      fitsViewport: fits,
+    };
+    await writeFile(
+      info.outputPath("category-disclosure-" + phase + ".json"),
+      JSON.stringify(metrics) + "\n"
+    );
+  };
+
+  await verify(false, "categories-initial");
+  await expand.focus();
+  await expect(expand).toBeFocused();
+  await expand.press("Enter");
+  await verify(true, "categories-expanded");
+  await collapse.click();
+  await verify(false, "categories-collapsed");
+  await page.reload();
+  await verify(false, "categories-reloaded");
+  await expand.press("Enter");
+  const readingLink = branches.locator('a[href="/fixtures/reading/"]');
+  await expect(readingLink).toBeVisible();
+  await readingLink.focus();
+  await expect(readingLink).toBeFocused();
+  await capture(page, info, "INTEGRATED-STUDY", "categories-disclosed-focused", {
+    fullPage: false,
+  });
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(url => url.pathname === "/fixtures/reading/");
+  await expect(page.getByRole("heading", { level: 1, name: "Reading sample" })).toBeVisible();
+  await capture(page, info, "INTEGRATED-STUDY", "categories-disclosed-opened", { fullPage: false });
+
+  await page.goBack();
+  await expect(page).toHaveURL(url => url.pathname === "/categories/fixtures/");
+  await expect(main.getByRole("heading", { level: 1, name: "Synthetic samples" })).toBeVisible();
+  await capture(page, info, "INTEGRATED-STUDY", "categories-disclosed-back", { fullPage: false });
+  await main.getByRole("link", { name: "Reading samples", exact: true }).click();
+  await expect(page).toHaveURL(url => url.pathname === "/categories/fixtures/reading/");
+  await expect(main.getByRole("heading", { level: 1, name: "Reading samples" })).toBeVisible();
+
+  const empty = await page.goto("/categories/fixtures/empty-sample/");
+  expect(empty?.status()).toBe(200);
+  await expect(main.getByRole("heading", { level: 1, name: "Empty sample" })).toBeVisible();
+  await expect(main.locator(".folio-cat-total")).toHaveText("0 pages");
+  const emptyArticles = main.locator(".folio-cat-leaf");
+  await expect(emptyArticles.getByRole("heading", { name: "All pages" })).toBeVisible();
+  await expect(emptyArticles.getByRole("link")).toHaveCount(0);
+  await expect(branches).toHaveCount(0);
+  await expect(expand).toHaveCount(0);
+  await expect(collapse).toHaveCount(0);
+  const fits = await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth);
+  expect(fits).toBe(true);
+  await capture(page, info, "INTEGRATED-STUDY", "categories-empty-direct", { fullPage: false });
+
+  await main
+    .getByRole("navigation", { name: "Breadcrumb" })
+    .getByRole("link", { name: "Synthetic samples", exact: true })
+    .click();
+  await expect(page).toHaveURL(url => url.pathname === "/categories/fixtures/");
+  await expect(main.getByRole("heading", { level: 1, name: "Synthetic samples" })).toBeVisible();
+  await expect(main.getByRole("link", { name: "Empty sample", exact: true })).toHaveCount(0);
+});
+
+test("F-013 category disclosure lists one document in two branches without double counting", async ({
+  page,
+}, info) => {
+  await page.goto("/categories/");
+  await choosePalette(page, palette(info));
+  const topicCard = page.locator(".folio-cat-card").filter({
+    has: page.getByRole("heading", { level: 2, name: "Topic review" }),
+  });
+  await expect(topicCard.locator(".folio-cat-card__count-line")).toHaveText([
+    /2\s*subcategories/,
+    /1\s*page/,
+  ]);
+  const linkToTopic = topicCard.getByRole("heading", { level: 2 }).getByRole("link");
+  await linkToTopic.scrollIntoViewIfNeeded();
+  await capture(page, info, "INTEGRATED-STUDY", "categories-multiple-index", {
+    fullPage: false,
+  });
+
+  await linkToTopic.click();
+  await expect(page).toHaveURL(url => url.pathname === "/categories/topic-review/");
+  const main = page.locator("[data-folio-cat-root]");
+  await expect(main.locator(".folio-cat-total")).toHaveText("1 page");
+  const branches = main.locator("details[data-folio-cat-branch]");
+  await expect(branches).toHaveCount(2);
+  await expect(main.locator("details[data-folio-cat-branch][open]")).toHaveCount(0);
+  await main.getByRole("button", { name: "Expand all", exact: true }).press("Enter");
+  await expect(main.locator("details[data-folio-cat-branch][open]")).toHaveCount(2);
+
+  const excerptLinks = branches.locator('.folio-cat-body a[href="/fixtures/reading/"]');
+  await expect(excerptLinks).toHaveCount(2);
+  for (const link of await excerptLinks.all()) {
+    await expect(link).toBeVisible();
+  }
+  const titleNames = await excerptLinks
+    .locator(".folio-table-post-title")
+    .evaluateAll(titles => titles.map(title => getComputedStyle(title).viewTransitionName));
+  expect(titleNames).toEqual(["none", "none"]);
+  await capture(page, info, "INTEGRATED-STUDY", "categories-multiple-parent", {
+    fullPage: false,
+  });
+
+  const first = main.getByRole("link", { name: "First topic", exact: true });
+  await first.click();
+  await expect(page).toHaveURL(url => url.pathname === "/categories/topic-review/first/");
+  await expect(main.locator(".folio-cat-total")).toHaveText("1 page");
+  await expect(main.locator('.folio-day-link[href="/fixtures/reading/"]')).toHaveCount(1);
+  await capture(page, info, "INTEGRATED-STUDY", "categories-multiple-first", { fullPage: false });
+
+  await main.getByRole("link", { name: "Topic review", exact: true }).click();
+  await main.getByRole("link", { name: "Second topic", exact: true }).click();
+  await expect(page).toHaveURL(url => url.pathname === "/categories/topic-review/second/");
+  await expect(main.locator(".folio-cat-total")).toHaveText("1 page");
+  const article = main.locator('.folio-day-link[href="/fixtures/reading/"]');
+  await expect(article).toHaveCount(1);
+  await expect(article).toHaveAttribute("href", "/fixtures/reading/");
+  await capture(page, info, "INTEGRATED-STUDY", "categories-multiple-second", {
+    fullPage: false,
+  });
+  await article.click();
+  await expect(page).toHaveURL(url => url.pathname === "/fixtures/reading/");
+  await expect(page.getByRole("heading", { level: 1, name: "Reading sample" })).toBeVisible();
+});
+
+test("F-013 category disclosure reaches a fourth-level article", async ({ page }, info) => {
+  const leaf = "/categories/depth-fixture/level-two/level-three/level-four/";
+  const article = "/depth-fixture/level-two/level-three/level-four/deep-note/";
+  await page.goto("/categories/");
+  await choosePalette(page, palette(info));
+  const nestedCategory = page.getByRole("link", { name: "Nested samples", exact: true });
+  const nestedCard = page.getByRole("article").filter({ has: nestedCategory });
+  const counts = nestedCard.locator(".folio-cat-card__count-line");
+  await expect(counts).toHaveText([/^1\s*subcategory$/, /^1\s*page$/]);
+  await nestedCategory.scrollIntoViewIfNeeded();
+  await expect(nestedCategory).toBeInViewport();
+  await capture(page, info, "INTEGRATED-STUDY", "categories-index-singular", { fullPage: false });
+  await nestedCategory.click();
+  await expect(page).toHaveURL(url => url.pathname === "/categories/depth-fixture/");
+
+  const main = page.locator("[data-folio-cat-root]");
+  await expect(main.getByRole("heading", { level: 1, name: "Nested samples" })).toBeVisible();
+  await expect(main.locator(".folio-cat-total")).toHaveText("1 page");
+  const branches = main.locator("details[data-folio-cat-branch]");
+  const openBranches = main.locator("details[data-folio-cat-branch][open]");
+  const articleLink = main.locator(`a[href="${article}"]`);
+  await expect(branches).toHaveCount(3);
+  await expect(openBranches).toHaveCount(0);
+  await expect(articleLink).toHaveCount(1);
+  await expect(articleLink).toContainText("Nested study note");
+  await expect(articleLink).toBeHidden();
+  await capture(page, info, "INTEGRATED-STUDY", "categories-deep-collapsed", { fullPage: false });
+
+  const expand = main.getByRole("button", { name: "Expand all", exact: true });
+  await expand.focus();
+  await expect(expand).toBeFocused();
+  await expand.press("Enter");
+  await expect(openBranches).toHaveCount(3);
+  await expect(articleLink).toHaveAttribute("href", article);
+  await expect(articleLink).toBeVisible();
+  const fits = await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth);
+  expect(fits).toBe(true);
+  await capture(page, info, "INTEGRATED-STUDY", "categories-deep-expanded", { fullPage: false });
+
+  await main.getByRole("link", { name: "Leaf collection", exact: true }).click();
+  await expect(page).toHaveURL(url => url.pathname === leaf);
+  await expect(main.getByRole("heading", { level: 1, name: "Leaf collection" })).toBeVisible();
+  await expect(main.locator(".folio-cat-total")).toHaveText("1 page");
+  await expect(branches).toHaveCount(0);
+  await expect(articleLink).toBeVisible();
+  await capture(page, info, "INTEGRATED-STUDY", "categories-deep-leaf", { fullPage: false });
+
+  await articleLink.click();
+  await expect(page).toHaveURL(url => url.pathname === article);
+  await expect(page.getByRole("heading", { level: 1, name: "Nested study note" })).toBeVisible();
+});
+
+test("F-013 category disclosure keeps deep navigation state", async ({ page }, info) => {
+  const parent = "/categories/depth-fixture/level-two/level-three/";
+  const leaf = parent + "level-four/";
+  const article = "/depth-fixture/level-two/level-three/level-four/deep-note/";
+  const theme = palette(info);
+  const main = page.locator("[data-folio-cat-root]");
+  const breadcrumb = main.getByRole("navigation", { name: "Breadcrumb" });
+  const current = breadcrumb.locator('[aria-current="page"]');
+  const parentLink = breadcrumb.locator(`a[href="${parent}"]`);
+  const verifyLeaf = async () => {
+    await expect(page).toHaveURL(url => url.pathname === leaf);
+    await expect(main.getByRole("heading", { level: 1, name: "Leaf collection" })).toBeVisible();
+    await expect(current).toHaveAttribute("href", leaf);
+    await expect(parentLink).toHaveCount(1);
+    await expect(parentLink).toBeVisible();
+    await expect(main.locator(`a[href="${article}"]`)).toBeVisible();
+  };
+  const save = async (phase: string) => {
+    await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
+    await expect
+      .poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+      .toBe(true);
+    await capture(page, info, "INTEGRATED-STUDY", `categories-deep-${phase}`, { fullPage: false });
+  };
+
+  const direct = await page.goto(leaf);
+  expect(direct?.ok()).toBe(true);
+  await choosePalette(page, theme);
+  await verifyLeaf();
+  await save("direct");
+
+  const reloaded = await page.reload();
+  expect(reloaded?.ok()).toBe(true);
+  await verifyLeaf();
+  await save("reloaded");
+
+  await parentLink.click();
+  await expect(page).toHaveURL(url => url.pathname === parent);
+  await expect(current).toHaveAttribute("href", parent);
+  await expect(main.getByRole("heading", { level: 1, name: "Notes collection" })).toBeVisible();
+  await expect(main.getByRole("link", { name: "Leaf collection", exact: true })).toHaveAttribute(
+    "href",
+    leaf
+  );
+  await save("parent");
+
+  await page.goBack();
+  await verifyLeaf();
+  await save("back");
+});
+
+test("F-013 category disclosure excludes unassigned notes", async ({ page }, info) => {
+  test.skip(process.env.FOLIO_CATEGORY_ASSIGNMENT_FIXTURE !== "1", "Requires assignment fixtures");
+  const assigned = "/others/assigned-note/";
+  const unassigned = "/unassigned-fixture/unassigned-note/";
+  await page.goto("/categories/");
+  await choosePalette(page, palette(info));
+  const otherCategory = page.getByRole("link", { name: "Other study notes", exact: true });
+  const card = page.getByRole("article").filter({ has: otherCategory });
+  const entries = card.locator(".folio-cat-card__entries a");
+  await expect(entries).toHaveCount(1);
+  await expect(entries).toHaveAttribute("href", assigned);
+  await expect(card.locator(".folio-cat-card__count-line").last()).toHaveText(/^1\s*page$/);
+  await otherCategory.scrollIntoViewIfNeeded();
+  await expect(otherCategory).toBeInViewport();
+  const titleFits = await otherCategory.evaluate(link => {
+    const heading = link.closest("h2");
+    if (!heading) return false;
+    const bounds = heading.getBoundingClientRect();
+    const range = document.createRange();
+    range.selectNodeContents(link);
+    const fragments = Array.from(range.getClientRects());
+    return (
+      fragments.length > 0 &&
+      fragments.every(
+        fragment => fragment.left >= bounds.left - 1 && fragment.right <= bounds.right + 1
+      )
+    );
+  });
+  expect(titleFits).toBe(true);
+  await capture(page, info, "INTEGRATED-STUDY", "categories-assigned-card", { fullPage: false });
+
+  await otherCategory.click();
+  await expect(page).toHaveURL(url => url.pathname === "/categories/others/");
+  const branch = page.locator("[data-folio-cat-root]");
+  await expect(branch.getByRole("heading", { level: 1, name: "Other study notes" })).toBeVisible();
+  await expect(branch.locator(".folio-cat-total")).toHaveText("1 page");
+  await expect(branch.locator(`a[href="${assigned}"]`)).toBeVisible();
+  await expect(branch.locator(`a[href="${unassigned}"]`)).toHaveCount(0);
+  await capture(page, info, "INTEGRATED-STUDY", "categories-assigned-leaf", { fullPage: false });
+
+  const response = await page.goto(unassigned);
+  expect(response?.status()).toBe(200);
+  const heading = page.getByRole("heading", { level: 1, name: "Unassigned notebook note" });
+  await expect(heading).toBeVisible();
+  await capture(page, info, "INTEGRATED-STUDY", "categories-unassigned-note", { fullPage: false });
 });

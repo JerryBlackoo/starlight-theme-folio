@@ -821,6 +821,21 @@ const tocTitle = folioT(Astro.locals, "folio.toc.title");
     }
 
     @media (max-width: 49.99rem) {
+      .title-wrapper :global(.site-title) {
+        font-size: 1rem;
+      }
+
+      .title-wrapper :global(.site-title > span:not(.sr-only)) {
+        display: -webkit-box;
+        -webkit-box-orient: vertical;
+        -webkit-line-clamp: 2;
+        line-clamp: 2;
+        overflow: hidden;
+        overflow-wrap: anywhere;
+        white-space: normal;
+        line-height: 1.25;
+      }
+
       .answers-count,
       .answers-label {
         display: none;
@@ -852,6 +867,20 @@ const tocTitle = folioT(Astro.locals, "folio.toc.title");
 
       .actions-cluster {
         gap: 0.375rem;
+      }
+    }
+
+    @media (max-width: 23.99rem) {
+      .header:has([data-answers-split]:not([hidden])) {
+        gap: 0.25rem;
+      }
+
+      .header:has([data-answers-split]:not([hidden])) .actions-cluster {
+        gap: 0.25rem;
+      }
+
+      .header:has([data-answers-split]:not([hidden])) :global(.site-title) {
+        font-size: 0.875rem;
       }
     }
   }
