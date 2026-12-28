@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { writeFile } from "node:fs/promises";
 import { capture, choosePalette, expect, palette, test } from "./helpers";
 
@@ -35,8 +36,30 @@ test("reading site title receives real forward and reverse Tab focus", async ({ 
       };
     });
   const frame = name => capture(page, info, "F014-ARTICLES", name, { fullPage: false });
+  const viewport = page.viewportSize();
+  const box = await title.boundingBox();
+  expect(viewport && box, "site-title clipping bounds").toBeTruthy();
+  const x = Math.max(0, Math.floor(box.x) - 4);
+  const y = Math.max(0, Math.floor(box.y) - 4);
+  const clip = {
+    x,
+    y,
+    width: Math.min(viewport.width, Math.ceil(box.x + box.width) + 4) - x,
+    height: Math.min(viewport.height, Math.ceil(box.y + box.height) + 4) - y,
+  };
+  const paint = state =>
+    page.screenshot({
+      clip,
+      path: info.outputPath("masthead-focus", state + ".png"),
+      animations: "disabled",
+      caret: "hide",
+      scale: "css",
+    });
+  const hash = bytes => createHash("sha256").update(bytes).digest("hex");
+
   const before = await style();
   await frame("masthead-tab-before");
+  const beforePaint = await paint("before");
   let tabs = 0;
   do {
     await page.keyboard.press("Tab");
@@ -47,6 +70,8 @@ test("reading site title receives real forward and reverse Tab focus", async ({ 
   await expect(title).toBeInViewport({ ratio: 1 });
   const after = await style();
   await frame("masthead-tab-focused");
+  const afterPaint = await paint("after");
+  expect(afterPaint.equals(beforePaint), "Tab should visibly change title pixels").toBe(false);
 
   await page.keyboard.press("Tab");
   await expect(title).not.toBeFocused();
@@ -55,7 +80,16 @@ test("reading site title receives real forward and reverse Tab focus", async ({ 
   await expect.poll(() => title.evaluate(node => node.matches(":focus-visible"))).toBe(true);
   await writeFile(
     info.outputPath("masthead-tab-state.json"),
-    JSON.stringify({ profile: info.project.name, tabs, before, after, reverseFocus: true }) + "\n"
+    JSON.stringify({
+      profile: info.project.name,
+      tabs,
+      before,
+      after,
+      reverseFocus: true,
+      clip,
+      beforeSha256: hash(beforePaint),
+      afterSha256: hash(afterPaint),
+    }) + "\n"
   );
 });
 

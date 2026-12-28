@@ -399,6 +399,26 @@ jobs:
                 throw Error("Invalid article screenshot: " + key);
               }
               const proof = verifyPaintProof(folder, data, png, sha256);
+              let mastheadFocus;
+              if (phase === "masthead-tab-focused") {
+                mastheadFocus = JSON.parse(fs.readFileSync(path.join(folder, "masthead-tab-state.json"), "utf8"));
+                const { clip, tabs, beforeSha256, afterSha256 } = mastheadFocus;
+                if (mastheadFocus.profile !== data.project || mastheadFocus.reverseFocus !== true ||
+                    !Number.isInteger(tabs) || tabs < 1 || tabs > 8 || beforeSha256 === afterSha256 ||
+                    ![clip.x, clip.y, clip.width, clip.height].every(Number.isInteger) ||
+                    clip.x < 0 || clip.y < 0 || clip.width < 1 || clip.height < 1 ||
+                    clip.x + clip.width > width || clip.y + clip.height > profile[1]) {
+                  throw Error("Invalid title focus receipt: " + key);
+                }
+                for (const [state, sha] of [["before", beforeSha256], ["after", afterSha256]]) {
+                  const image = fs.readFileSync(path.join(folder, "masthead-focus", state + ".png"));
+                  if (image.length < 24 || image.subarray(0, 8).toString("hex") !== "89504e470d0a1a0a" ||
+                      image.readUInt32BE(16) !== clip.width ||
+                      image.readUInt32BE(20) !== clip.height || hash(image) !== sha) {
+                    throw Error("Invalid title focus crop: " + key + "/" + state);
+                  }
+                }
+              }
               let touchInput;
               if (Object.hasOwn(drawerTouchRoutes, phase)) {
                 touchInput = JSON.parse(fs.readFileSync(path.join(folder, "drawer-touch-input.json"), "utf8"));
@@ -418,6 +438,7 @@ jobs:
               }
               receipts.set(key, {
                 phase, profile: data.project, url: data.url, browser,
+                ...(mastheadFocus ? { mastheadFocus } : {}),
                 ...(touchInput ? { touchInput } : {}),
                 ...(footerFocus ? { footerFocus } : {}),
                 file: dir.name + "/" + png, viewport: data.viewport, theme: data.theme, sha256,
@@ -485,6 +506,7 @@ jobs:
             ${{ runner.temp }}/article-catalog/tests/*/drawer-touch-input.json
             ${{ runner.temp }}/article-catalog/tests/*/drawer-footer-focus.json
             ${{ runner.temp }}/article-catalog/tests/*/masthead-tab-state.json
+            ${{ runner.temp }}/article-catalog/tests/*/masthead-focus/*.png
           if-no-files-found: error
           retention-days: 14
 
