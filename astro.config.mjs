@@ -10,9 +10,11 @@ import {
 
 import { learningReaderAppearance } from "./src/config/learning-reader-appearance.mjs";
 
-// The hosted browser variant exercises empty indices without changing the original fixture documents.
+const applicationOnlyPaths = ["posts", "mistakes"];
 const catalog =
-  process.env.FOLIO_ARTICLE_FIXTURE === "empty" ? { contentPrefix: "empty-catalog-fixture" } : true;
+  process.env.FOLIO_ARTICLE_FIXTURE === "empty"
+    ? { contentPrefix: "empty-catalog-fixture" }
+    : { skipTopLevel: [...applicationOnlyPaths, "depth-fixture"] };
 
 export default defineConfig({
   site: "https://learning.example.invalid",
@@ -67,7 +69,7 @@ export default defineConfig({
               },
             ],
             // Keep application-owned article and mistake views outside document categories.
-            skipTopLevel: ["posts", "mistakes"],
+            skipTopLevel: applicationOnlyPaths,
             onUncategorized: "error",
           },
           nav: learningHeaderLinks,

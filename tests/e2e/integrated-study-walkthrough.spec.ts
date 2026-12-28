@@ -277,10 +277,12 @@ test("F-013 category disclosure reaches a fourth-level article", async ({ page }
   await expect(main.locator(".folio-cat-total")).toHaveText(/^1 /);
   const branches = main.locator("details[data-folio-cat-branch]");
   const openBranches = main.locator("details[data-folio-cat-branch][open]");
-  const articleLink = main.getByRole("link", { name: "Nested study note", exact: true });
+  const articleLink = main.locator(`a[href="${article}"]`);
   await expect(branches).toHaveCount(3);
   await expect(openBranches).toHaveCount(0);
-  await expect(articleLink).toHaveCount(0);
+  await expect(articleLink).toHaveCount(1);
+  await expect(articleLink).toContainText("Nested study note");
+  await expect(articleLink).toBeHidden();
   await capture(page, info, "INTEGRATED-STUDY", "categories-deep-collapsed", { fullPage: false });
 
   const expand = main.getByRole("button", { name: "Expand all", exact: true });
