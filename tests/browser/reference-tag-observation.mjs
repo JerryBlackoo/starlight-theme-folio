@@ -25,7 +25,8 @@ const observePosts = process.argv[2] === "posts";
 const categoryDark = process.argv[2] === "category-dark";
 const deepDark = process.argv[2] === "category-deep-dark";
 const observeCategoryDeep = process.argv[2] === "category-deep" || deepDark;
-const categoryArticleTab = process.argv[2] === "category-article-tab";
+const categoryMasthead = process.argv[2] === "category-masthead";
+const categoryArticleTab = process.argv[2] === "category-article-tab" || categoryMasthead;
 const categoryArticle = process.argv[2] === "category-article" || categoryArticleTab;
 const observeCategory = process.argv[2] === "category" || categoryDark || categoryArticle;
 const detail = new URL("线性代数/", index);
@@ -67,6 +68,7 @@ const categoryDocumentPaths = [computerCategory.pathname];
 if (categoryArticle) {
   categoryDocumentPaths.push(disclosedArticle.pathname, disclosedArticleAlias.pathname);
 }
+if (categoryMasthead) categoryDocumentPaths.push(home.pathname);
 const documentPaths = new Set(
   [
     observeCategory ? categoryDocumentPaths : null,
@@ -1124,6 +1126,79 @@ async function tabToCategoryControl(page, target) {
   return null;
 }
 
+async function inspectMastheadFocus(title) {
+  return title.evaluate(link => {
+    const box = link.getBoundingClientRect();
+    const style = getComputedStyle(link);
+    const active = document.activeElement;
+    return {
+      focused: active === link,
+      focusVisible: active === link && link.matches(":focus-visible"),
+      activeRegion: active === link ? "title" : active === document.body ? "body" : "other",
+      outlineStyle: style.outlineStyle,
+      outlineWidth: Number.parseFloat(style.outlineWidth),
+      fitsViewport:
+        box.width > 0 &&
+        box.height > 0 &&
+        box.left >= 0 &&
+        box.top >= 0 &&
+        box.right <= innerWidth &&
+        box.bottom <= innerHeight,
+    };
+  });
+}
+
+async function observeDisclosedMasthead(page, frames) {
+  const title = page.locator("a.site-title").filter({ visible: true });
+  const keyboard = {};
+  let step = "find_reading_title";
+  try {
+    if (
+      (await title.count()) !== 1 ||
+      !(await title.evaluate(
+        (link, expected) =>
+          link.href === expected && !link.hasAttribute("download") && link.target !== "_blank",
+        home.href
+      ))
+    ) {
+      return { status: "home_title_unverified", step, keyboard };
+    }
+    frames.push(await capture(page, "category_masthead_before"));
+
+    step = "tab_to_reading_title";
+    keyboard.titleTabs = await tabToCategoryControl(page, title);
+    if (keyboard.titleTabs === null) return { status: "home_title_tab_unverified", step, keyboard };
+    keyboard.forward = await inspectMastheadFocus(title);
+    await page.keyboard.press("Tab");
+    keyboard.departure = await inspectMastheadFocus(title);
+    await page.keyboard.press("Shift+Tab");
+    keyboard.reverse = await inspectMastheadFocus(title);
+    frames.push(await capture(page, "category_masthead_focused"));
+    if (keyboard.departure.focused || !keyboard.reverse.focusVisible) {
+      return { status: "home_title_reverse_tab_unverified", step, keyboard };
+    }
+
+    step = "open_home";
+    await page.keyboard.press("Enter");
+    await page.waitForURL(home.href, { waitUntil: "domcontentloaded" });
+    await page.locator("main").waitFor();
+    frames.push(await capture(page, "category_masthead_home"));
+
+    step = "return_to_disclosed_article";
+    await page.goBack({ waitUntil: "domcontentloaded" });
+    await page.waitForURL(disclosedArticle.href, { waitUntil: "domcontentloaded" });
+    await page.locator("main h1").first().waitFor();
+    if ((await title.count()) !== 1) {
+      return { status: "returned_title_unverified", step, keyboard };
+    }
+    keyboard.firstBack = await inspectMastheadFocus(title);
+    frames.push(await capture(page, "category_masthead_returned"));
+    return { status: "observed", keyboard };
+  } catch (error) {
+    return { status: "incomplete", step, error: error.name, keyboard };
+  }
+}
+
 async function openDisclosedArticle(page, target, frames) {
   const visible = target.filter({ visible: true });
   const open = await inspectDisclosedArticle(target);
@@ -1146,12 +1221,16 @@ async function openDisclosedArticle(page, target, frames) {
   await page.locator("main h1").first().waitFor();
   frames.push(await capture(page, "category_article_opened"));
 
+  const masthead = categoryMasthead ? await observeDisclosedMasthead(page, frames) : undefined;
+  if (masthead && masthead.status !== "observed") {
+    return { status: "masthead_observation_incomplete", open, focused, articleTabs, masthead };
+  }
   await page.goBack({ waitUntil: "domcontentloaded" });
   await page.waitForURL(computerCategory.href, { waitUntil: "domcontentloaded" });
   await page.locator("main h1").first().waitFor();
   frames.push(await captureCategory(page, "category_article_back"));
   const back = await inspectDisclosedArticle(target);
-  return { status: "observed", open, focused, back, articleTabs };
+  return { status: "observed", open, focused, back, articleTabs, masthead };
 }
 
 async function observeCategoryDisclosure(browser, dimensions) {
@@ -1226,6 +1305,12 @@ async function observeCategoryDisclosure(browser, dimensions) {
       );
       let status = result.status;
       if (status === "observed" && !articleLoaded) status = "article_response_unverified";
+      const homeLoaded = documentReceipts.some(
+        receipt => receipt.route === home.pathname && receipt.status === 200
+      );
+      if (categoryMasthead && status === "observed" && !homeLoaded) {
+        status = "home_response_unverified";
+      }
       return { ...result, status, dimensions, initial, expandTabs, frames, documentReceipts };
     }
 
@@ -1396,6 +1481,7 @@ const sourceHash = createHash("sha256")
   .update(await readFile(new URL(import.meta.url)))
   .digest("hex");
 const surfaces = [
+  { enabled: categoryMasthead, name: "category-masthead", source: computerCategory },
   { enabled: categoryArticle, name: "category-article", source: computerCategory },
   { enabled: observeCategory, name: "category", source: computerCategory },
   { enabled: observeCategoryDeep, name: "category-deep", source: organizationCategory },

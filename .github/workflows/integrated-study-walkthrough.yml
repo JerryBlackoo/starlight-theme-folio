@@ -110,6 +110,7 @@ jobs:
             keyboard-category-dark) scenario=(category-dark) ;;
             keyboard-category-article) scenario=(category-article) ;;
             keyboard-category-article-tab) scenario=(category-article-tab) ;;
+            keyboard-category-masthead) scenario=(category-masthead) ;;
             keyboard-category-deep) scenario=(category-deep) ;;
             keyboard-category-deep-dark) scenario=(category-deep-dark) ;;
             *) exit 0 ;;
@@ -306,6 +307,69 @@ jobs:
             console.log("Category disclosure comparison: " + JSON.stringify(comparison));
           }
 
+          const mastheadObservation = path.join(out, "reference-category-masthead-observation.json");
+          if (fs.existsSync(mastheadObservation)) {
+            const publicRun = JSON.parse(fs.readFileSync(mastheadObservation, "utf8"));
+            if (publicRun.candidateCommit !== source.sourceCommit ||
+                publicRun.probeSha256 !== source.sourceHashes["tests/browser/reference-tag-observation.mjs"] ||
+                !Array.isArray(publicRun.evidence) || publicRun.evidence.length !== 2) {
+              throw Error("Unexpected public category-to-masthead receipt.");
+            }
+
+            const comparisons = [];
+            for (const [project, profile] of Object.entries(profiles)) {
+              if (profile.theme !== "gray") continue;
+              const exactProfiles = publicRun.evidence.filter(observation =>
+                observation.dimensions?.width === profile.width &&
+                observation.dimensions?.height === profile.height);
+              if (exactProfiles.length !== 1) throw Error("Missing public viewport: " + project);
+              const observed = exactProfiles[0];
+              for (const frame of observed.frames ?? []) {
+                const metadata = frame.frame;
+                if (!metadata || Object.keys(metadata).sort().join(",") !== "height,sha256,width" ||
+                    metadata.width !== profile.width || metadata.height !== profile.height ||
+                    !/^[a-f0-9]{64}$/.test(metadata.sha256)) {
+                  throw Error("Invalid public screenshot metadata for " + project);
+                }
+              }
+
+              const original = captures.get(project + "/categories-masthead-returned");
+              const receipt = path.join(tests, path.dirname(original.screenshot),
+                "category-disclosure-categories-masthead-keyboard.json");
+              const synthetic = JSON.parse(fs.readFileSync(receipt, "utf8"));
+              const publicKeyboard = observed.masthead?.keyboard;
+              const frames = Object.fromEntries((observed.frames ?? []).map(frame => [frame.phase, frame]));
+              const publicHome = frames.category_masthead_home;
+              const publicReturned = frames.category_masthead_returned;
+              const publicCategoryBack = frames.category_article_back;
+              if (observed.status === "observed" &&
+                  (!publicHome || publicHome.route !== "/" ||
+                   publicReturned?.route !== frames.category_article_opened?.route ||
+                   publicCategoryBack?.route !== frames.category_initial?.route ||
+                   !["title", "body", "other"].includes(publicKeyboard?.firstBack?.activeRegion))) {
+                throw Error("Incomplete successful public navigation receipt: " + project);
+              }
+              comparisons.push({
+                project,
+                viewport: {width: profile.width, height: profile.height},
+                synthetic: {firstBackFocus: synthetic.firstBackFocus, titleTabs: synthetic.titleTabs},
+                public: {
+                  status: observed.status,
+                  mastheadStatus: observed.masthead?.status ?? null,
+                  ...(publicKeyboard ? {keyboard: publicKeyboard} : {}),
+                  firstTheme: frames.category_initial?.actualTheme ?? null,
+                  returnedTheme: publicReturned?.actualTheme ?? null,
+                  categoryGroupsAfterBack: publicCategoryBack?.categoryMetrics?.openDetails ?? null,
+                  articleVisibleAfterBack: observed.back?.[0]?.visible ?? null,
+                  articleFocusedAfterBack: observed.back?.[0]?.focused ?? null,
+                },
+              });
+            }
+            fs.writeFileSync(path.join(out, "category-masthead-comparison.json"),
+              JSON.stringify({sourceCommit: source.sourceCommit, comparisons}, null, 2) + "\n");
+            console.log("FOLIO_PUBLIC_CATEGORY_MASTHEAD " + JSON.stringify(comparisons));
+          }
+
           const categoryPhases = [
             "categories-initial", "categories-expanded", "categories-collapsed", "categories-reloaded",
             "categories-empty-direct", "categories-deep-collapsed", "categories-deep-expanded",
@@ -370,6 +434,8 @@ jobs:
             ${{ env.INTEGRATION_REPORT }}/reference-category-observation.json
             ${{ env.INTEGRATION_REPORT }}/reference-category-deep-observation.json
             ${{ env.INTEGRATION_REPORT }}/reference-category-article-observation.json
+            ${{ env.INTEGRATION_REPORT }}/reference-category-masthead-observation.json
+            ${{ env.INTEGRATION_REPORT }}/category-masthead-comparison.json
             ${{ env.INTEGRATION_REPORT }}/reference-posts-observation.json
             ${{ env.INTEGRATION_REPORT }}/tests/*/INTEGRATED-STUDY-*.png
             ${{ env.INTEGRATION_REPORT }}/tests/*/INTEGRATED-STUDY-*.json
@@ -465,7 +531,8 @@ jobs:
                 title.titleTabs < 1 || title.titleTabs > 96 || title.reverseFocus !== true ||
                 title.titleFocus?.visible !== true || typeof title.titleFocus.outlineStyle !== "string" ||
                 title.titleFocus.outlineStyle === "none" ||
-                !Number.isFinite(title.titleFocus.outlineWidth) || title.titleFocus.outlineWidth <= 0) {
+                !Number.isFinite(title.titleFocus.outlineWidth) || title.titleFocus.outlineWidth <= 0 ||
+                !["title", "body", "other"].includes(title.firstBackFocus)) {
               throw Error("Unverified category-to-masthead focus for " + profile);
             }
             const before = frames.find(frame => frame.phase === "categories-masthead-before");
