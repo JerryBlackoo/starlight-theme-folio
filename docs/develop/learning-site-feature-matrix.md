@@ -106,6 +106,10 @@ Fork 合成站点在 Chromium 的四种配置中通过单标签检查。桌面�
 
 候选 `30d3daefd3108f3f75828ee90827ddcc9a1fa8dc` 用现有主题强调色显示 2 px 的键盘焦点环。与直接父提交 `a8fb678d749c7174050fb3e72b4aa84a241689d2` 的同路由、同视口和同主题原图相比，关闭态的像素变化均限于菜单按钮外圈的区域 `x=274–311, y=5–42`。未聚焦的正文与抽屉展开图在各自主题下逐字节一致。深色和浅色关闭态均显示清晰的焦点环，正文和其他顶栏控件维持原位置。 [焦点修复后原图](https://github.com/JerryBlackoo/starlight-theme-folio/actions/runs/52185450273/artifacts/18005867492) [导航检查](https://github.com/JerryBlackoo/starlight-theme-folio/actions/runs/52185450276)
 
+[合成标签键盘候选](https://github.com/JerryBlackoo/starlight-theme-folio/pull/104/commits/e3058ffa6e234e9548770d2c928e832327241de3) 在桌面 1440 × 900 和手机 390 × 844 的浅色与深色配置中运行。浏览器按 `Tab` 聚焦 `study-catalog`，按 `Enter` 打开标签详情并核对两条原始合成文章链接。按 `Shift+Tab` 聚焦返回所有标签的链接，再用 `Enter` 回到索引及复查浏览器返回路径。五个截图状态均通过视口溢出检查。
+
+20 张全视口 PNG 均按固定提交、PNG 尺寸和 SHA-256 核对。索引的前后图显示标签焦点描边，详情图显示返回链接的描边和下划线。回到索引的原图在四种配置中分别与初始图逐字节一致。桌面详情卡片的圆角有少量抗锯齿像素变化，每通道差值最多为 2。参考站上的键盘流程及原图对照待实测。 [托管浏览检查](https://github.com/JerryBlackoo/starlight-theme-folio/actions/runs/52192115822) [原始截图制品](https://github.com/JerryBlackoo/starlight-theme-folio/actions/runs/52192115822/artifacts/18008861475)
+
 ## 首页、导航与检索
 
 | 功能与任务 | 路由或拟议测试环境 | 参考状态 | 证据 | 观察或待执行检查 | 后备方案 |
