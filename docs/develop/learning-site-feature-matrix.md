@@ -110,7 +110,11 @@ Fork 合成站点在 Chromium 的四种配置中通过单标签检查。桌面�
 
  [新标签页候选](https://github.com/JerryBlackoo/starlight-theme-folio/pull/105/commits/407aba002d338b102ef5247bd893ffbbea638a6f) 用同一合成正文和视口验证 `Control` + 点击。基线 `ccc44bcff272fb1e27cb91da636cf8fe64575044` 在打开新标签页后关闭了原页抽屉。候选保留原页路由和展开状态。关闭新标签页回到原页后，按 `Escape` 关闭抽屉、解除正文的 `inert`，并把焦点还给菜单按钮。
 
- 两种主题分别记录点击前、回到原页和按键关闭三个状态。独立复核者逐张核对 12 张前后原始 PNG 的提交、尺寸、SHA-256 和画面。文章与导航托管工作流通过。参考站相同交互、逐图对照与触屏仍待实测。[修复前原图](https://github.com/JerryBlackoo/starlight-theme-folio/actions/runs/52211825274/artifacts/18017126077) [修复后原图](https://github.com/JerryBlackoo/starlight-theme-folio/actions/runs/52211825274/artifacts/18015553856) [托管文章检查](https://github.com/JerryBlackoo/starlight-theme-folio/actions/runs/52211825274) [托管导航检查](https://github.com/JerryBlackoo/starlight-theme-folio/actions/runs/52211825332)
+ 两种主题分别记录点击前、回到原页和按键关闭三个状态。独立复核者逐张核对 12 张前后原始 PNG 的提交、尺寸、SHA-256 和画面。文章与导航托管工作流通过。参考站相同交互及逐图对照仍待实测。[修复前原图](https://github.com/JerryBlackoo/starlight-theme-folio/actions/runs/52211825274/artifacts/18017126077) [修复后原图](https://github.com/JerryBlackoo/starlight-theme-folio/actions/runs/52211825274/artifacts/18015553856) [托管文章检查](https://github.com/JerryBlackoo/starlight-theme-folio/actions/runs/52211825274) [托管导航检查](https://github.com/JerryBlackoo/starlight-theme-folio/actions/runs/52211825332)
+
+[触控模拟候选](https://github.com/JerryBlackoo/starlight-theme-folio/pull/105/commits/4b68c9590fa11bf0853e286b442caf6adb8c08ef) 在 GitHub 托管 Chromium 的 320 × 844 浅色和深色配置中，从无日期的合成笔记开始，用三次轻点打开、关闭并重新打开抽屉。第四次轻点在同一标签页打开 “Reading sample”。四次 `pointerdown` 的类型均为 `touch`。测试核对了路由、主题、`aria-expanded`、抽屉可见性及正文的 `inert` 状态。独立复核者逐张看过两种主题的起始、展开、关闭、到达四个状态，共 8 张原始全视口 PNG。[触控模拟与检查](https://github.com/JerryBlackoo/starlight-theme-folio/actions/runs/52225422960) [原始截图制品](https://github.com/JerryBlackoo/starlight-theme-folio/actions/runs/52225422960/artifacts/18021517710)
+
+两种主题的触控到达图各自与此前 [键盘同标签页导航到达图](https://github.com/JerryBlackoo/starlight-theme-folio/actions/runs/52206372644/artifacts/18014885755) 逐字节一致，使用相同合成正文、主题和视口。真机触屏及参考站同场景交互、逐图对照仍待实测。
 
 [合成标签键盘候选](https://github.com/JerryBlackoo/starlight-theme-folio/pull/104/commits/e3058ffa6e234e9548770d2c928e832327241de3) 在桌面 1440 × 900 和手机 390 × 844 的浅色与深色配置中运行。浏览器按 `Tab` 聚焦 `study-catalog`，按 `Enter` 打开标签详情并核对两条原始合成文章链接。按 `Shift+Tab` 聚焦返回所有标签的链接，再用 `Enter` 回到索引及复查浏览器返回路径。五个截图状态均通过视口溢出检查。
 
@@ -123,7 +127,7 @@ Fork 合成站点在 Chromium 的四种配置中通过单标签检查。桌面�
 | [`F-011.home`](https://github.com/JerryBlackoo/starlight-theme-folio/issues/12) | `/` | `LINK_OR_INDEX_ONLY` | IDX-01 | 核对介绍、分类卡片和最近更新。逐一跳转，按数据版本核算文章、分类与题数。 | 用含重复题位的合成清单分别统计题目与出现次数。 |
 | [`F-012.header`](https://github.com/JerryBlackoo/starlight-theme-folio/issues/13) | `/` | `OBSERVED_INTERACTION` | F001-REF-01 + IDX-01 + F001-CLOUD-03 + F001-CLOUD-05 | 此前进入 `/posts/` 后深色保持；新一轮实际点击分类、错题和搜索，等待后分别到达 `/categories/`、`/mistakes/`、`/search/`。新一轮只有 DOM 断言，未取得截图；逐入口焦点待测。 | 入口不显示时记录视口和菜单状态，单独核验目标路由。 |
 | [`F-012.footer`](https://github.com/JerryBlackoo/starlight-theme-folio/issues/13) | `/` | `OBSERVED_DOM_NO_CAPTURE` | IDX-01 + F001-CLOUD-05 | 实际从页脚点击标签与归档，分别到达 `/tags/`、`/archives/`。返回历史、手机布局及操作截图未测。 | 若布局变动，按设备记录新位置，保留此前索引记录。 |
-| [`F-012.drawer`](https://github.com/JerryBlackoo/starlight-theme-folio/issues/13) | `/` | `NOT_TESTED` | — | 参考侧待测手机导航、在新标签页打开链接与关闭后的焦点。合成正文已核对同一标签页内跳转、历史返回和新标签页交互，见上文 320 px 托管证据。 | 触屏及参考站前后图待实测。 |
+| [`F-012.drawer`](https://github.com/JerryBlackoo/starlight-theme-folio/issues/13) | `/` | `NOT_TESTED` | — | 参考侧待测手机导航、在新标签页打开链接与关闭后的焦点。合成正文已核对同一标签页内跳转、历史返回、新标签页及模拟触控，见上文 320 px 托管证据。 | 真机触屏及参考站逐图对照待实测。 |
 | [`F-013.tree`](https://github.com/JerryBlackoo/starlight-theme-folio/issues/14) | `/categories/` | `OBSERVED_DOM_NO_CAPTURE` | F001-REF-07 + IDX-02 + F001-CLOUD-05 | 从总览进入 `/categories/graduate-entrance/`，等待 URL 稳定后核对标题及分类路径导航。初次过早采样保留；更深层级、展开和去重计数未测。 | 用深层、空类、多归属及未分类样例检查漏项。 |
 | [`F-014.posts`](https://github.com/JerryBlackoo/starlight-theme-folio/issues/15) | `/posts/` | `OBSERVED_UI` | F001-REF-01 + IDX-02 + F001-CLOUD-03 | 本轮从桌面页头进入文章页，看到列表入口与侧栏。尚未测试翻页、刷新、返回、排序、重复项和每页条数。 | 以跨页合成数据覆盖同日和缺日期条目。 |
 | [`F-014.tags`](https://github.com/JerryBlackoo/starlight-theme-folio/issues/15) | `/tags/`、`/tags/{tag}/` | `OBSERVED_INTERACTION` | IDX-02 + F001-CLOUD-05 + TAG-01～04 | 浅色桌面单标签路径已记录索引、详情、刷新和返回。该次详情标注与去重链接数一致。多标签筛选、参考侧手机和深色状态待测。 | 等待目标标题稳定后再断言，合成数据复跑重叠标签和空结果。 |
