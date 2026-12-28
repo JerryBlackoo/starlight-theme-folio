@@ -3,6 +3,9 @@ name: Integrated study walkthrough
 on:
   pull_request:
     paths:
+      - "astro.config.mjs"
+      - "packages/starlight-theme-folio/routes/categories-branch.astro"
+      - "packages/starlight-theme-folio/components/CategorySubTree.astro"
       - "src/components/HomePage.astro"
       - "src/content/docs/fixtures/study-tools.md"
       - "tests/e2e/integrated-study-walkthrough.spec.ts"
@@ -94,16 +97,16 @@ jobs:
           const test="tests/e2e/integrated-study-walkthrough.spec.ts";
           const scenario=fs.readFileSync(path.join(app,test));
           fs.writeFileSync(path.join(harness,test),scenario);
-          const sourcePaths=["astro.config.mjs","src/components/HomePage.astro","src/content/docs/fixtures/study-tools.md","src/config/learning-reader-appearance.mjs","src/config/learning-navigation.mjs","src/components/PracticeSession.astro","src/content/docs/fixtures/reading.mdx","src/components/QuestionSearch.astro","src/components/QuestionNote.astro","src/lib/learning/storage.ts","src/content/docs/fixtures/catalog-dated.md","src/content/docs/fixtures/catalog-undated.md","packages/starlight-theme-folio/routes/tags-index.astro","packages/starlight-theme-folio/components/TagDetailView.astro","packages/starlight-theme-folio/components/PostRows.astro","packages/starlight-theme-folio/lib/tags.ts",test];
+          const sourcePaths=["astro.config.mjs","src/components/HomePage.astro","src/content/docs/fixtures/study-tools.md","src/config/learning-reader-appearance.mjs","src/config/learning-navigation.mjs","src/components/PracticeSession.astro","src/content/docs/fixtures/reading.mdx","src/components/QuestionSearch.astro","src/components/QuestionNote.astro","src/lib/learning/storage.ts","src/content/docs/fixtures/catalog-dated.md","src/content/docs/fixtures/catalog-undated.md","packages/starlight-theme-folio/routes/tags-index.astro","packages/starlight-theme-folio/components/TagDetailView.astro","packages/starlight-theme-folio/components/PostRows.astro","packages/starlight-theme-folio/lib/tags.ts","packages/starlight-theme-folio/routes/categories-branch.astro","packages/starlight-theme-folio/components/CategorySubTree.astro","src/content/docs/fixtures/practice.mdx",test];
           const sourceHashes=Object.fromEntries(sourcePaths.map(p=>[p,sha(fs.readFileSync(path.join(app,p)))]));
           const tagProjects=["desktop-light","desktop-dark","mobile-light","mobile-dark"];
-          const config=`import base from ${JSON.stringify(pathToFileURL(path.join(harness,"playwright.config.ts")).href)};\nconst names=${JSON.stringify(tagProjects)};\nconst projects=base.projects.filter(p=>names.includes(p.name)).map(p=>p.name==="desktop-light"?p:{...p,grep:/F-014 tag index/});\nif(projects.length!==names.length) throw Error("Missing tag browser project");\nexport default {...base,projects,testDir:${JSON.stringify(path.join(harness,"tests/e2e"))},testMatch:"integrated-study-walkthrough.spec.ts",outputDir:${JSON.stringify(path.join(out,"tests"))},reporter:[["list"],["json",{outputFile:${JSON.stringify(path.join(out,"results.json"))}}]],webServer:{...base.webServer,cwd:${JSON.stringify(app)}}};\n`;
+          const config=`import base from ${JSON.stringify(pathToFileURL(path.join(harness,"playwright.config.ts")).href)};\nconst names=${JSON.stringify(tagProjects)};\nconst projects=base.projects.filter(p=>names.includes(p.name)).map(p=>p.name==="desktop-light"?p:{...p,grep:/F-014 tag index|F-013 category disclosure/});\nif(projects.length!==names.length) throw Error("Missing tag browser project");\nexport default {...base,projects,testDir:${JSON.stringify(path.join(harness,"tests/e2e"))},testMatch:"integrated-study-walkthrough.spec.ts",outputDir:${JSON.stringify(path.join(out,"tests"))},reporter:[["list"],["json",{outputFile:${JSON.stringify(path.join(out,"results.json"))}}]],webServer:{...base.webServer,cwd:${JSON.stringify(app)}}};\n`;
           fs.writeFileSync(path.join(out,"integration.config.mts"),config);
           fs.writeFileSync(path.join(out,"source.json"),JSON.stringify({sourceCommit:git(app,"rev-parse","HEAD"),sourceTree:git(app,"rev-parse","HEAD^{tree}"),featureIds:["INTEGRATED-STUDY"],sourceHashes,scenarioSha256:sha(scenario),harnessCommit:git(harness,"rev-parse","HEAD"),configSha256:sha(config),fixtureClass:"original-public-synthetic",project:"desktop-light",tagProjects,runId:process.env.GITHUB_RUN_ID,runAttempt:process.env.GITHUB_RUN_ATTEMPT},null,2)+"\n");
           NODE
-      - name: Run the existing study walkthrough and four tag profiles
+      - name: Run the study walkthrough and four tag and category profiles
         run: ../harness/node_modules/.bin/playwright test --config "$INTEGRATION_REPORT/integration.config.mts"
-      - name: Verify the tag screenshot matrix
+      - name: Verify the tag and category screenshot matrices
         shell: bash
         run: |
           node --input-type=module <<'NODE'
@@ -128,6 +131,10 @@ jobs:
             "tags-back": "/tags/",
             "tags-synthetic": "/tags/synthetic/",
             "tags-arithmetic": "/tags/arithmetic/",
+            "categories-initial": "/categories/fixtures/",
+            "categories-collapsed": "/categories/fixtures/",
+            "categories-expanded": "/categories/fixtures/",
+            "categories-reloaded": "/categories/fixtures/",
           };
           const tests = path.join(out, "tests");
           const captures = new Map();
@@ -135,7 +142,7 @@ jobs:
           for (const directory of fs.readdirSync(tests, {withFileTypes: true})) {
             if (!directory.isDirectory()) continue;
             for (const filename of fs.readdirSync(path.join(tests, directory.name))) {
-              const match = /^INTEGRATED-STUDY-(tags-[a-z-]+)\.json$/.exec(filename);
+              const match = /^INTEGRATED-STUDY-((?:tags|categories)-[a-z-]+)\.json$/.exec(filename);
               if (!match) continue;
               const metadata = JSON.parse(fs.readFileSync(path.join(tests, directory.name, filename), "utf8"));
               const profile = profiles[metadata.project];
@@ -153,7 +160,7 @@ jobs:
                   metadata.screenshot.sha256 !== sha256 ||
                   bytes.length < 24 || bytes.subarray(0, 8).toString("hex") !== "89504e470d0a1a0a" ||
                   bytes.readUInt32BE(16) !== profile.width || bytes.readUInt32BE(20) !== profile.height) {
-                throw Error("Tag capture does not match its profile, route or bytes: " + key);
+                throw Error("Capture does not match its profile, route or bytes: " + key);
               }
               captures.set(key, {project: metadata.project, phase, screenshot: directory.name + "/" + png,
                                  viewport: metadata.viewport, theme: metadata.theme, route, sha256});
@@ -162,13 +169,16 @@ jobs:
 
           for (const project of Object.keys(profiles)) {
             for (const phase of Object.keys(routesByPhase)) {
-              if (!captures.has(project + "/" + phase)) throw Error("Missing tag capture: " + project + "/" + phase);
+              if (!captures.has(project + "/" + phase)) throw Error("Missing capture: " + project + "/" + phase);
             }
           }
-          fs.writeFileSync(path.join(out, "tag-capture-matrix.json"),
-            JSON.stringify({sourceCommit: source.sourceCommit, sourceTree: source.sourceTree,
-                            captures: [...captures.values()]}, null, 2) + "\n");
-          console.log("Verified " + captures.size + " original tag screenshots across four browser profiles.");
+          for (const [surface, prefix] of [["tag", "tags-"], ["category", "categories-"]]) {
+            const selected = [...captures.values()].filter(capture => capture.phase.startsWith(prefix));
+            fs.writeFileSync(path.join(out, surface + "-capture-matrix.json"),
+              JSON.stringify({sourceCommit: source.sourceCommit, sourceTree: source.sourceTree,
+                              captures: selected}, null, 2) + "\n");
+            console.log("Verified " + selected.length + " original " + surface + " screenshots across four browser profiles.");
+          }
           NODE
       - name: Preserve compact original synthetic captures and test receipts
         if: always()
@@ -179,6 +189,7 @@ jobs:
             ${{ env.INTEGRATION_REPORT }}/source.json
             ${{ env.INTEGRATION_REPORT }}/results.json
             ${{ env.INTEGRATION_REPORT }}/tag-capture-matrix.json
+            ${{ env.INTEGRATION_REPORT }}/category-capture-matrix.json
             ${{ env.INTEGRATION_REPORT }}/reference-tag-observation.json
             ${{ env.INTEGRATION_REPORT }}/reference-archive-observation.json
             ${{ env.INTEGRATION_REPORT }}/reference-category-observation.json

@@ -37,7 +37,17 @@ export default defineConfig({
           tags: catalog,
           mindmap: true,
           categories: {
-            tree: [{ path: "fixtures", name: "Synthetic samples" }],
+            tree: [
+              {
+                path: "fixtures",
+                name: "Synthetic samples",
+                children: [
+                  { path: "reading", name: "Reading samples" },
+                  { path: "practice", name: "Practice samples" },
+                  { path: "empty-sample", name: "Empty sample" },
+                ],
+              },
+            ],
             // Keep application-owned article and mistake views outside document categories.
             skipTopLevel: ["posts", "mistakes"],
             onUncategorized: "error",

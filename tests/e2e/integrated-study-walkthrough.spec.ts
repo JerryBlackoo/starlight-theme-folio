@@ -185,3 +185,48 @@ test("F-014 tag index, selected articles, reload and Back", async ({ page }, inf
     await verifyIndex();
   }
 });
+
+test("F-013 category disclosure retains article links", async ({ page }, info) => {
+  await page.goto("/categories/fixtures/");
+  await choosePalette(page, palette(info));
+  const main = page.locator("[data-folio-cat-root]");
+  await expect(main.getByRole("heading", { level: 1, name: "Synthetic samples" })).toBeVisible();
+
+  const branches = main.locator("details[data-folio-cat-branch]");
+  const openBranches = main.locator("details[data-folio-cat-branch][open]");
+  const expand = main.getByRole("button", { name: "Expand all", exact: true });
+  const collapse = main.getByRole("button", { name: "Collapse all", exact: true });
+  const articleLinks = branches.locator(".folio-cat-body a");
+  const verify = async (open: boolean, phase: string) => {
+    await expect(branches).toHaveCount(2);
+    await expect(openBranches).toHaveCount(open ? 2 : 0);
+    await expect(articleLinks).toHaveCount(2);
+    await expect(main.getByRole("link", { name: "Empty sample", exact: true })).toHaveCount(0);
+    await expect(open ? expand : collapse).toBeDisabled();
+    await expect(open ? collapse : expand).toBeEnabled();
+
+    const paths = await articleLinks.evaluateAll(links =>
+      links.map(link => ({
+        path: link.getAttribute("href"),
+        inClosedGroup: Boolean(link.closest("details:not([open])")),
+      }))
+    );
+    expect(paths).toEqual([
+      { path: "/fixtures/reading/", inClosedGroup: !open },
+      { path: "/fixtures/practice/", inClosedGroup: !open },
+    ]);
+    const fits = await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth);
+    expect(fits).toBe(true);
+    await capture(page, info, "INTEGRATED-STUDY", phase, { fullPage: false });
+  };
+
+  await verify(true, "categories-initial");
+  await collapse.focus();
+  await expect(collapse).toBeFocused();
+  await collapse.press("Enter");
+  await verify(false, "categories-collapsed");
+  await expand.click();
+  await verify(true, "categories-expanded");
+  await page.reload();
+  await verify(true, "categories-reloaded");
+});
