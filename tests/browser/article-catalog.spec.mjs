@@ -570,3 +570,71 @@ test("opening a drawer link in a new tab preserves the current drawer", async ({
   if (!baseline) await expect(toggle).toBeFocused();
   await frame("drawer-new-tab-escape");
 });
+
+test("touch toggles the drawer and follows a same-tab sidebar link", async ({ page }, info) => {
+  const viewport = page.viewportSize();
+  test.skip(viewport.width !== 390, "This check uses the touch-enabled mobile profiles");
+  test.skip(
+    ["masthead-before", "drawer-link-before"].includes(process.env.FOLIO_ARTICLE_FIXTURE),
+    "The baselines run their own scenarios"
+  );
+  await page.setViewportSize({ width: 320, height: viewport.height });
+
+  const origin = "/fixtures/catalog-undated/";
+  const destination = "/fixtures/reading/";
+  const theme = palette(info);
+  await page.goto(origin);
+  await choosePalette(page, theme);
+
+  const pointerTypes = [];
+  await page.exposeFunction("recordFolioDrawerPointer", type => pointerTypes.push(type));
+  await page.evaluate(() => {
+    document.addEventListener(
+      "pointerdown",
+      event => {
+        const selector = "[data-folio-mobile-menu-toggle], #starlight__sidebar a[href]";
+        if (event.target instanceof Element && event.target.closest(selector)) {
+          void window.recordFolioDrawerPointer(event.pointerType);
+        }
+      },
+      { capture: true }
+    );
+  });
+
+  const toggle = page.locator("[data-folio-mobile-menu-toggle]");
+  const drawer = page.locator("#starlight__sidebar");
+  const main = page.locator(".main-frame");
+  const link = drawer.getByRole("link", { name: "Reading sample", exact: true });
+  const frame = phase => capture(page, info, "F014-ARTICLES", phase, { fullPage: false });
+  const assertDrawer = async (pathname, open) => {
+    await expect(page).toHaveURL(url => url.pathname === pathname);
+    await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
+    await expect(toggle).toHaveAttribute("aria-expanded", String(open));
+    if (open) {
+      await expect(drawer).toBeVisible();
+      await expect(main).toHaveAttribute("inert", "");
+    } else {
+      await expect(drawer).toBeHidden();
+      await expect(main).not.toHaveAttribute("inert", /.*/);
+    }
+  };
+
+  await assertDrawer(origin, false);
+  await frame("drawer-touch-start");
+  await toggle.tap();
+  await assertDrawer(origin, true);
+  await frame("drawer-touch-open");
+
+  await toggle.tap();
+  await assertDrawer(origin, false);
+  await frame("drawer-touch-closed");
+
+  await toggle.tap();
+  await assertDrawer(origin, true);
+  await expect(link).toHaveAttribute("href", destination);
+  await link.tap();
+  await assertDrawer(destination, false);
+  await expect(page.getByRole("heading", { name: "Reading sample", exact: true })).toBeVisible();
+  await expect.poll(() => pointerTypes).toEqual(["touch", "touch", "touch", "touch"]);
+  await frame("drawer-touch-destination");
+});

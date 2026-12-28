@@ -69,6 +69,7 @@ jobs:
             tags) echo "viewport_review=tags" >> "$GITHUB_OUTPUT" ;;
             drawer) echo "viewport_review=drawer" >> "$GITHUB_OUTPUT" ;;
             drawer-link) echo "viewport_review=drawer-link" >> "$GITHUB_OUTPUT" ;;
+            drawer-touch) echo "viewport_review=drawer-touch" >> "$GITHUB_OUTPUT" ;;
             *) echo "viewport_review=no" >> "$GITHUB_OUTPUT" ;;
           esac
       - name: Preserve exact candidate identity before build
@@ -253,6 +254,12 @@ jobs:
             "drawer-new-tab-returned": /^\/fixtures\/catalog-undated\/$/,
             "drawer-new-tab-escape": /^\/fixtures\/catalog-undated\/$/,
           };
+          const drawerTouchRoutes = {
+            "drawer-touch-start": /^\/fixtures\/catalog-undated\/$/,
+            "drawer-touch-open": /^\/fixtures\/catalog-undated\/$/,
+            "drawer-touch-closed": /^\/fixtures\/catalog-undated\/$/,
+            "drawer-touch-destination": /^\/fixtures\/reading\/$/,
+          };
           const compactRoutes = {
             ...Object.fromEntries(
               compactPhases.map(phase => [phase, populatedRoutes["archive-undated-open"]])
@@ -262,7 +269,11 @@ jobs:
           const routesFor = profile => {
             if (beforeDrawerLink) return drawerLinkRoutes;
             if (routes !== populatedRoutes || !profile.startsWith("mobile-")) return routes;
-            return { ...routes, ...compactRoutes, ...(beforeMasthead ? {} : drawerLinkRoutes) };
+            return {
+              ...routes,
+              ...compactRoutes,
+              ...(beforeMasthead ? {} : { ...drawerLinkRoutes, ...drawerTouchRoutes }),
+            };
           };
           const receipts = new Map();
           let focusPairs = 0;
@@ -298,7 +309,8 @@ jobs:
               const phase = match[1];
               const profile = (!baseline || data.project.startsWith("mobile-")) && profiles[data.project];
               const route = profile && routesFor(data.project)[phase];
-              const compact = Object.hasOwn(compactRoutes, phase) || Object.hasOwn(drawerLinkRoutes, phase);
+              const compact = Object.hasOwn(compactRoutes, phase) ||
+                Object.hasOwn(drawerLinkRoutes, phase) || Object.hasOwn(drawerTouchRoutes, phase);
               const width = compact ? 320 : profile?.[0];
               const key = data.project + "/" + phase;
               const png = name.replace(/\.json$/, ".png");
@@ -388,7 +400,8 @@ jobs:
       needs.browser.outputs.viewport_review == 'archive' ||
       needs.browser.outputs.viewport_review == 'tags' ||
       needs.browser.outputs.viewport_review == 'drawer' ||
-      needs.browser.outputs.viewport_review == 'drawer-link'
+      needs.browser.outputs.viewport_review == 'drawer-link' ||
+      needs.browser.outputs.viewport_review == 'drawer-touch'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     strategy:
@@ -403,8 +416,8 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         if: >-
-          (env.FOLIO_REVIEW_SCENARIO != 'drawer' && env.FOLIO_REVIEW_SCENARIO != 'drawer-link') ||
-          startsWith(matrix.profile, 'mobile-')
+          (env.FOLIO_REVIEW_SCENARIO != 'drawer' && env.FOLIO_REVIEW_SCENARIO != 'drawer-link' &&
+          env.FOLIO_REVIEW_SCENARIO != 'drawer-touch') || startsWith(matrix.profile, 'mobile-')
         with:
           name: folio-article-catalog-${{ env.FOLIO_REVIEW_FIXTURE }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/article-viewport-review
@@ -422,8 +435,8 @@ jobs:
           path: ${{ runner.temp }}/article-drawer-link-before
       - name: Export verified original fixture viewports
         if: >-
-          (env.FOLIO_REVIEW_SCENARIO != 'drawer' && env.FOLIO_REVIEW_SCENARIO != 'drawer-link') ||
-          startsWith(matrix.profile, 'mobile-')
+          (env.FOLIO_REVIEW_SCENARIO != 'drawer' && env.FOLIO_REVIEW_SCENARIO != 'drawer-link' &&
+          env.FOLIO_REVIEW_SCENARIO != 'drawer-touch') || startsWith(matrix.profile, 'mobile-')
         shell: bash
         run: |
           node --input-type=module <<'NODE'
@@ -460,6 +473,10 @@ jobs:
             archive: ["archive", "archive-undated", "archive-undated-open", "archive-undated-restored"],
             drawer: [],
             "drawer-link": [],
+            "drawer-touch": [
+              "drawer-touch-start", "drawer-touch-open",
+              "drawer-touch-closed", "drawer-touch-destination",
+            ],
             tags: [
               "tags-keyboard-index",
               "tags-keyboard-index-focused",
