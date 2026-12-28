@@ -90,6 +90,10 @@ const cards = topCats
       })
       .filter(s => s.count > 0);
 
+    const subcatsCountKey =
+      subcats.length === 1 ? "folio.categories.subcatsCountOne" : "folio.categories.subcatsCount";
+    const pagesCountKey =
+      matching.length === 1 ? "folio.categories.pagesCountOne" : "folio.categories.pagesCount";
     return {
       name: resolveCategoryName(cat, lang),
       href: siteHref(`${basePath}/${cat.path}`),
@@ -99,14 +103,8 @@ const cards = topCats
         href: siteHref(`/${doc.id.replace(/\/index$/, "")}`),
         title: doc.data.title,
       })),
-      subcatsCountLabel: labels["folio.categories.subcatsCount"].replace(
-        "{count}",
-        String(subcats.length)
-      ),
-      pagesCountLabel: labels["folio.categories.pagesCount"].replace(
-        "{count}",
-        String(matching.length)
-      ),
+      subcatsCountLabel: labels[subcatsCountKey].replace("{count}", String(subcats.length)),
+      pagesCountLabel: labels[pagesCountKey].replace("{count}", String(matching.length)),
     };
   })
   .filter(card => card.totalCount > 0);

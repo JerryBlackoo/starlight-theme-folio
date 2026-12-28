@@ -269,12 +269,16 @@ test("F-013 category disclosure reaches a fourth-level article", async ({ page }
   const article = "/depth-fixture/level-two/level-three/level-four/deep-note/";
   await page.goto("/categories/");
   await choosePalette(page, palette(info));
-  await page.getByRole("link", { name: "Nested samples", exact: true }).click();
+  const nestedCategory = page.getByRole("link", { name: "Nested samples", exact: true });
+  const nestedCard = page.getByRole("article").filter({ has: nestedCategory });
+  const counts = nestedCard.locator(".folio-cat-card__count-line");
+  await expect(counts).toHaveText([/^1\s*subcategory$/, /^1\s*page$/]);
+  await nestedCategory.click();
   await expect(page).toHaveURL(url => url.pathname === "/categories/depth-fixture/");
 
   const main = page.locator("[data-folio-cat-root]");
   await expect(main.getByRole("heading", { level: 1, name: "Nested samples" })).toBeVisible();
-  await expect(main.locator(".folio-cat-total")).toHaveText(/^1 /);
+  await expect(main.locator(".folio-cat-total")).toHaveText("1 page");
   const branches = main.locator("details[data-folio-cat-branch]");
   const openBranches = main.locator("details[data-folio-cat-branch][open]");
   const articleLink = main.locator(`a[href="${article}"]`);
@@ -299,7 +303,7 @@ test("F-013 category disclosure reaches a fourth-level article", async ({ page }
   await main.getByRole("link", { name: "Leaf collection", exact: true }).click();
   await expect(page).toHaveURL(url => url.pathname === leaf);
   await expect(main.getByRole("heading", { level: 1, name: "Leaf collection" })).toBeVisible();
-  await expect(main.locator(".folio-cat-total")).toHaveText(/^1 /);
+  await expect(main.locator(".folio-cat-total")).toHaveText("1 page");
   await expect(branches).toHaveCount(0);
   await expect(articleLink).toBeVisible();
   await capture(page, info, "INTEGRATED-STUDY", "categories-deep-leaf", { fullPage: false });

@@ -157,10 +157,9 @@ const leafRowItems: PostRowItem[] = allDocs
     return isAncestorOrSelf(cata, resolveCategoryFromId(tree, strippedId, contentPrefix).path);
   })
   .map(toPostRow);
-const totalPagesLabel = labels["folio.categories.pagesCount"].replace(
-  "{count}",
-  String(leafRowItems.length)
-);
+const pagesCountKey =
+  leafRowItems.length === 1 ? "folio.categories.pagesCountOne" : "folio.categories.pagesCount";
+const totalPagesLabel = labels[pagesCountKey].replace("{count}", String(leafRowItems.length));
 ---
 
 <StarlightPage
