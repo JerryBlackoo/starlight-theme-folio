@@ -142,6 +142,29 @@ async function visibleDarkChoice(page) {
   return null;
 }
 
+async function associatedPaletteTrigger(page) {
+  const selector = ':is(button, [role="button"])[aria-controls]';
+  const candidates = page.locator(selector).filter({ visible: true });
+  const matches = await candidates.evaluateAll(controls => {
+    return controls.flatMap(control => {
+      const id = control.getAttribute("aria-controls");
+      if (!id || /\s/.test(id)) return [];
+      const target = document.getElementById(id);
+      const text = target?.textContent ?? "";
+      return text.includes("外观与阅读设置") &&
+        text.includes("背景色") &&
+        text.includes("深色")
+        ? [CSS.escape(id)]
+        : [];
+    });
+  });
+  if (matches.length !== 1) return null;
+  const trigger = page
+    .locator(`${selector}[aria-controls="${matches[0]}"]`)
+    .filter({ visible: true });
+  return (await trigger.count()) === 1 ? trigger : null;
+}
+
 async function selectDarkTheme(page) {
   let choice = await visibleDarkChoice(page);
   if (!choice) {
@@ -159,8 +182,9 @@ async function selectDarkTheme(page) {
       "Appearance and reading settings",
     ];
     const name = new RegExp("^(?:" + paletteNames.join("|") + ")$", "i");
-    const trigger = page.getByRole("button", { name }).filter({ visible: true });
-    if ((await trigger.count()) !== 1) return "palette_not_observed";
+    const named = page.getByRole("button", { name }).filter({ visible: true });
+    const trigger = (await named.count()) === 1 ? named : await associatedPaletteTrigger(page);
+    if (!trigger) return "palette_not_observed";
     await trigger.click();
     choice = await visibleDarkChoice(page);
   }
@@ -173,6 +197,28 @@ async function selectDarkTheme(page) {
   }
   await page.keyboard.press("Escape");
   return "dark_selected";
+}
+
+async function selectDarkForMobile(page) {
+  const mobile = await selectDarkTheme(page);
+  if (!["palette_not_observed", "dark_choice_not_observed"].includes(mobile)) {
+    return { status: mobile, paletteViewportWidth: viewport.width };
+  }
+
+  await page.keyboard.press("Escape");
+  const wide = { width: 1440, height: 900 };
+  let selected;
+  try {
+    await page.setViewportSize(wide);
+    selected = await selectDarkTheme(page);
+  } finally {
+    await page.setViewportSize(viewport);
+  }
+  if (selected === "dark_selected") {
+    const retained = await page.evaluate(() => document.documentElement.dataset.theme === "dark");
+    if (!retained) selected = "dark_not_retained_at_mobile_width";
+  }
+  return { status: selected, paletteViewportWidth: wide.width };
 }
 
 async function focusPredecessor(page) {
@@ -291,6 +337,7 @@ async function observeTag(browser, colorScheme) {
   const documentReceipts = [];
   let step = "open_index";
   let themeSelection = "default";
+  let paletteViewportWidth = null;
   try {
     await routeReadOnly(context, documentReceipts);
     const page = await context.newPage();
@@ -301,7 +348,9 @@ async function observeTag(browser, colorScheme) {
     }
     if (colorScheme === "dark") {
       try {
-        themeSelection = await selectDarkTheme(page);
+        const selected = await selectDarkForMobile(page);
+        themeSelection = selected.status;
+        paletteViewportWidth = selected.paletteViewportWidth;
       } catch (error) {
         themeSelection = error.name;
       }
@@ -349,6 +398,7 @@ async function observeTag(browser, colorScheme) {
       colorScheme,
       themeSelection,
       status: "observed",
+      paletteViewportWidth,
       frames,
       documentReceipts,
       returnLink,
