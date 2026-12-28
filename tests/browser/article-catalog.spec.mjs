@@ -557,7 +557,8 @@ test("opening a drawer link in a new tab preserves the current drawer", async ({
   ]);
   try {
     await expect(newTab).toHaveURL(url => url.pathname === destination);
-    await expect(newTab.getByRole("heading", { name: "Reading sample", exact: true })).toBeVisible();
+    const heading = newTab.getByRole("heading", { name: "Reading sample", exact: true });
+    await expect(heading).toBeVisible();
   } finally {
     await newTab.close();
   }
