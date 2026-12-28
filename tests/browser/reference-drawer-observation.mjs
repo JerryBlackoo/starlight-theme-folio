@@ -306,7 +306,7 @@ async function observeHeaderTitle(page, observations) {
   return { status: measured ? "observed" : "title_unverified", palette };
 }
 
-async function observeHeaderHome(page, observations) {
+async function observeHeaderHome(page, observations, palettes = ["gray", "dark"]) {
   const html = page.locator("html");
   const title = page.locator("a.site-title").filter({ visible: true });
   const matchesHome = () =>
@@ -337,23 +337,30 @@ async function observeHeaderHome(page, observations) {
     });
   };
 
-  for (const palette of ["gray", "dark"]) {
+  for (const palette of palettes) {
     if (palette === "dark") {
+      if (homeHistory) step = "dark-select";
       const selected = await selectDarkForDrawerTouch(page);
       if (selected !== "dark_selected") return { status: "dark_palette_unverified", selected };
     }
     for (const width of [320, 390]) {
+      const mark = phase => {
+        if (homeHistory) step = palette + "-" + width + "-" + phase;
+      };
+      mark("set-viewport");
       await page.setViewportSize({ width, height: 844 });
       if ((await title.count()) !== 1 || !(await matchesHome())) {
         return { status: "home_title_unverified", width, palette };
       }
       let tabs;
       if (homeHistory) {
+        mark("reload-reading");
         const reloaded = await page.reload({ waitUntil: "domcontentloaded" });
         if (!reloaded?.ok() || page.url() !== reference.href) {
           return { status: "reading_reload_unverified", width, palette };
         }
         await title.waitFor();
+        mark("focus-title-with-tab");
         tabs = await reachTitle();
         if (tabs === null || tabs === 0) {
           return { status: "home_title_tab_unverified", width, palette, tabs };
@@ -365,11 +372,14 @@ async function observeHeaderHome(page, observations) {
         }
       }
       await capture("reading-focused", width, palette, homeHistory ? { tabs } : undefined);
+      mark("open-home");
       await page.keyboard.press("Enter");
       await page.waitForURL(home.href, { waitUntil: "domcontentloaded" });
+      mark("wait-for-home-content");
       await page.locator("main").waitFor();
       await capture("home-open", width, palette);
 
+      mark("return-to-reading");
       await page.goBack({ waitUntil: "domcontentloaded" });
       await page.waitForURL(reference.href, { waitUntil: "domcontentloaded" });
       await title.waitFor();
@@ -382,6 +392,7 @@ async function observeHeaderHome(page, observations) {
           return document.activeElement === document.body ? "body" : "other";
         });
         await capture("reading-back", width, palette, { returnedFocus });
+        mark("refocus-title-after-back");
         const returnTabs = await reachTitle();
         if (returnTabs === null) {
           return { status: "restored_title_tab_unverified", width, palette, returnedFocus };
@@ -519,7 +530,21 @@ try {
     paletteSelection = result.palette ?? null;
   } else if (response?.ok() && atReference && homeScenario) {
     step = "activate-reading-title-home";
-    result = await observeHeaderHome(page, observations);
+    result = await observeHeaderHome(page, observations, homeHistory ? ["gray"] : undefined);
+    if (homeHistory && result.status === "observed") {
+      step = "dark-open-fresh-reading-page";
+      const darkPage = await context.newPage();
+      darkPage.setDefaultTimeout(8000);
+      const loaded = await darkPage.goto(reference.href, {
+        waitUntil: "domcontentloaded",
+        timeout: 15000,
+      });
+      if (loaded?.ok() && darkPage.url() === reference.href) {
+        result = await observeHeaderHome(darkPage, observations, ["dark"]);
+      } else {
+        result = { status: "dark_reading_unverified", httpStatus: loaded?.status() ?? null };
+      }
+    }
   } else if (response?.ok() && atReference && focusScenario) {
     step = "focus-title-with-tab";
     result = await observeHeaderFocus(page, observations);

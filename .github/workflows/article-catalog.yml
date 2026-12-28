@@ -434,6 +434,7 @@ jobs:
                     (returnTabs === 0 && returnedFocus !== "title")) {
                   throw Error("Invalid masthead Home history receipt for " + data.project);
                 }
+                console.log("Candidate masthead Home history: " + JSON.stringify(mastheadHistory));
               }
               let touchInput;
               if (Object.hasOwn(drawerTouchRoutes, phase)) {
