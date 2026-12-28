@@ -10,6 +10,7 @@ on:
       - "packages/starlight-theme-folio/components/Sidebar.astro"
       - "tests/browser/article-catalog.spec.mjs"
       - "tests/browser/article-empty.spec.mjs"
+      - "tests/browser/reference-drawer-observation.mjs"
       - ".github/workflows/article-catalog.yml"
   workflow_dispatch:
 
@@ -71,6 +72,10 @@ jobs:
         shell: bash
         run: |
           requested="$(git -C "$FOLIO_ARTICLE_SCENARIO_CHECKOUT" show -s --format='%(trailers:key=Folio-Review-Viewport-PNG,valueonly)' HEAD)"
+          reference="$(git -C "$FOLIO_ARTICLE_SCENARIO_CHECKOUT" show -s --format='%(trailers:key=Folio-Reference-Observation,valueonly)' HEAD)"
+          if [[ "$reference" == drawer-footer ]]; then
+            echo "reference_review=drawer-footer" >> "$GITHUB_OUTPUT"
+          fi
           case "$requested" in
             yes) echo "viewport_review=populated" >> "$GITHUB_OUTPUT" ;;
             empty) echo "viewport_review=empty" >> "$GITHUB_OUTPUT" ;;
@@ -430,12 +435,20 @@ jobs:
             }
           }
           NODE
+      - name: Observe public reference drawer without publishing source captures
+        if: matrix.fixture == 'populated' && steps.review_request.outputs.reference_review == 'drawer-footer'
+        working-directory: harness
+        shell: bash
+        run: |
+          cp ../application/tests/browser/reference-drawer-observation.mjs ./
+          bun ./reference-drawer-observation.mjs
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: folio-article-catalog-${{ matrix.fixture }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: |
             ${{ runner.temp }}/article-catalog/source.txt
+            ${{ runner.temp }}/article-catalog/reference-drawer-observation.json
             ${{ runner.temp }}/article-catalog/results.json
             ${{ runner.temp }}/article-catalog/article-capture-matrix.json
             ${{ runner.temp }}/article-catalog/tests/*/F014-ARTICLES-*.json
