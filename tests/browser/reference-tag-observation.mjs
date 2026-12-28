@@ -6,8 +6,19 @@ import { chromium } from "@playwright/test";
 const index = new URL("https://bu.cnies.org/tags/");
 const detail = new URL("线性代数/", index);
 const detailAlias = new URL(detail.href.slice(0, -1));
+const indexAlias = new URL(index.href.slice(0, -1));
 const allowedDetails = [detail.href, detailAlias.href];
-const documentPaths = new Set([index.pathname, detail.pathname, detailAlias.pathname]);
+const allowedIndexes = [index.href, indexAlias.href];
+const canonicalDestinations = new Map([
+  [detailAlias.href, detail.href],
+  [indexAlias.href, index.href],
+]);
+const documentPaths = new Set([
+  index.pathname,
+  indexAlias.pathname,
+  detail.pathname,
+  detailAlias.pathname,
+]);
 const tagLinks = "main a[href]:not([download])";
 const viewport = { width: 390, height: 844 };
 
@@ -97,17 +108,18 @@ async function routeReadOnly(context, documentReceipts) {
     }
     const location = response.headers().location;
     if (response.status() >= 300 && response.status() < 400 && location) {
+      const canonical = canonicalDestinations.get(url.href);
       const isCanonicalRedirect =
         kind === "document" &&
-        url.href === detailAlias.href &&
+        canonical &&
         URL.canParse(location, url) &&
-        new URL(location, url).href === detail.href;
+        new URL(location, url).href === canonical;
       if (!isCanonicalRedirect) return route.abort("blockedbyclient");
       // Chromium may skip route handlers after HTTP redirects. Start a fresh request instead.
       return route.fulfill({
         status: 200,
         contentType: "text/html; charset=utf-8",
-        headers: { refresh: `0; url=${detail.href}`, "cache-control": "no-store" },
+        headers: { refresh: `0; url=${canonical}`, "cache-control": "no-store" },
         body: "",
       });
     }
@@ -196,6 +208,73 @@ async function waitForDetail(page) {
   await heading.waitFor();
 }
 
+async function observeDetailReturnLink(page) {
+  const frames = [];
+  let step = "reopen_tag";
+  try {
+    const control = await focusPredecessor(page);
+    if (!control.positioned) return { status: "tag_predecessor_unavailable" };
+    await page.keyboard.press("Tab");
+    const tagFocused = await page.evaluate(hrefs => {
+      return hrefs.includes(document.activeElement?.href);
+    }, allowedDetails);
+    if (!tagFocused) return { status: "tag_not_focused" };
+    await page.keyboard.press("Enter");
+    await waitForDetail(page);
+
+    step = "find_return_link";
+    const changeTag = page
+      .locator("main")
+      .getByRole("link", { name: "换个标签", exact: true })
+      .filter({ visible: true });
+    if ((await changeTag.count()) !== 1) return { status: "return_link_not_observed" };
+    const knownIndex = await changeTag.evaluate((link, hrefs) => {
+      return hrefs.includes(link.href) && !link.hasAttribute("download");
+    }, allowedIndexes);
+    if (!knownIndex) return { status: "return_destination_unverified" };
+
+    step = "focus_return_link";
+    const prepared = await page.locator("main a[href]").evaluateAll(anchors => {
+      const first = anchors.find(link => {
+        return (
+          link.origin === location.origin &&
+          link.pathname.startsWith("/posts/") &&
+          link.tabIndex >= 0 &&
+          link.getClientRects().length > 0 &&
+          getComputedStyle(link).visibility === "visible" &&
+          !link.closest("[inert]")
+        );
+      });
+      first?.focus();
+      return Boolean(first && first === document.activeElement);
+    });
+    if (!prepared) return { status: "article_link_not_focused" };
+    await page.keyboard.press("Shift+Tab");
+    const focus = await changeTag.evaluate((link, hrefs) => {
+      return {
+        active: link === document.activeElement && hrefs.includes(link.href),
+        focusVisible: link.matches(":focus-visible"),
+      };
+    }, allowedIndexes);
+    if (!focus.active) return { status: "return_link_not_focused", focus };
+    frames.push(await capture(page, "detail_return_focused"));
+
+    step = "return_via_link";
+    await page.keyboard.press("Enter");
+    await page.waitForURL(index.href, { waitUntil: "domcontentloaded" });
+    await page.locator("main").waitFor();
+    frames.push(await capture(page, "returned_via_link"));
+
+    step = "back_to_detail";
+    await page.goBack({ waitUntil: "domcontentloaded" });
+    await waitForDetail(page);
+    frames.push(await capture(page, "detail_by_history"));
+    return { status: "observed", focus, frames };
+  } catch (error) {
+    return { status: "incomplete", step, error: error.name, frames };
+  }
+}
+
 async function observeTag(browser, colorScheme) {
   const context = await browser.newContext({
     viewport,
@@ -265,7 +344,8 @@ async function observeTag(browser, colorScheme) {
     await page.waitForURL(index.href, { waitUntil: "domcontentloaded" });
     await page.locator("main").waitFor();
     frames.push(await capture(page, "returned"));
-    return { colorScheme, themeSelection, status: "observed", frames, documentReceipts };
+    const returnLink = await observeDetailReturnLink(page);
+    return { colorScheme, themeSelection, status: "observed", frames, documentReceipts, returnLink };
   } catch (error) {
     return { colorScheme, themeSelection, status: "incomplete", step, error: error.name, frames };
   } finally {
@@ -294,6 +374,7 @@ await writeFile(
       source: index.href,
       tagRoute: detail.pathname,
       tagLinkAlias: detailAlias.pathname,
+      tagIndexAlias: indexAlias.pathname,
       canonicalRedirect: "only verified alias; fresh browser navigation",
       candidateCommit: process.env.FOLIO_REFERENCE_TAG_COMMIT,
       probeSha256: sourceHash,
