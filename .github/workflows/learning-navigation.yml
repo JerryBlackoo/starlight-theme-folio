@@ -6,6 +6,7 @@ on:
       - "astro.config.mjs"
       - "src/config/learning-navigation.mjs"
       - "src/styles/learning-navigation.css"
+      - "packages/starlight-theme-folio/components/Header.astro"
       - "tests/browser/learning-navigation.spec.mjs"
       - "docs/develop/learning-site-navigation*"
       - ".github/workflows/learning-navigation.yml"
