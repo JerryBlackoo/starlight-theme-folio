@@ -42,7 +42,11 @@ jobs:
         run: |
           mkdir "$INTEGRATION_REPORT"
           bun install --frozen-lockfile
-          bun run format:check
+          if ! bun run format:check; then
+            bunx --no-install prettier tests/browser/reference-tag-observation.mjs |
+              diff -u tests/browser/reference-tag-observation.mjs - || true
+            exit 1
+          fi
           bun run lint
           bun run check
           bun run check:docs
