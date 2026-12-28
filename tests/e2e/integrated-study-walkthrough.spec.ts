@@ -247,12 +247,23 @@ test("F-013 category disclosure retains article links", async ({ page }, info) =
   await verify(false, "categories-collapsed");
   await page.reload();
   await verify(false, "categories-reloaded");
-  await expand.click();
-  await branches.locator('a[href="/fixtures/reading/"]').click();
+  await expand.press("Enter");
+  const readingLink = branches.locator('a[href="/fixtures/reading/"]');
+  await expect(readingLink).toBeVisible();
+  await readingLink.focus();
+  await expect(readingLink).toBeFocused();
+  await capture(page, info, "INTEGRATED-STUDY", "categories-disclosed-focused", {
+    fullPage: false,
+  });
+  await page.keyboard.press("Enter");
   await expect(page).toHaveURL(url => url.pathname === "/fixtures/reading/");
   await expect(page.getByRole("heading", { level: 1, name: "Reading sample" })).toBeVisible();
+  await capture(page, info, "INTEGRATED-STUDY", "categories-disclosed-opened", { fullPage: false });
 
   await page.goBack();
+  await expect(page).toHaveURL(url => url.pathname === "/categories/fixtures/");
+  await expect(main.getByRole("heading", { level: 1, name: "Synthetic samples" })).toBeVisible();
+  await capture(page, info, "INTEGRATED-STUDY", "categories-disclosed-back", { fullPage: false });
   await main.getByRole("link", { name: "Reading samples", exact: true }).click();
   await expect(page).toHaveURL(url => url.pathname === "/categories/fixtures/reading/");
   await expect(main.getByRole("heading", { level: 1, name: "Reading samples" })).toBeVisible();

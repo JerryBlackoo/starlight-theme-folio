@@ -95,6 +95,7 @@ jobs:
             keyboard-posts) scenario=(posts) ;;
             keyboard-category) scenario=(category) ;;
             keyboard-category-dark) scenario=(category-dark) ;;
+            keyboard-category-article) scenario=(category-article) ;;
             keyboard-category-deep) scenario=(category-deep) ;;
             keyboard-category-deep-dark) scenario=(category-deep-dark) ;;
             *) exit 0 ;;
@@ -160,6 +161,9 @@ jobs:
             "categories-collapsed": "/categories/fixtures/",
             "categories-expanded": "/categories/fixtures/",
             "categories-reloaded": "/categories/fixtures/",
+            "categories-disclosed-focused": "/categories/fixtures/",
+            "categories-disclosed-opened": "/fixtures/reading/",
+            "categories-disclosed-back": "/categories/fixtures/",
             "categories-empty-direct": "/categories/fixtures/empty-sample/",
             "categories-deep-collapsed": "/categories/depth-fixture/",
             "categories-deep-expanded": "/categories/depth-fixture/",
@@ -292,6 +296,9 @@ jobs:
           const deepPhases = [
             "categories-deep-direct", "categories-deep-reloaded", "categories-deep-parent", "categories-deep-back"
           ];
+          const disclosedArticlePhases = [
+            "categories-disclosed-focused", "categories-disclosed-opened", "categories-disclosed-back"
+          ];
           const assignmentPhases = [
             "categories-assigned-card", "categories-assigned-leaf", "categories-unassigned-note"
           ];
@@ -303,7 +310,7 @@ jobs:
             const scale = Math.min(320 / profile.width, 260 / profile.height);
             const width = Math.round(profile.width * scale);
             const height = Math.round(profile.height * scale);
-            for (const [surface, phases] of [["category", categoryPhases], ["assignment", assignmentPhases], ["membership", membershipPhases], ["deep", deepPhases]]) {
+            for (const [surface, phases] of [["category", categoryPhases], ["assignment", assignmentPhases], ["membership", membershipPhases], ["deep", deepPhases], ["disclosed", disclosedArticlePhases]]) {
               const panels = await Promise.all(phases.map(async (phase, index) => {
                 const capture = captures.get(project + "/" + phase);
                 const original = path.join(tests, capture.screenshot);
@@ -339,10 +346,12 @@ jobs:
             ${{ env.INTEGRATION_REPORT }}/assignment-review-*.jpg
             ${{ env.INTEGRATION_REPORT }}/membership-review-*.jpg
             ${{ env.INTEGRATION_REPORT }}/deep-review-*.jpg
+            ${{ env.INTEGRATION_REPORT }}/disclosed-review-*.jpg
             ${{ env.INTEGRATION_REPORT }}/reference-tag-observation.json
             ${{ env.INTEGRATION_REPORT }}/reference-archive-observation.json
             ${{ env.INTEGRATION_REPORT }}/reference-category-observation.json
             ${{ env.INTEGRATION_REPORT }}/reference-category-deep-observation.json
+            ${{ env.INTEGRATION_REPORT }}/reference-category-article-observation.json
             ${{ env.INTEGRATION_REPORT }}/reference-posts-observation.json
             ${{ env.INTEGRATION_REPORT }}/tests/*/INTEGRATED-STUDY-*.png
             ${{ env.INTEGRATION_REPORT }}/tests/*/INTEGRATED-STUDY-*.json
