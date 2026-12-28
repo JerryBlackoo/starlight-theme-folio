@@ -170,6 +170,8 @@ GitHub 托管 Chromium 在 390 × 844 模拟手机视口中实测参考站[标�
 
 主题注入分类路由前会先校验完整的规范化路径。两个根分类或同一父项下的两个子分类若归一化为同一路径，配置校验会报出冲突并列明两个原路径。测试确认不同父项下的同名子分类保留各自的规范化索引路径。GitHub 托管运行通过三个分类索引回归和 17 个现有浏览器场景，原有四种配置及其归类、空类、层级和标题证据可复演。公开参考的多归属或原图对照继续按原门槛验收。 [路由校验 CI](https://github.com/JerryBlackoo/starlight-theme-folio/actions/runs/52294580492) · [合成浏览器工件](https://github.com/JerryBlackoo/starlight-theme-folio/actions/runs/52294580492/artifacts/18050925060)
 
+后续托管作业还对故意冲突的 Astro 配置实测构建失败，日志明确指出 `Exam Notes` 和 `exam_notes` 均指向 `exam-notes`。同一作业使用有效的合成配置生成 49 个页面，通过 3 项 Bun 测试和 17 项浏览器测试。证据工件内含 `category-route-rejection.txt`。 [构建回归 CI](https://github.com/JerryBlackoo/starlight-theme-folio/actions/runs/52297273531) · [诊断和合成截图工件](https://github.com/JerryBlackoo/starlight-theme-folio/actions/runs/52297273531/artifacts/18050796828)
+
 ## 首页、导航与检索
 
 | 功能与任务 | 路由或拟议测试环境 | 参考状态 | 证据 | 观察或待执行检查 | 后备方案 |

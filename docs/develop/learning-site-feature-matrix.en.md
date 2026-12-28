@@ -170,6 +170,8 @@ The later original fixture contains one note in the configured `others` category
 
 The theme validates full normalized category paths before injecting category routes. Two root paths or two siblings that normalize to the same route trigger an error identifying both configured paths. The tests also confirm that children with the same local slug under different parents retain distinct normalized paths in the category index. The hosted run passed three category-index regressions and the 17 existing browser scenarios. The original fixtures continue to cover assignment, empty and deep branches, and wrapped card titles across four configurations. This check does not add reference or cross-listing evidence. [Route validation CI](https://github.com/JerryBlackoo/starlight-theme-folio/actions/runs/52294580492) · [Synthetic browser artifact](https://github.com/JerryBlackoo/starlight-theme-folio/actions/runs/52294580492/artifacts/18050925060)
 
+A follow-up hosted job also ran an Astro build with deliberately conflicting configuration and confirmed the expected rejection. The diagnostic identifies `Exam Notes` and `exam_notes` as inputs for the same `exam-notes` route. In the same job the valid synthetic configuration built 49 pages, with three Bun tests and 17 browser tests passing. The evidence artifact includes `category-route-rejection.txt`. [Build regression CI](https://github.com/JerryBlackoo/starlight-theme-folio/actions/runs/52297273531) · [Diagnostic and synthetic screenshot artifact](https://github.com/JerryBlackoo/starlight-theme-folio/actions/runs/52297273531/artifacts/18050796828)
+
 ## Home, navigation and search
 
 | Feature and issue | Route or proposed test setup | Reference status | Evidence | Observation or test to run | Fallback |
