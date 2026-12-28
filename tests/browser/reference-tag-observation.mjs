@@ -11,6 +11,8 @@ const graduate = new URL("/categories/graduate-entrance/", index);
 const graduateAlias = new URL(graduate.href.slice(0, -1));
 const computerCategory = new URL("408/", graduate);
 const mindmapCategory = new URL("mindmap/", computerCategory);
+const mindmapCategoryAlias = new URL(mindmapCategory.href.slice(0, -1));
+const allowedMindmapParents = [mindmapCategory.href, mindmapCategoryAlias.href];
 const organizationCategory = new URL("computer-organization/", mindmapCategory);
 const archiveDark = process.argv[2] === "archives-dark";
 const archiveUndated = process.argv[2] === "archives-undated";
@@ -40,6 +42,7 @@ const canonicalDestinations = new Map([
   [indexAlias.href, index.href],
   [articleAlias.href, article.href],
   [graduateAlias.href, graduate.href],
+  [mindmapCategoryAlias.href, mindmapCategory.href],
 ]);
 const tagDocumentPaths = [
   home.pathname,
@@ -55,7 +58,9 @@ const tagDocumentPaths = [
 const documentPaths = new Set(
   [
     observeCategory ? [computerCategory.pathname] : null,
-    observeCategoryDeep ? [mindmapCategory.pathname, organizationCategory.pathname] : null,
+    observeCategoryDeep
+      ? [mindmapCategory.pathname, mindmapCategoryAlias.pathname, organizationCategory.pathname]
+      : null,
     observePosts ? [posts.pathname, graduate.pathname, graduateAlias.pathname] : null,
     observeArchives ? [archive.pathname, article.pathname, articleAlias.pathname] : null,
   ].find(Boolean) ?? tagDocumentPaths
@@ -1153,6 +1158,7 @@ async function observeDeepCategory(browser, dimensions) {
   const frames = [];
   const documentReceipts = [];
   let step = "open_deep_category";
+  let parentSignals;
   try {
     await routeReadOnly(context, documentReceipts);
     const page = await context.newPage();
@@ -1175,17 +1181,49 @@ async function observeDeepCategory(browser, dimensions) {
     await leafHeading.waitFor();
     frames.push(await captureCategory(page, "deep_direct"));
 
+    step = "reload_deep_category";
+    const reloaded = await page.reload({ waitUntil: "domcontentloaded" });
+    await leafHeading.waitFor();
+    frames.push(await captureCategory(page, "deep_reloaded"));
+    if (!reloaded?.ok()) {
+      return { status: "reload_unverified", dimensions, frames, documentReceipts };
+    }
+
     step = "follow_parent_breadcrumb";
-    const parentLink = main.getByRole("link", { name: "思维导图", exact: true });
-    if ((await parentLink.count()) !== 1) {
-      return { status: "parent_breadcrumb_unverified", dimensions, frames, documentReceipts };
+    const parentLinks = page.getByRole("link", { name: "思维导图", exact: true }).filter({
+      visible: true,
+    });
+    const candidates = await parentLinks.evaluateAll(
+      (links, allowed) =>
+        links.map(link => ({
+          allowed: allowed.includes(link.href),
+          navigation: Boolean(link.closest('nav, [role="navigation"]')),
+        })),
+      allowedMindmapParents
+    );
+    const matches = candidates
+      .map((candidate, index) => ({ ...candidate, index }))
+      .filter(candidate => candidate.allowed);
+    const navigationMatches = matches.filter(candidate => candidate.navigation);
+    const target = navigationMatches.length === 1 ? navigationMatches : matches;
+    parentSignals = {
+      visibleNameMatches: candidates.length,
+      allowedTargetMatches: matches.length,
+      navigationTargetMatches: navigationMatches.length,
+    };
+    if (target.length !== 1) {
+      return {
+        status: "parent_link_unverified",
+        dimensions,
+        parentSignals,
+        frames,
+        documentReceipts,
+      };
     }
-    const href = await parentLink.evaluate(link => link.href);
-    if (href !== mindmapCategory.href) {
-      return { status: "parent_breadcrumb_unverified", dimensions, frames, documentReceipts };
-    }
-    await parentLink.click();
-    await page.waitForURL(mindmapCategory.href, { waitUntil: "domcontentloaded" });
+    await parentLinks.nth(target[0].index).click();
+    await page.waitForURL(url => allowedMindmapParents.includes(url.href), {
+      waitUntil: "domcontentloaded",
+    });
     await parentHeading.waitFor();
     frames.push(await captureCategory(page, "deep_parent"));
 
@@ -1195,18 +1233,17 @@ async function observeDeepCategory(browser, dimensions) {
     await leafHeading.waitFor();
     frames.push(await captureCategory(page, "deep_back"));
 
-    step = "reload_deep_category";
-    const reloaded = await page.reload({ waitUntil: "domcontentloaded" });
-    await leafHeading.waitFor();
-    frames.push(await captureCategory(page, "deep_reloaded"));
+    return { status: "observed", dimensions, parentSignals, frames, documentReceipts };
+  } catch (error) {
     return {
-      status: reloaded?.ok() ? "observed" : "reload_unverified",
+      status: "incomplete",
       dimensions,
+      step,
+      error: error.name,
+      parentSignals,
       frames,
       documentReceipts,
     };
-  } catch (error) {
-    return { status: "incomplete", dimensions, step, error: error.name, frames, documentReceipts };
   } finally {
     await context.close();
   }
