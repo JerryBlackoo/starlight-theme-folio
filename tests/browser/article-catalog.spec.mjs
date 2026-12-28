@@ -638,6 +638,19 @@ test("touch toggles the drawer and follows a same-tab sidebar link", async ({ pa
   await expect(page.getByRole("heading", { name: "Reading sample", exact: true })).toBeVisible();
   await expect.poll(() => pointerTypes).toEqual(["touch", "touch", "touch", "touch"]);
   await frame("drawer-touch-destination");
+
+  await page.goBack();
+  await assertDrawer(origin, false);
+  await expect(
+    page.getByRole("heading", { name: "Undated reading note", exact: true })
+  ).toBeVisible();
+  await frame("drawer-touch-back");
+
+  await page.goForward();
+  await assertDrawer(destination, false);
+  await expect(page.getByRole("heading", { name: "Reading sample", exact: true })).toBeVisible();
+  await frame("drawer-touch-forward");
+
   const browser = page.context().browser();
   expect(browser).not.toBeNull();
   await writeFile(

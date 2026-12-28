@@ -311,6 +311,8 @@ jobs:
             "drawer-touch-open": /^\/fixtures\/catalog-undated\/$/,
             "drawer-touch-closed": /^\/fixtures\/catalog-undated\/$/,
             "drawer-touch-destination": /^\/fixtures\/reading\/$/,
+            "drawer-touch-back": /^\/fixtures\/catalog-undated\/$/,
+            "drawer-touch-forward": /^\/fixtures\/reading\/$/,
           };
           const compactRoutes = {
             ...Object.fromEntries(
@@ -570,6 +572,7 @@ jobs:
             "drawer-touch": [
               "drawer-touch-start", "drawer-touch-open",
               "drawer-touch-closed", "drawer-touch-destination",
+              "drawer-touch-back", "drawer-touch-forward",
             ],
             tags: [
               "tags-keyboard-index",
