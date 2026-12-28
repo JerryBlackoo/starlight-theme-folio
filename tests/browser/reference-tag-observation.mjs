@@ -550,7 +550,9 @@ async function observeAlternateTag(page) {
       (link, hrefs) => hrefs.includes(link.href) && !link.hasAttribute("download"),
       allowedAlternates
     );
-    if (!knownAlternate) return { status: "alternate_destination_unverified", indexControls, frames };
+    if (!knownAlternate) {
+      return { status: "alternate_destination_unverified", indexControls, frames };
+    }
     await tag.press("Enter");
     await page.waitForURL(alternate.href, { waitUntil: "domcontentloaded" });
     await page.locator("main").getByRole("heading", { level: 1, name: /高等数学/ }).waitFor();
@@ -664,7 +666,8 @@ async function observeTag(browser, colorScheme) {
     frames.push(await capture(page, "returned"));
     const returnLink = await observeDetailReturnLink(page);
     const articlePath = returnLink.status === "observed" ? await observeTagArticle(page) : null;
-    const alternateTag = articlePath?.status === "observed" ? await observeAlternateTag(page) : null;
+    const alternateTag =
+      articlePath?.status === "observed" ? await observeAlternateTag(page) : null;
     return {
       colorScheme,
       themeSelection,
