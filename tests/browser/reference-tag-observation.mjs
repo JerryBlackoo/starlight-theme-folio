@@ -19,7 +19,8 @@ const archiveUndated = process.argv[2] === "archives-undated";
 const observeArchives = process.argv[2] === "archives" || archiveDark || archiveUndated;
 const observePosts = process.argv[2] === "posts";
 const categoryDark = process.argv[2] === "category-dark";
-const observeCategoryDeep = process.argv[2] === "category-deep";
+const deepDark = process.argv[2] === "category-deep-dark";
+const observeCategoryDeep = process.argv[2] === "category-deep" || deepDark;
 const observeCategory = process.argv[2] === "category" || categoryDark;
 const detail = new URL("线性代数/", index);
 const article = new URL(
@@ -1159,6 +1160,7 @@ async function observeDeepCategory(browser, dimensions) {
   const documentReceipts = [];
   let step = "open_deep_category";
   let parentSignals;
+  let paletteSelection = "default_palette";
   try {
     await routeReadOnly(context, documentReceipts);
     const page = await context.newPage();
@@ -1179,6 +1181,18 @@ async function observeDeepCategory(browser, dimensions) {
     });
     const parentHeading = main.getByRole("heading", { level: 1, name: "思维导图", exact: true });
     await leafHeading.waitFor();
+    if (deepDark) {
+      step = "select_deep_category_dark_palette";
+      paletteSelection = await selectDarkTheme(page);
+      if (paletteSelection !== "dark_selected") {
+        return {
+          status: "dark_palette_unverified",
+          dimensions,
+          paletteSelection,
+          documentReceipts,
+        };
+      }
+    }
     frames.push(await captureCategory(page, "deep_direct"));
 
     step = "reload_deep_category";
@@ -1233,7 +1247,15 @@ async function observeDeepCategory(browser, dimensions) {
     await leafHeading.waitFor();
     frames.push(await captureCategory(page, "deep_back"));
 
-    return { status: "observed", dimensions, parentSignals, frames, documentReceipts };
+    const darkRetained = !deepDark || frames.every(frame => frame.actualTheme === "dark");
+    return {
+      status: darkRetained ? "observed" : "dark_palette_not_preserved",
+      dimensions,
+      paletteSelection,
+      parentSignals,
+      frames,
+      documentReceipts,
+    };
   } catch (error) {
     return {
       status: "incomplete",
@@ -1304,7 +1326,7 @@ await writeFile(
       browser: "chromium",
       browserVersion,
       requestedViewport: viewport,
-      requestedPalette: archiveDark || categoryDark ? "dark" : undefined,
+      requestedPalette: archiveDark || categoryDark || deepDark ? "dark" : undefined,
       archiveScenario: archiveUndated ? "undated" : undefined,
       captures: "ephemeral; only dimensions and hashes are exported",
       evidence,

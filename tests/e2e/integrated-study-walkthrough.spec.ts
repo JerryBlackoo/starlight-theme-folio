@@ -395,6 +395,57 @@ test("F-013 category disclosure reaches a fourth-level article", async ({ page }
   await expect(page.getByRole("heading", { level: 1, name: "Nested study note" })).toBeVisible();
 });
 
+test("F-013 direct deep category keeps its breadcrumb and palette", async ({ page }, info) => {
+  const parent = "/categories/depth-fixture/level-two/level-three/";
+  const leaf = parent + "level-four/";
+  const article = "/depth-fixture/level-two/level-three/level-four/deep-note/";
+  const theme = palette(info);
+  const main = page.locator("[data-folio-cat-root]");
+  const breadcrumb = main.getByRole("navigation", { name: "Breadcrumb" });
+  const current = breadcrumb.locator('[aria-current="page"]');
+  const parentLink = breadcrumb.locator(`a[href="${parent}"]`);
+  const verifyLeaf = async () => {
+    await expect(page).toHaveURL(url => url.pathname === leaf);
+    await expect(main.getByRole("heading", { level: 1, name: "Leaf collection" })).toBeVisible();
+    await expect(current).toHaveAttribute("href", leaf);
+    await expect(parentLink).toHaveCount(1);
+    await expect(parentLink).toBeVisible();
+    await expect(main.locator(`a[href="${article}"]`)).toBeVisible();
+  };
+  const save = async (phase: string) => {
+    await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
+    await expect
+      .poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+      .toBe(true);
+    await capture(page, info, "INTEGRATED-STUDY", `categories-deep-${phase}`, { fullPage: false });
+  };
+
+  const direct = await page.goto(leaf);
+  expect(direct?.ok()).toBe(true);
+  await choosePalette(page, theme);
+  await verifyLeaf();
+  await save("direct");
+
+  const reloaded = await page.reload();
+  expect(reloaded?.ok()).toBe(true);
+  await verifyLeaf();
+  await save("reloaded");
+
+  await parentLink.click();
+  await expect(page).toHaveURL(url => url.pathname === parent);
+  await expect(current).toHaveAttribute("href", parent);
+  await expect(main.getByRole("heading", { level: 1, name: "Notes collection" })).toBeVisible();
+  await expect(main.getByRole("link", { name: "Leaf collection", exact: true })).toHaveAttribute(
+    "href",
+    leaf
+  );
+  await save("parent");
+
+  await page.goBack();
+  await verifyLeaf();
+  await save("back");
+});
+
 test("F-013 category disclosure excludes unassigned notes", async ({ page }, info) => {
   test.skip(process.env.FOLIO_CATEGORY_ASSIGNMENT_FIXTURE !== "1", "Requires assignment fixtures");
   const assigned = "/others/assigned-note/";

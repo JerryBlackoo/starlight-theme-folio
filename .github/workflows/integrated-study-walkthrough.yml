@@ -96,6 +96,7 @@ jobs:
             keyboard-category) scenario=(category) ;;
             keyboard-category-dark) scenario=(category-dark) ;;
             keyboard-category-deep) scenario=(category-deep) ;;
+            keyboard-category-deep-dark) scenario=(category-deep-dark) ;;
             *) exit 0 ;;
           esac
           FOLIO_REFERENCE_TAG_COMMIT="$(git -C ../application rev-parse HEAD)"
@@ -163,6 +164,10 @@ jobs:
             "categories-deep-collapsed": "/categories/depth-fixture/",
             "categories-deep-expanded": "/categories/depth-fixture/",
             "categories-deep-leaf": "/categories/depth-fixture/level-two/level-three/level-four/",
+            "categories-deep-direct": "/categories/depth-fixture/level-two/level-three/level-four/",
+            "categories-deep-reloaded": "/categories/depth-fixture/level-two/level-three/level-four/",
+            "categories-deep-parent": "/categories/depth-fixture/level-two/level-three/",
+            "categories-deep-back": "/categories/depth-fixture/level-two/level-three/level-four/",
             "categories-index-singular": "/categories/",
             "categories-assigned-card": "/categories/",
             "categories-assigned-leaf": "/categories/others/",
@@ -284,6 +289,9 @@ jobs:
             "categories-empty-direct", "categories-deep-collapsed", "categories-deep-expanded",
             "categories-deep-leaf", "categories-index-singular"
           ];
+          const deepPhases = [
+            "categories-deep-direct", "categories-deep-reloaded", "categories-deep-parent", "categories-deep-back"
+          ];
           const assignmentPhases = [
             "categories-assigned-card", "categories-assigned-leaf", "categories-unassigned-note"
           ];
@@ -295,7 +303,7 @@ jobs:
             const scale = Math.min(320 / profile.width, 260 / profile.height);
             const width = Math.round(profile.width * scale);
             const height = Math.round(profile.height * scale);
-            for (const [surface, phases] of [["category", categoryPhases], ["assignment", assignmentPhases], ["membership", membershipPhases]]) {
+            for (const [surface, phases] of [["category", categoryPhases], ["assignment", assignmentPhases], ["membership", membershipPhases], ["deep", deepPhases]]) {
               const panels = await Promise.all(phases.map(async (phase, index) => {
                 const capture = captures.get(project + "/" + phase);
                 const original = path.join(tests, capture.screenshot);
@@ -330,6 +338,7 @@ jobs:
             ${{ env.INTEGRATION_REPORT }}/category-review-*.jpg
             ${{ env.INTEGRATION_REPORT }}/assignment-review-*.jpg
             ${{ env.INTEGRATION_REPORT }}/membership-review-*.jpg
+            ${{ env.INTEGRATION_REPORT }}/deep-review-*.jpg
             ${{ env.INTEGRATION_REPORT }}/reference-tag-observation.json
             ${{ env.INTEGRATION_REPORT }}/reference-archive-observation.json
             ${{ env.INTEGRATION_REPORT }}/reference-category-observation.json
