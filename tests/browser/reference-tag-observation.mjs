@@ -107,26 +107,40 @@ async function routeReadOnly(context) {
   });
 }
 
+async function visibleDarkChoice(page) {
+  const options = { name: "深色", exact: true };
+  const candidates = [
+    page.getByRole("radio", options),
+    page.getByRole("button", options),
+    page.getByRole("option", options),
+    page.getByText("深色", { exact: true }),
+  ];
+  for (const candidate of candidates) {
+    const visible = candidate.filter({ visible: true });
+    if ((await visible.count()) === 1) return visible;
+  }
+  return null;
+}
+
 async function selectDarkTheme(page) {
-  const dark = page.getByRole("radio", { name: "深色", exact: true });
-  const darkButton = page.getByRole("button", { name: "深色", exact: true });
-  const label = page.getByText("深色", { exact: true });
-  const choice = dark.or(darkButton).or(label).filter({ visible: true });
-  if ((await choice.count()) !== 1) {
+  let choice = await visibleDarkChoice(page);
+  if (!choice) {
     const trigger = page
       .getByRole("button", { name: /^(调色盘|打开调色盘|外观与阅读设置)$/ })
       .filter({ visible: true });
     if ((await trigger.count()) !== 1) return "palette_not_observed";
     await trigger.click();
+    choice = await visibleDarkChoice(page);
   }
-  if ((await choice.count()) !== 1) return "dark_choice_not_observed";
+  if (!choice) return "dark_choice_not_observed";
   await choice.click();
   try {
     await page.waitForFunction(() => document.documentElement.dataset.theme === "dark");
-    return "dark_selected";
   } catch {
     return "theme_change_unverified";
   }
+  await page.keyboard.press("Escape");
+  return "dark_selected";
 }
 
 async function focusPredecessor(page) {
@@ -197,7 +211,13 @@ async function observeTag(browser, colorScheme) {
     step = "tab_to_tag";
     const control = await focusPredecessor(page);
     if (!control.positioned) {
-      return { colorScheme, themeSelection, status: "tag_predecessor_unavailable", control, frames };
+      return {
+        colorScheme,
+        themeSelection,
+        status: "tag_predecessor_unavailable",
+        control,
+        frames,
+      };
     }
     await page.keyboard.press("Tab");
     const focused = await capture(page, "tag_focused");
@@ -214,7 +234,9 @@ async function observeTag(browser, colorScheme) {
     step = "reload_detail";
     const reloaded = await page.reload({ waitUntil: "domcontentloaded" });
     await waitForDetail(page);
-    if (!reloaded?.ok()) return { colorScheme, themeSelection, status: "reload_unverified", frames };
+    if (!reloaded?.ok()) {
+      return { colorScheme, themeSelection, status: "reload_unverified", frames };
+    }
     frames.push(await capture(page, "detail_reloaded"));
 
     step = "return_to_index";
