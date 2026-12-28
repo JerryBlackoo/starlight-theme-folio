@@ -206,6 +206,8 @@ Candidate `e35412fb5a5f86af6fae6db9edbdf801a88927e9` opened the public 408 categ
 
 ## Home, navigation and search
 
+[Home fix #111](https://github.com/JerryBlackoo/starlight-theme-folio/pull/111) corrected the spacing between the caption and the study tools link on the JerryBlackoo fork. The hosted browser captured the caption on desktop and in a 390 px mobile viewport, in both light and dark. Independent review opened all four original crops and confirmed a visible space after `pages.` and the complete underlined `Open study tools` link. All four profiles asserted `/fixtures/study-tools/` as the link target. All 20 full-viewport originals matched #111 byte for byte. This evidence covers the caption on the original synthetic home page. Public-reference image comparison and physical-device verification remain pending. [#112 review receipt](https://github.com/JerryBlackoo/starlight-theme-folio/pull/112) [Hosted originals for all four profiles](https://github.com/JerryBlackoo/starlight-theme-folio/actions/runs/52409261844/artifacts/18097686745)
+
 | Feature and issue | Route or proposed test setup | Reference status | Evidence | Observation or test to run | Fallback |
 | --- | --- | --- | --- | --- | --- |
 | [`F-011.home`](https://github.com/JerryBlackoo/starlight-theme-folio/issues/12) | `/` | `LINK_OR_INDEX_ONLY` | IDX-01 | Check the introduction, category cards and recent updates. Follow links and reconcile document, category and question counts against the dataset version. | Count questions and occurrences separately using a synthetic manifest with repeats. |

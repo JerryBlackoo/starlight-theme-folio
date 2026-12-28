@@ -206,6 +206,8 @@ GitHub 托管 Chromium 在 390 × 844 模拟手机视口中实测参考站[标�
 
 ## 首页、导航与检索
 
+在 JerryBlackoo 的 Fork 中，[首页修复 #111](https://github.com/JerryBlackoo/starlight-theme-folio/pull/111) 修正了说明文字与学习工具链接之间的间距。托管浏览器在 390 px 移动视口和桌面视口的浅色、深色配置下各生成一张说明截图。独立复核逐张查看原图，确认 `pages.` 后有空格，带下划线的 `Open study tools` 完整可见。四种配置均断言链接指向 `/fixtures/study-tools/`，20 张整视口原图与 #111 逐字节一致。该证据覆盖原创合成首页的说明文字。公开参考逐图对照与实体设备核验待补。 [#112 复核回执](https://github.com/JerryBlackoo/starlight-theme-folio/pull/112) [四种配置的托管原图](https://github.com/JerryBlackoo/starlight-theme-folio/actions/runs/52409261844/artifacts/18097686745)
+
 | 功能与任务 | 路由或拟议测试环境 | 参考状态 | 证据 | 观察或待执行检查 | 后备方案 |
 | --- | --- | --- | --- | --- | --- |
 | [`F-011.home`](https://github.com/JerryBlackoo/starlight-theme-folio/issues/12) | `/` | `LINK_OR_INDEX_ONLY` | IDX-01 | 核对介绍、分类卡片和最近更新。逐一跳转，按数据版本核算文章、分类与题数。 | 用含重复题位的合成清单分别统计题目与出现次数。 |
