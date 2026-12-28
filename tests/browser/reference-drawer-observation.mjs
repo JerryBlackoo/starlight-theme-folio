@@ -6,8 +6,13 @@ import { chromium } from "@playwright/test";
 const reference = new URL(
   "https://bu.cnies.org/posts/graduate-entrance/english/vocabulary/english-vocabulary-memory/"
 );
-const linkScenario = process.argv[2] === "drawer-link";
-const touchScenario = process.argv[2] === "drawer-touch";
+const requestedScenario = process.argv[2];
+const scenario = ["drawer-link", "drawer-touch", "drawer-touch-dark"].includes(requestedScenario)
+  ? requestedScenario
+  : "drawer-footer";
+const linkScenario = scenario === "drawer-link";
+const darkTouchScenario = scenario === "drawer-touch-dark";
+const touchScenario = scenario === "drawer-touch" || darkTouchScenario;
 const destination = new URL(
   "/posts/graduate-entrance/english/vocabulary/english-vocabulary-error-log/",
   reference
@@ -41,6 +46,30 @@ async function visibleControl(page, options) {
     if (index >= 0) return { selector: option, index };
   }
   return null;
+}
+
+async function selectDarkForDrawerTouch(page) {
+  const name = /^外观与阅读设置(?:（当前主题：(灰色|绿色|米色|深色)）)?$/;
+  const trigger = page.getByRole("button", { name }).filter({ visible: true });
+  if ((await trigger.count()) !== 1) return "palette_not_observed";
+  await trigger.tap();
+
+  const options = { name: "深色", exact: true };
+  const candidates = [
+    page.getByRole("radio", options),
+    page.getByRole("button", options),
+    page.getByRole("option", options),
+    page.getByText("深色", { exact: true }),
+  ];
+  for (const candidate of candidates) {
+    const visible = candidate.filter({ visible: true });
+    if ((await visible.count()) !== 1) continue;
+    await visible.tap();
+    await page.waitForFunction(() => document.documentElement.dataset.theme === "dark");
+    await page.keyboard.press("Escape");
+    return "dark_selected";
+  }
+  return "dark_choice_not_observed";
 }
 
 async function drawerDestinationLink(page) {
@@ -176,6 +205,7 @@ async function captureFrame(page) {
 
 let step = "launch";
 let result = { status: "incomplete" };
+let paletteSelection = null;
 
 const browser = await chromium.launch();
 const browserVersion = browser.version();
@@ -242,6 +272,10 @@ try {
   };
   const atReference = isReference();
   if (response?.ok() && atReference) {
+    if (darkTouchScenario) {
+      step = "dark-palette";
+      paletteSelection = await selectDarkForDrawerTouch(page);
+    }
     const menuControl = await visibleControl(page, menuOptions);
     const controls = {
       menu: menuControl !== null,
@@ -290,7 +324,10 @@ try {
         observations.push({ phase, geometry, frame: await captureFrame(page) });
       };
       const menu = page.locator(selectors.menu.selector).nth(selectors.menu.index);
-      if (touchScenario) {
+      if (darkTouchScenario && paletteSelection !== "dark_selected") {
+        await capture("touch-theme-unverified");
+        result = { status: "dark_theme_unverified" };
+      } else if (touchScenario) {
         step = "touch";
         result = await observeDrawerTouch(
           page,
@@ -299,6 +336,10 @@ try {
           capture,
           destinationResponses
         );
+        if (darkTouchScenario && result.status === "observed") {
+          const themeRetained = observations.every(frame => frame.geometry.theme === "dark");
+          result = { ...result, themeRetained };
+        }
       } else {
         step = "initial";
         await capture("initial");
@@ -394,7 +435,8 @@ await writeFile(
       engine: "chromium",
       browserVersion,
       requestedViewport: viewport,
-      scenario: touchScenario ? "drawer-touch" : linkScenario ? "drawer-link" : "drawer-footer",
+      scenario,
+      paletteSelection,
       captures: "ephemeral; only dimensions and hashes are exported",
       startedBy: "manual commit trailer",
       blockedRequests,
@@ -405,5 +447,5 @@ await writeFile(
     2
   ) + "\n"
 );
-const evidence = JSON.stringify({ result, observations });
+const evidence = JSON.stringify({ scenario, paletteSelection, result, observations });
 process.stdout.write(`Reference drawer observation: ${evidence}\n`);

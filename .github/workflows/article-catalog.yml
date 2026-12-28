@@ -74,7 +74,8 @@ jobs:
           requested="$(git -C "$FOLIO_ARTICLE_SCENARIO_CHECKOUT" show -s --format='%(trailers:key=Folio-Review-Viewport-PNG,valueonly)' HEAD)"
           reference="$(git -C "$FOLIO_ARTICLE_SCENARIO_CHECKOUT" show -s --format='%(trailers:key=Folio-Reference-Observation,valueonly)' HEAD)"
           case "$reference" in
-            drawer-footer|drawer-link|drawer-touch) echo "reference_review=$reference" >> "$GITHUB_OUTPUT" ;;
+            drawer-footer|drawer-link|drawer-touch|drawer-touch-dark)
+              echo "reference_review=$reference" >> "$GITHUB_OUTPUT" ;;
           esac
           case "$requested" in
             yes) echo "viewport_review=populated" >> "$GITHUB_OUTPUT" ;;
@@ -120,7 +121,8 @@ jobs:
           matrix.fixture == 'populated' &&
           (steps.review_request.outputs.reference_review == 'drawer-footer' ||
           steps.review_request.outputs.reference_review == 'drawer-link' ||
-          steps.review_request.outputs.reference_review == 'drawer-touch')
+          steps.review_request.outputs.reference_review == 'drawer-touch' ||
+          steps.review_request.outputs.reference_review == 'drawer-touch-dark')
         working-directory: harness
         env:
           PUBLIC_REFERENCE_SCENARIO: ${{ steps.review_request.outputs.reference_review }}
