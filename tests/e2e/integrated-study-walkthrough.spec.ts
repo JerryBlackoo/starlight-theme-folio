@@ -273,6 +273,9 @@ test("F-013 category disclosure reaches a fourth-level article", async ({ page }
   const nestedCard = page.getByRole("article").filter({ has: nestedCategory });
   const counts = nestedCard.locator(".folio-cat-card__count-line");
   await expect(counts).toHaveText([/^1\s*subcategory$/, /^1\s*page$/]);
+  await nestedCategory.scrollIntoViewIfNeeded();
+  await expect(nestedCategory).toBeInViewport();
+  await capture(page, info, "INTEGRATED-STUDY", "categories-index-singular", { fullPage: false });
   await nestedCategory.click();
   await expect(page).toHaveURL(url => url.pathname === "/categories/depth-fixture/");
 

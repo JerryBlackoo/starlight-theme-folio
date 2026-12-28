@@ -145,6 +145,7 @@ jobs:
             "categories-deep-collapsed": "/categories/depth-fixture/",
             "categories-deep-expanded": "/categories/depth-fixture/",
             "categories-deep-leaf": "/categories/depth-fixture/level-two/level-three/level-four/",
+            "categories-index-singular": "/categories/",
           };
           const tests = path.join(out, "tests");
           const captures = new Map();
@@ -193,7 +194,7 @@ jobs:
           const categoryPhases = [
             "categories-initial", "categories-expanded", "categories-collapsed", "categories-reloaded",
             "categories-empty-direct", "categories-deep-collapsed", "categories-deep-expanded",
-            "categories-deep-leaf"
+            "categories-deep-leaf", "categories-index-singular"
           ];
           for (const [project, profile] of Object.entries(profiles)) {
             const scale = Math.min(320 / profile.width, 260 / profile.height);
