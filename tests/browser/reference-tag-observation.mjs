@@ -1166,7 +1166,11 @@ async function observeDeepCategory(browser, dimensions) {
     }
 
     const main = page.locator("main");
-    const leafHeading = main.getByRole("heading", { level: 1, name: "计算机组成原理", exact: true });
+    const leafHeading = main.getByRole("heading", {
+      level: 1,
+      name: "计算机组成原理",
+      exact: true,
+    });
     const parentHeading = main.getByRole("heading", { level: 1, name: "思维导图", exact: true });
     await leafHeading.waitFor();
     frames.push(await captureCategory(page, "deep_direct"));
