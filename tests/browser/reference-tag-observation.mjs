@@ -1045,22 +1045,20 @@ async function captureCategory(page, phase) {
       link => link.getClientRects().length && getComputedStyle(link).visibility === "visible"
     );
     const isInClosedDetails = link => {
-      for (
-        let details = link.closest("details");
-        details;
-        details = details.parentElement?.closest("details")
-      ) {
+      let details = link.closest("details");
+      while (details) {
         const summary = Array.from(details.children).find(child => child.tagName === "SUMMARY");
         if (!details.open && !summary?.contains(link)) return true;
+        details = details.parentElement?.closest("details");
       }
       return false;
     };
-    const pathsInClosedDetails = new Set(links.filter(isInClosedDetails).map(link => link.pathname));
-    const isVisibleOutsideClosedDetails = link =>
-      !isInClosedDetails(link) && link.checkVisibility({ visibilityProperty: true });
-    const browserVisiblePaths = new Set(
-      links.filter(isVisibleOutsideClosedDetails).map(link => link.pathname)
-    );
+    const closedLinks = links.filter(isInClosedDetails);
+    const openLinks = links.filter(link => !isInClosedDetails(link));
+    const visibilityOptions = { visibilityProperty: true };
+    const visibleLinks = openLinks.filter(link => link.checkVisibility(visibilityOptions));
+    const pathsInClosedDetails = new Set(closedLinks.map(link => link.pathname));
+    const browserVisiblePaths = new Set(visibleLinks.map(link => link.pathname));
     const declared = document.title.match(/(\d+)\s*篇/);
     return {
       declaredArticles: declared ? Number(declared[1]) : null,
