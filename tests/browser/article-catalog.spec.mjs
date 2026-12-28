@@ -693,9 +693,10 @@ test("closing from the drawer footer restores focus to the menu button", async (
   await expect(main).not.toHaveAttribute("inert", /.*/);
   await expect
     .poll(() =>
-      page.evaluate(
-        () => document.documentElement.scrollWidth <= document.documentElement.clientWidth
-      )
+      page.evaluate(() => {
+        const { clientWidth, scrollWidth } = document.documentElement;
+        return scrollWidth <= clientWidth;
+      })
     )
     .toBe(true);
   const menuHasVisibleFocus = () => menu.evaluate(button => button.matches(":focus-visible"));
@@ -703,6 +704,9 @@ test("closing from the drawer footer restores focus to the menu button", async (
   await frame("drawer-footer-closed");
   await writeFile(
     info.outputPath("drawer-footer-focus.json"),
-    JSON.stringify({ profile: info.project.name, returnedFocus: await menuHasVisibleFocus() }) + "\n"
+    JSON.stringify({
+      profile: info.project.name,
+      returnedFocus: await menuHasVisibleFocus(),
+    }) + "\n"
   );
 });
