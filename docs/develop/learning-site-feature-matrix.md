@@ -116,6 +116,8 @@ Fork 合成站点在 Chromium 的四种配置中通过单标签检查。桌面�
 
 两种主题的触控到达图各自与此前 [键盘同标签页导航到达图](https://github.com/JerryBlackoo/starlight-theme-folio/actions/runs/52206372644/artifacts/18014885755) 逐字节一致，使用相同合成正文、主题和视口。真机触屏及参考站同场景交互、逐图对照仍待实测。
 
+[跨浏览器触控候选](https://github.com/JerryBlackoo/starlight-theme-folio/pull/105/commits/f4ba6780c4872189130e2ec67da105a3bfc20a92) 在 GitHub 托管 Ubuntu 上以 Chromium 和 WebKit 复跑同一套 320 × 844 浅色、深色合成正文。两种引擎都通过打开、关闭、重新打开抽屉和同一标签页跳转，并记录四次 `touch` 类型的按下事件。托管作业逐对核对路由、主题和视口，独立复核者查看 16 张原图并复算 SHA-256。两种引擎的到达页站名都完整显示两行，断行位置不同。WebKit 两种主题的初始图与关闭图分别逐字节一致。物理设备和参考侧等效触控仍待实测。 [托管浏览运行](https://github.com/JerryBlackoo/starlight-theme-folio/actions/runs/52233061330) [Chromium 原图](https://github.com/JerryBlackoo/starlight-theme-folio/actions/runs/52233061330/artifacts/18025356143) [WebKit 原图](https://github.com/JerryBlackoo/starlight-theme-folio/actions/runs/52233061330/artifacts/18023689515)
+
 [合成标签键盘候选](https://github.com/JerryBlackoo/starlight-theme-folio/pull/104/commits/e3058ffa6e234e9548770d2c928e832327241de3) 在桌面 1440 × 900 和手机 390 × 844 的浅色与深色配置中运行。浏览器按 `Tab` 聚焦 `study-catalog`，按 `Enter` 打开标签详情并核对两条原始合成文章链接。按 `Shift+Tab` 聚焦返回所有标签的链接，再用 `Enter` 回到索引及复查浏览器返回路径。五个截图状态均通过视口溢出检查。
 
 20 张全视口 PNG 均按固定提交、PNG 尺寸和 SHA-256 核对。索引的前后图显示标签焦点描边，详情图显示返回链接的描边和下划线。回到索引的原图在四种配置中分别与初始图逐字节一致。桌面详情卡片的圆角有少量抗锯齿像素变化，每通道差值最多为 2。参考站上的键盘流程及原图对照待实测。 [托管浏览检查](https://github.com/JerryBlackoo/starlight-theme-folio/actions/runs/52192115822) [原始截图制品](https://github.com/JerryBlackoo/starlight-theme-folio/actions/runs/52192115822/artifacts/18008861475)
