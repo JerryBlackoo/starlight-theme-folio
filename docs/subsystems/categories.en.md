@@ -30,6 +30,7 @@ export type CategoryNode = {
 - Article membership comes from **longest-prefix matching** over the document id's directory segments; front matter is irrelevant.
 - The `/categories` index renders a masonry grid of mutually exclusive `CategoryCard` panels (showing up to 8 subcategory pills when children exist, otherwise up to 4 latest articles, with two-line counts).
 - Branch pages render a semantic `<h1>`, sort posts newest-first, and compose `CategorySubTree` (L2 collapsible groups, L3 1/2/3-column bordered grids, L4+ nested details with clickable branch headings) alongside `PostRows` (compact date-grouped rows with an `ink` "Latest" badge and graceful handling for undated docs).
+- `categories.defaultOpen` controls the initial state of subcategory groups, including nested groups, on page load and reload. The default is expanded. Set it to `false` to start collapsed. Expand all and Collapse all remain available.
 - Category pages stay out of the search index (`pagefind: false`) and add no duplicate entry beyond the sitemap.
 
 ## Sidebar

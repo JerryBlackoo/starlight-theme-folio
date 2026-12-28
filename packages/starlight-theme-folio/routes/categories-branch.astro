@@ -215,7 +215,7 @@ const totalPagesLabel = labels["folio.categories.pagesCount"].replace(
               otherLabel={labels["folio.categories.otherPages"]}
               countUnitTemplate={labels["folio.categories.countUnit"]}
               undatedLabel={labels["folio.postRows.undated"]}
-              defaultOpen={true}
+              defaultOpen={catConfig ? catConfig.defaultOpen : true}
             />
           ))}
 

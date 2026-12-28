@@ -37,6 +37,7 @@ export default defineConfig({
           tags: catalog,
           mindmap: true,
           categories: {
+            defaultOpen: false,
             tree: [
               {
                 path: "fixtures",

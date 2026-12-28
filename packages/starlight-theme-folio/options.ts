@@ -107,6 +107,8 @@ export interface FolioCategoryNode {
 
 export interface FolioCategoriesOptions {
   tree: FolioCategoryNode[];
+  /** Expand subcategory groups on page load. Defaults to true. */
+  defaultOpen?: boolean;
   basePath?: string;
   contentPrefix?: string;
   skipTopLevel?: string[];
@@ -486,6 +488,7 @@ export function resolveFolioOptions(user: FolioUserOptions = {}): ResolvedFolioO
   const categories = user.categories
     ? {
         tree: user.categories.tree,
+        defaultOpen: user.categories.defaultOpen ?? true,
         basePath: (user.categories.basePath ?? "/categories").replace(/\/+$/, ""),
         contentPrefix: (user.categories.contentPrefix ?? "").replace(/^\/+|\/+$/g, ""),
         skipTopLevel: user.categories.skipTopLevel ?? [],

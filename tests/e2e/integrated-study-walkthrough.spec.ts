@@ -222,15 +222,16 @@ test("F-013 category disclosure retains article links", async ({ page }, info) =
     await capture(page, info, "INTEGRATED-STUDY", phase, { fullPage: false });
   };
 
-  await verify(true, "categories-initial");
-  await collapse.focus();
-  await expect(collapse).toBeFocused();
-  await collapse.press("Enter");
-  await verify(false, "categories-collapsed");
-  await expand.click();
+  await verify(false, "categories-initial");
+  await expand.focus();
+  await expect(expand).toBeFocused();
+  await expand.press("Enter");
   await verify(true, "categories-expanded");
+  await collapse.click();
+  await verify(false, "categories-collapsed");
   await page.reload();
-  await verify(true, "categories-reloaded");
+  await verify(false, "categories-reloaded");
+  await expand.click();
   await branches.locator('a[href="/fixtures/reading/"]').click();
   await expect(page).toHaveURL(url => url.pathname === "/fixtures/reading/");
   await expect(page.getByRole("heading", { level: 1, name: "Reading sample" })).toBeVisible();
