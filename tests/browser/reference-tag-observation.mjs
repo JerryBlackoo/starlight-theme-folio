@@ -1103,7 +1103,12 @@ async function observeCategoryDisclosure(browser, dimensions) {
       step = "select_category_dark_palette";
       paletteSelection = await selectDarkTheme(page);
       if (paletteSelection !== "dark_selected") {
-        return { status: "dark_palette_unverified", dimensions, paletteSelection, documentReceipts };
+        return {
+          status: "dark_palette_unverified",
+          dimensions,
+          paletteSelection,
+          documentReceipts,
+        };
       }
     }
     const expand = main.getByRole("button", { name: "展开全部分类", exact: true });
