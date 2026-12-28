@@ -145,18 +145,35 @@ async function visibleDarkChoice(page) {
 }
 
 async function associatedPaletteTrigger(page) {
-  const selector = ':is(button, [role="button"]):is([aria-controls], [popovertarget])';
+  const selector = ':is(button, [role="button"])';
   const candidates = page.locator(selector).filter({ visible: true });
   const matches = await candidates.evaluateAll(controls => {
+    const attributes = [
+      "commandfor",
+      "aria-controls",
+      "popovertarget",
+      "data-target",
+      "data-dialog-target",
+      "data-modal-target",
+      "data-bs-target",
+      "data-open-dialog",
+    ];
     return controls.flatMap(control => {
-      const id = control.getAttribute("popovertarget") || control.getAttribute("aria-controls");
-      if (!id || /\s/.test(id)) return [];
-      const target = document.getElementById(id);
-      const text = target?.textContent ?? "";
-      const isPalette = ["外观与阅读设置", "背景色", "深色"].every(label => text.includes(label));
-      if (!isPalette) return [];
-      const attribute = control.hasAttribute("popovertarget") ? "popovertarget" : "aria-controls";
-      return [{ attribute, id: CSS.escape(id) }];
+      for (const attribute of attributes) {
+        const value = control.getAttribute(attribute);
+        if (!value || /\s/.test(value)) continue;
+        if (attribute === "commandfor" && control.getAttribute("command") !== "show-modal") {
+          continue;
+        }
+        const popoverAction = control.getAttribute("popovertargetaction");
+        if (attribute === "popovertarget" && popoverAction === "hide") continue;
+        const id = value.startsWith("#") ? value.slice(1) : value;
+        const target = document.getElementById(id);
+        const text = target?.textContent ?? "";
+        const isPalette = ["外观与阅读设置", "背景色", "深色"].every(label => text.includes(label));
+        if (isPalette) return [{ attribute, value: CSS.escape(value) }];
+      }
+      return [];
     });
   });
   if (matches.length === 0) {
@@ -171,7 +188,7 @@ async function associatedPaletteTrigger(page) {
   if (matches.length !== 1) return null;
   const match = matches[0];
   const trigger = page
-    .locator(`${selector}[${match.attribute}="${match.id}"]`)
+    .locator(`${selector}[${match.attribute}="${match.value}"]`)
     .filter({ visible: true });
   return (await trigger.count()) === 1 ? trigger : null;
 }
