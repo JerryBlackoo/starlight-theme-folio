@@ -4,6 +4,7 @@ import path from "node:path";
 import { chromium } from "@playwright/test";
 
 const index = new URL("https://bu.cnies.org/tags/");
+const home = new URL("/", index);
 const detail = new URL("线性代数/", index);
 const detailAlias = new URL(detail.href.slice(0, -1));
 const indexAlias = new URL(index.href.slice(0, -1));
@@ -14,6 +15,7 @@ const canonicalDestinations = new Map([
   [indexAlias.href, index.href],
 ]);
 const documentPaths = new Set([
+  home.pathname,
   index.pathname,
   indexAlias.pathname,
   detail.pathname,
@@ -143,21 +145,33 @@ async function visibleDarkChoice(page) {
 }
 
 async function associatedPaletteTrigger(page) {
-  const selector = ':is(button, [role="button"])[aria-controls]';
+  const selector = ':is(button, [role="button"]):is([aria-controls], [popovertarget])';
   const candidates = page.locator(selector).filter({ visible: true });
   const matches = await candidates.evaluateAll(controls => {
     return controls.flatMap(control => {
-      const id = control.getAttribute("aria-controls");
+      const id = control.getAttribute("popovertarget") || control.getAttribute("aria-controls");
       if (!id || /\s/.test(id)) return [];
       const target = document.getElementById(id);
       const text = target?.textContent ?? "";
       const isPalette = ["外观与阅读设置", "背景色", "深色"].every(label => text.includes(label));
-      return isPalette ? [CSS.escape(id)] : [];
+      if (!isPalette) return [];
+      const attribute = control.hasAttribute("popovertarget") ? "popovertarget" : "aria-controls";
+      return [{ attribute, id: CSS.escape(id) }];
     });
   });
+  if (matches.length === 0) {
+    const disclosure = page
+      .locator("details")
+      .filter({ hasText: "外观与阅读设置" })
+      .filter({ hasText: "背景色" })
+      .locator(":scope > summary")
+      .filter({ visible: true });
+    return (await disclosure.count()) === 1 ? disclosure : null;
+  }
   if (matches.length !== 1) return null;
+  const match = matches[0];
   const trigger = page
-    .locator(`${selector}[aria-controls="${matches[0]}"]`)
+    .locator(`${selector}[${match.attribute}="${match.id}"]`)
     .filter({ visible: true });
   return (await trigger.count()) === 1 ? trigger : null;
 }
@@ -197,25 +211,42 @@ async function selectDarkTheme(page) {
 }
 
 async function selectDarkForMobile(page) {
-  const mobile = await selectDarkTheme(page);
-  if (!["palette_not_observed", "dark_choice_not_observed"].includes(mobile)) {
-    return { status: mobile, paletteViewportWidth: viewport.width };
-  }
+  const attempts = [];
+  const missing = status => ["palette_not_observed", "dark_choice_not_observed"].includes(status);
+  const tryPalette = async surface => {
+    const width = await page.evaluate(() => window.innerWidth);
+    const status = await selectDarkTheme(page);
+    attempts.push({ surface, width, status });
+    return status;
+  };
 
-  await page.keyboard.press("Escape");
-  const wide = { width: 1440, height: 900 };
-  let selected;
+  let selected = await tryPalette("tag-index");
+  if (!missing(selected)) return { status: selected, attempts };
+
+  let openedHome = false;
   try {
-    await page.setViewportSize(wide);
-    selected = await selectDarkTheme(page);
+    await page.keyboard.press("Escape");
+    await page.setViewportSize({ width: 1440, height: 900 });
+    selected = await tryPalette("tag-index");
+    if (missing(selected)) {
+      openedHome = true;
+      const response = await page.goto(home.href, { waitUntil: "domcontentloaded", timeout: 15000 });
+      selected =
+        response?.ok() && page.url() === home.href
+          ? await tryPalette("home")
+          : "home_unavailable";
+    }
   } finally {
     await page.setViewportSize(viewport);
+    if (openedHome) {
+      await page.goto(index.href, { waitUntil: "domcontentloaded", timeout: 15000 });
+    }
   }
   if (selected === "dark_selected") {
     const retained = await page.evaluate(() => document.documentElement.dataset.theme === "dark");
-    if (!retained) selected = "dark_not_retained_at_mobile_width";
+    if (!retained) selected = "dark_not_retained_at_mobile_index";
   }
-  return { status: selected, paletteViewportWidth: wide.width };
+  return { status: selected, attempts };
 }
 
 async function focusPredecessor(page) {
@@ -334,7 +365,7 @@ async function observeTag(browser, colorScheme) {
   const documentReceipts = [];
   let step = "open_index";
   let themeSelection = "default";
-  let paletteViewportWidth = null;
+  let paletteAttempts = [];
   try {
     await routeReadOnly(context, documentReceipts);
     const page = await context.newPage();
@@ -347,7 +378,7 @@ async function observeTag(browser, colorScheme) {
       try {
         const selected = await selectDarkForMobile(page);
         themeSelection = selected.status;
-        paletteViewportWidth = selected.paletteViewportWidth;
+        paletteAttempts = selected.attempts;
       } catch (error) {
         themeSelection = error.name;
       }
@@ -395,7 +426,7 @@ async function observeTag(browser, colorScheme) {
       colorScheme,
       themeSelection,
       status: "observed",
-      paletteViewportWidth,
+      paletteAttempts,
       frames,
       documentReceipts,
       returnLink,
@@ -427,6 +458,7 @@ await writeFile(
     {
       source: index.href,
       tagRoute: detail.pathname,
+      publicPaletteFallback: home.href,
       tagLinkAlias: detailAlias.pathname,
       tagIndexAlias: indexAlias.pathname,
       canonicalRedirect: "only verified alias; fresh browser navigation",
