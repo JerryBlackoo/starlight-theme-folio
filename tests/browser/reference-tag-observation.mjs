@@ -14,7 +14,8 @@ const archiveDark = process.argv[2] === "archives-dark";
 const archiveUndated = process.argv[2] === "archives-undated";
 const observeArchives = process.argv[2] === "archives" || archiveDark || archiveUndated;
 const observePosts = process.argv[2] === "posts";
-const observeCategory = process.argv[2] === "category";
+const categoryDark = process.argv[2] === "category-dark";
+const observeCategory = process.argv[2] === "category" || categoryDark;
 const detail = new URL("线性代数/", index);
 const article = new URL(
   "/posts/graduate-entrance/math/2027-quick-review/06-linear-algebra/",
@@ -1078,6 +1079,7 @@ async function observeCategoryDisclosure(browser, dimensions) {
   const frames = [];
   const documentReceipts = [];
   let step = "open_category";
+  let paletteSelection;
   try {
     await routeReadOnly(context, documentReceipts);
     const page = await context.newPage();
@@ -1097,6 +1099,13 @@ async function observeCategoryDisclosure(browser, dimensions) {
     const main = page.locator("main");
     const heading = main.getByRole("heading", { level: 1, name: "计算机408", exact: true });
     await heading.waitFor();
+    if (categoryDark) {
+      step = "select_category_dark_palette";
+      paletteSelection = await selectDarkTheme(page);
+      if (paletteSelection !== "dark_selected") {
+        return { status: "dark_palette_unverified", dimensions, paletteSelection, documentReceipts };
+      }
+    }
     const expand = main.getByRole("button", { name: "展开全部分类", exact: true });
     const collapse = main.getByRole("button", { name: /^(收起|折叠)全部分类$/ });
     await expand.waitFor();
@@ -1118,12 +1127,11 @@ async function observeCategoryDisclosure(browser, dimensions) {
     await heading.waitFor();
     await expand.waitFor();
     frames.push(await captureCategory(page, "category_reloaded"));
-    return {
-      status: reloaded?.ok() ? "observed" : "reload_unverified",
-      dimensions,
-      frames,
-      documentReceipts,
-    };
+    let status = reloaded?.ok() ? "observed" : "reload_unverified";
+    if (categoryDark && frames.some(frame => frame.actualTheme !== "dark")) {
+      status = "dark_palette_not_preserved";
+    }
+    return { status, dimensions, paletteSelection, frames, documentReceipts };
   } catch (error) {
     return { status: "incomplete", dimensions, step, error: error.name, frames, documentReceipts };
   } finally {
@@ -1183,7 +1191,7 @@ await writeFile(
       browser: "chromium",
       browserVersion,
       requestedViewport: viewport,
-      requestedPalette: archiveDark ? "dark" : undefined,
+      requestedPalette: archiveDark || categoryDark ? "dark" : undefined,
       archiveScenario: archiveUndated ? "undated" : undefined,
       captures: "ephemeral; only dimensions and hashes are exported",
       evidence,

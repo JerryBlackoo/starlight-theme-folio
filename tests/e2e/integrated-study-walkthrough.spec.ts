@@ -1,4 +1,5 @@
 // Only original application fixtures on the loopback preview; no private learning records.
+import { writeFile } from "node:fs/promises";
 import { test, expect, capture, choosePalette, palette } from "./helpers";
 
 test("Integrated study desk, practice, stable search and local note", async ({ page }, info) => {
@@ -211,15 +212,30 @@ test("F-013 category disclosure retains article links", async ({ page }, info) =
       links.map(link => ({
         path: link.getAttribute("href"),
         inClosedGroup: Boolean(link.closest("details:not([open])")),
+        browserVisible: link.checkVisibility({ visibilityProperty: true }),
       }))
     );
-    expect(paths).toEqual([
+    expect(paths.map(({ path, inClosedGroup }) => ({ path, inClosedGroup }))).toEqual([
       { path: "/fixtures/reading/", inClosedGroup: !open },
       { path: "/fixtures/practice/", inClosedGroup: !open },
     ]);
+    const browserVisibleArticlePathsOutsideClosedDetails = new Set(
+      paths.filter(link => !link.inClosedGroup && link.browserVisible).map(link => link.path)
+    ).size;
+    expect(browserVisibleArticlePathsOutsideClosedDetails).toBe(open ? 2 : 0);
     const fits = await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth);
     expect(fits).toBe(true);
     await capture(page, info, "INTEGRATED-STUDY", phase, { fullPage: false });
+    const metrics = {
+      openDetails: await openBranches.count(),
+      articlePaths: new Set(paths.map(link => link.path)).size,
+      browserVisibleArticlePathsOutsideClosedDetails,
+      fitsViewport: fits,
+    };
+    await writeFile(
+      info.outputPath("category-disclosure-" + phase + ".json"),
+      JSON.stringify(metrics) + "\n"
+    );
   };
 
   await verify(false, "categories-initial");

@@ -94,6 +94,7 @@ jobs:
             keyboard-archives-undated) scenario=(archives-undated) ;;
             keyboard-posts) scenario=(posts) ;;
             keyboard-category) scenario=(category) ;;
+            keyboard-category-dark) scenario=(category-dark) ;;
             *) exit 0 ;;
           esac
           FOLIO_REFERENCE_TAG_COMMIT="$(git -C ../application rev-parse HEAD)"
@@ -118,7 +119,7 @@ jobs:
           const test="tests/e2e/integrated-study-walkthrough.spec.ts";
           const scenario=fs.readFileSync(path.join(app,test));
           fs.writeFileSync(path.join(harness,test),scenario);
-          const sourcePaths=["astro.config.mjs","packages/starlight-theme-folio/options.ts","packages/starlight-theme-folio/index.ts","packages/starlight-theme-folio/lib/categories.ts","tests/category-index.test.ts","tests/fixtures/category-route-collision.config.mjs","src/components/HomePage.astro","src/content/docs/fixtures/study-tools.md","src/config/learning-reader-appearance.mjs","src/config/learning-navigation.mjs","src/components/PracticeSession.astro","src/content/docs/fixtures/reading.mdx","src/components/QuestionSearch.astro","src/components/QuestionNote.astro","src/lib/learning/storage.ts","src/content/docs/fixtures/catalog-dated.md","src/content/docs/fixtures/catalog-undated.md","packages/starlight-theme-folio/routes/tags-index.astro","packages/starlight-theme-folio/components/TagDetailView.astro","packages/starlight-theme-folio/components/PostRows.astro","packages/starlight-theme-folio/lib/tags.ts","packages/starlight-theme-folio/routes/categories-branch.astro","packages/starlight-theme-folio/routes/categories-index.astro","packages/starlight-theme-folio/i18n/en.ts","packages/starlight-theme-folio/i18n/zh-cn.ts","packages/starlight-theme-folio/components/CategorySubTree.astro","packages/starlight-theme-folio/components/CategoryCard.astro","src/content/docs/fixtures/practice.mdx","src/content/docs/depth-fixture/level-two/level-three/level-four/deep-note.md","tests/fixtures/category-assignment/assigned-note.txt","tests/fixtures/category-assignment/unassigned-note.txt",test];
+          const sourcePaths=["tests/browser/reference-tag-observation.mjs","astro.config.mjs","packages/starlight-theme-folio/options.ts","packages/starlight-theme-folio/index.ts","packages/starlight-theme-folio/lib/categories.ts","tests/category-index.test.ts","tests/fixtures/category-route-collision.config.mjs","src/components/HomePage.astro","src/content/docs/fixtures/study-tools.md","src/config/learning-reader-appearance.mjs","src/config/learning-navigation.mjs","src/components/PracticeSession.astro","src/content/docs/fixtures/reading.mdx","src/components/QuestionSearch.astro","src/components/QuestionNote.astro","src/lib/learning/storage.ts","src/content/docs/fixtures/catalog-dated.md","src/content/docs/fixtures/catalog-undated.md","packages/starlight-theme-folio/routes/tags-index.astro","packages/starlight-theme-folio/components/TagDetailView.astro","packages/starlight-theme-folio/components/PostRows.astro","packages/starlight-theme-folio/lib/tags.ts","packages/starlight-theme-folio/routes/categories-branch.astro","packages/starlight-theme-folio/routes/categories-index.astro","packages/starlight-theme-folio/i18n/en.ts","packages/starlight-theme-folio/i18n/zh-cn.ts","packages/starlight-theme-folio/components/CategorySubTree.astro","packages/starlight-theme-folio/components/CategoryCard.astro","src/content/docs/fixtures/practice.mdx","src/content/docs/depth-fixture/level-two/level-three/level-four/deep-note.md","tests/fixtures/category-assignment/assigned-note.txt","tests/fixtures/category-assignment/unassigned-note.txt",test];
           const sourceHashes=Object.fromEntries(sourcePaths.map(p=>[p,sha(fs.readFileSync(path.join(app,p)))]));
           const tagProjects=["desktop-light","desktop-dark","mobile-light","mobile-dark"];
           const config=`import base from ${JSON.stringify(pathToFileURL(path.join(harness,"playwright.config.ts")).href)};\nconst names=${JSON.stringify(tagProjects)};\nconst projects=base.projects.filter(p=>names.includes(p.name)).map(p=>p.name==="desktop-light"?p:{...p,grep:/F-014 tag index|F-013 category disclosure/});\nif(projects.length!==names.length) throw Error("Missing tag browser project");\nexport default {...base,projects,testDir:${JSON.stringify(path.join(harness,"tests/e2e"))},testMatch:"integrated-study-walkthrough.spec.ts",outputDir:${JSON.stringify(path.join(out,"tests"))},reporter:[["list"],["json",{outputFile:${JSON.stringify(path.join(out,"results.json"))}}]],webServer:{...base.webServer,cwd:${JSON.stringify(app)}}};\n`;
@@ -210,6 +211,69 @@ jobs:
             console.log("Verified " + selected.length + " original " + surface + " screenshots across four browser profiles.");
           }
 
+          const referencePath = path.join(out, "reference-category-observation.json");
+          if (fs.existsSync(referencePath)) {
+            const reference = JSON.parse(fs.readFileSync(referencePath, "utf8"));
+            if (reference.candidateCommit !== source.sourceCommit ||
+                reference.probeSha256 !== source.sourceHashes["tests/browser/reference-tag-observation.mjs"]) {
+              throw Error("Category reference receipt does not match this checkout");
+            }
+            const palette = reference.requestedPalette ?? "gray";
+            const phases = ["initial", "expanded", "collapsed", "reloaded"];
+            const reports = ["mobile", "desktop"].map(device => {
+              const project = device + "-" + (palette === "dark" ? "dark" : "light");
+              const profile = profiles[project];
+              const observation = reference.evidence.find(item =>
+                item.dimensions.width === profile.width && item.dimensions.height === profile.height);
+              if (observation?.status !== "observed") {
+                return {project, status: "reference_unverified", referenceStatus: observation?.status ?? null};
+              }
+              const pairs = phases.map(phase => {
+                const original = captures.get(project + "/categories-" + phase);
+                const frame = observation.frames.find(item => item.phase === "category_" + phase);
+                if (!frame) throw Error("Missing reference category frame: " + phase);
+                const metrics = JSON.parse(fs.readFileSync(path.join(tests, path.dirname(original.screenshot),
+                  "category-disclosure-categories-" + phase + ".json"), "utf8"));
+                const frameMatches = frame.route === "/categories/graduate-entrance/408/" &&
+                  frame.actualTheme === profile.theme && frame.viewportWidth === profile.width &&
+                  frame.viewportHeight === profile.height && frame.frame.width === profile.width &&
+                  frame.frame.height === profile.height && /^[a-f0-9]{64}$/.test(frame.frame.sha256);
+                return {
+                  phase, frameMatches,
+                  original: {route: original.route, screenshot: original.screenshot, sha256: original.sha256, ...metrics},
+                  reference: {
+                    route: frame.route, sha256: frame.frame.sha256,
+                    fitsViewport: frame.documentWidth <= frame.viewportWidth,
+                    openDetails: frame.categoryMetrics.openDetails,
+                    articlePaths: frame.categoryMetrics.articlePaths,
+                    browserVisibleArticlePathsOutsideClosedDetails:
+                      frame.categoryMetrics.browserVisibleArticlePathsOutsideClosedDetails
+                  }
+                };
+              });
+              const matchesSequence = surface => {
+                const states = pairs.map(pair => pair[surface]);
+                const [first, expanded, collapsed, reloaded] = states;
+                const visible = frame => frame.browserVisibleArticlePathsOutsideClosedDetails;
+                return states.every(frame => frame.fitsViewport && frame.articlePaths === first.articlePaths) &&
+                  first.openDetails === 0 && expanded.openDetails > 0 &&
+                  collapsed.openDetails === 0 && reloaded.openDetails === 0 &&
+                  visible(expanded) > visible(first) && visible(collapsed) === visible(first) &&
+                  visible(reloaded) === visible(first);
+              };
+              const matched = pairs.every(pair => pair.frameMatches) &&
+                matchesSequence("original") && matchesSequence("reference");
+              return {project, viewport: {width: profile.width, height: profile.height},
+                      status: matched ? "matching_disclosure" : "different_or_unverified", pairs};
+            });
+            const comparison = {sourceCommit: source.sourceCommit, reference: reference.source, palette,
+                                comparison: "disclosure and fit; different content",
+                                referenceImages: "ephemeral in hosted browser", reports};
+            fs.writeFileSync(path.join(out, "category-disclosure-comparison.json"),
+              JSON.stringify(comparison, null, 2) + "\n");
+            console.log("Category disclosure comparison: " + JSON.stringify(comparison));
+          }
+
           const categoryPhases = [
             "categories-initial", "categories-expanded", "categories-collapsed", "categories-reloaded",
             "categories-empty-direct", "categories-deep-collapsed", "categories-deep-expanded",
@@ -251,6 +315,8 @@ jobs:
             ${{ env.INTEGRATION_REPORT }}/results.json
             ${{ env.INTEGRATION_REPORT }}/tag-capture-matrix.json
             ${{ env.INTEGRATION_REPORT }}/category-capture-matrix.json
+            ${{ env.INTEGRATION_REPORT }}/category-disclosure-comparison.json
+            ${{ env.INTEGRATION_REPORT }}/tests/*/category-disclosure-categories-*.json
             ${{ env.INTEGRATION_REPORT }}/category-route-rejection.txt
             ${{ env.INTEGRATION_REPORT }}/category-review-*.jpg
             ${{ env.INTEGRATION_REPORT }}/assignment-review-*.jpg
