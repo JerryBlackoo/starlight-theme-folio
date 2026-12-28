@@ -36,7 +36,7 @@ export type CategoryNode = {
 
 ## Sidebar
 
-- Groups come from the same tree and are collapsible; entries sort by `pubDatetime` descending, with missing values treated as 0 and pushed last.
+- Groups come from the same tree and are collapsible; entries sort by `pubDatetime` descending, with missing values treated as 0 and pushed last. The generated sidebar matches `additionalDocs` against the scanned document paths. For localized content, point the scan at the applicable content root.
 - Skip `_`-prefixed files, `draft: true`, and empty categories.
 - Group and entry labels go through `t()` or the site's `translations`; the theme never hardcodes Chinese.
 

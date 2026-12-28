@@ -1,7 +1,11 @@
 import assert from "node:assert/strict";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { test } from "node:test";
 import {
   buildCategoryIndex,
+  buildCategorySidebar,
   getAllCategoryPaths,
   getTopLevelCategories,
   resolveCategoryFromId,
@@ -78,4 +82,28 @@ test("additional category document IDs cannot be URL fragments or traversal path
       /Invalid additional document ID/
     );
   }
+});
+
+test("category sidebars include shared slugs and preserve the unmatched fallback", t => {
+  const docsDir = mkdtempSync(join(tmpdir(), "folio-category-sidebar-"));
+  t.after(() => rmSync(docsDir, { recursive: true, force: true }));
+  mkdirSync(join(docsDir, "main"));
+  writeFileSync(join(docsDir, "main", "note.md"), "---\ntitle: Main note\n---\n");
+  writeFileSync(join(docsDir, "unmatched.md"), "---\ntitle: Unmatched note\n---\n");
+
+  const tree = [
+    { path: "main" },
+    { path: "topics", additionalDocs: ["main/note", "main/note"] },
+    { path: "others" },
+  ];
+  const sidebar = buildCategorySidebar({ tree, docsDir });
+  const items = sidebar.filter(item => typeof item === "object" && "items" in item);
+  assert.deepEqual(
+    items.map(({ label, items }) => ({ label, items })),
+    [
+      { label: "main", items: [{ slug: "main/note" }] },
+      { label: "topics", items: [{ slug: "main/note" }] },
+      { label: "others", items: [{ slug: "unmatched" }] },
+    ]
+  );
 });

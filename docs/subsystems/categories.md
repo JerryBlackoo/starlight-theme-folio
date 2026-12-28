@@ -36,7 +36,7 @@ export type CategoryNode = {
 
 ## Sidebar
 
-- 分组由同一棵树生成，可折叠；条目排序按 `pubDatetime` 降序，缺失视作 0 排最后。
+- 分组由同一棵树生成，可折叠；条目排序按 `pubDatetime` 降序，缺失视作 0 排最后。生成侧栏使用扫描到的文档路径匹配 `additionalDocs`，多语言站点可针对相应内容根目录配置扫描。
 - 跳过 `_` 前缀、`draft: true`、空分类。
 - 分组与条目文案走 `t()` 或站点的 `translations`，主题不写死中文。
 

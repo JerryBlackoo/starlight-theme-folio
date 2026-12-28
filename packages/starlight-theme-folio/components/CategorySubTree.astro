@@ -96,24 +96,28 @@ const countText = countUnitTemplate.replace("{count}", String(branch.totalCount)
             data-cols={cols}
             style={`--cols: ${cols}; --last-span: ${lastSpan}`}
           >
-            {branch.directPosts.map(post => (
-              <li>
-                <a href={post.href}>
-                  <span
-                    class="folio-table-post-title"
-                    transition:name={morphFor(post.href)}
-                    transition:animate="initial"
-                  >
-                    {post.title}
-                  </span>
-                  {post.date ? (
-                    <time datetime={post.date}>{post.date}</time>
-                  ) : undatedLabel ? (
-                    <span class="folio-table-undated">{undatedLabel}</span>
-                  ) : null}
-                </a>
-              </li>
-            ))}
+            {branch.directPosts.map(post => {
+              const titleMorph = morphFor(post.href);
+              return (
+                <li>
+                  <a href={post.href}>
+                    <span
+                      class="folio-table-post-title"
+                      style={titleMorph ? undefined : "view-transition-name: none"}
+                      transition:name={titleMorph}
+                      transition:animate={titleMorph ? "initial" : undefined}
+                    >
+                      {post.title}
+                    </span>
+                    {post.date ? (
+                      <time datetime={post.date}>{post.date}</time>
+                    ) : undatedLabel ? (
+                      <span class="folio-table-undated">{undatedLabel}</span>
+                    ) : null}
+                  </a>
+                </li>
+              );
+            })}
           </ul>
         </>
       )
