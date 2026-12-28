@@ -156,7 +156,7 @@ GitHub 托管 Chromium 在 390 × 844 模拟手机视口中实测参考站[标�
 
 托管 Chromium 在相同两种灰色视口直接打开「计算机408」分类。展开按钮获得焦点后按 Enter，打开的分组从 0 个增至 18 个。点击收起后回到 0 个，刷新后仍为 0 个。四个阶段的页面标题均声明 105 篇，主区各有 105 条去重同源文章路径，未发现相同路径重复出现。路径统计覆盖 DOM 链接，分组状态按打开的 `details` 计数。 [候选提交](https://github.com/JerryBlackoo/starlight-theme-folio/pull/104/commits/59288f4a30a882f6dc82b3ff72eaae26a483d5e1) [测量工件](https://github.com/JerryBlackoo/starlight-theme-folio/actions/runs/52267586078/artifacts/18037907427)
 
-两种灰色视口的初始、展开、收起及刷新四阶段中，位于闭合分组内容内的去重文章路径数依次为 103、0、103、103。首个直接 `summary` 中的链接按可见分组标题处理。闭合分组内容之外且通过 Chromium 可见性检查的去重文章路径数依次为 2、105、2、2。四阶段的 DOM 均保留 105 条路径。这里记录的是分组层级与浏览器可见性检查，后续逐图对照仍待验。 [候选提交](https://github.com/JerryBlackoo/starlight-theme-folio/pull/104/commits/a1e57e29ebcd696f8ffbfafb92fddff88de25630) [测量工件](https://github.com/JerryBlackoo/starlight-theme-folio/actions/runs/52279507599/artifacts/18044426022)
+两种灰色视口的初始、展开、收起及刷新四阶段中，位于闭合分组内容内的去重文章路径数依次为 103、0、103、103。首个直接 `summary` 内的链接不计入该分组的闭合内容，外层闭合分组仍参与判定。闭合分组内容之外且通过 Chromium 可见性检查的去重文章路径数依次为 2、105、2、2。四阶段的 DOM 均保留 105 条路径。这里记录的是分组层级与浏览器可见性检查，后续逐图对照仍待验。 [候选提交](https://github.com/JerryBlackoo/starlight-theme-folio/pull/104/commits/a1e57e29ebcd696f8ffbfafb92fddff88de25630) [测量工件](https://github.com/JerryBlackoo/starlight-theme-folio/actions/runs/52279507599/artifacts/18044426022)
 
 ## 首页、导航与检索
 
