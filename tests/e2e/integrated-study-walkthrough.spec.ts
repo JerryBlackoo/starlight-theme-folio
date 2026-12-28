@@ -313,12 +313,22 @@ test("F-013 category disclosure retains article links", async ({ page }, info) =
   await expect(page).toHaveURL(url => url.pathname === "/fixtures/reading/");
   await expect(page.getByRole("heading", { level: 1, name: "Reading sample" })).toBeVisible();
   await expect(page.locator("html")).toHaveAttribute("data-theme", palette(info));
+  const firstBackFocus = await homeLink.evaluate(link => {
+    if (link === document.activeElement) return "title";
+    return document.activeElement === document.body ? "body" : "other";
+  });
   await capture(page, info, "INTEGRATED-STUDY", "categories-masthead-returned", {
     fullPage: false,
   });
   await writeFile(
     info.outputPath("category-disclosure-categories-masthead-keyboard.json"),
-    JSON.stringify({ profile: info.project.name, titleTabs, reverseFocus: true, titleFocus }) + "\n"
+    JSON.stringify({
+      profile: info.project.name,
+      titleTabs,
+      reverseFocus: true,
+      titleFocus,
+      firstBackFocus,
+    }) + "\n"
   );
 
   await page.goBack();

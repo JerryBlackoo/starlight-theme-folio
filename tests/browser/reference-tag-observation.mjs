@@ -25,7 +25,8 @@ const observePosts = process.argv[2] === "posts";
 const categoryDark = process.argv[2] === "category-dark";
 const deepDark = process.argv[2] === "category-deep-dark";
 const observeCategoryDeep = process.argv[2] === "category-deep" || deepDark;
-const categoryArticleTab = process.argv[2] === "category-article-tab";
+const categoryMasthead = process.argv[2] === "category-masthead";
+const categoryArticleTab = process.argv[2] === "category-article-tab" || categoryMasthead;
 const categoryArticle = process.argv[2] === "category-article" || categoryArticleTab;
 const observeCategory = process.argv[2] === "category" || categoryDark || categoryArticle;
 const detail = new URL("线性代数/", index);
@@ -67,6 +68,7 @@ const categoryDocumentPaths = [computerCategory.pathname];
 if (categoryArticle) {
   categoryDocumentPaths.push(disclosedArticle.pathname, disclosedArticleAlias.pathname);
 }
+if (categoryMasthead) categoryDocumentPaths.push(home.pathname);
 const documentPaths = new Set(
   [
     observeCategory ? categoryDocumentPaths : null,
@@ -138,12 +140,13 @@ async function capture(page, phase, selectedUrls = allowedDetails) {
   };
 }
 
-async function routeReadOnly(context, documentReceipts) {
+async function routeReadOnly(context, documentReceipts, homeRequests) {
   await context.routeWebSocket("**/*", socket => socket.close());
   await context.route("**/*", async route => {
     const request = route.request();
     const url = new URL(request.url());
     const kind = request.resourceType();
+    const homePhase = homeRequests?.phase;
     const allowedDocument = kind !== "document" || (!url.search && documentPaths.has(url.pathname));
     if (
       request.method() !== "GET" ||
@@ -164,6 +167,9 @@ async function routeReadOnly(context, documentReceipts) {
     }
     if (kind === "document") {
       documentReceipts.push({ route: url.pathname, status: response.status() });
+    }
+    if (homeRequests && url.href === home.href && ["document", "fetch", "xhr"].includes(kind)) {
+      homeRequests.responses.push({ phase: homePhase, type: kind, status: response.status() });
     }
     const location = response.headers().location;
     if (response.status() >= 300 && response.status() < 400 && location) {
@@ -1124,7 +1130,82 @@ async function tabToCategoryControl(page, target) {
   return null;
 }
 
-async function openDisclosedArticle(page, target, frames) {
+async function inspectMastheadFocus(title) {
+  return title.evaluate(link => {
+    const box = link.getBoundingClientRect();
+    const style = getComputedStyle(link);
+    const active = document.activeElement;
+    return {
+      focused: active === link,
+      focusVisible: active === link && link.matches(":focus-visible"),
+      activeRegion: active === link ? "title" : active === document.body ? "body" : "other",
+      outlineStyle: style.outlineStyle,
+      outlineWidth: Number.parseFloat(style.outlineWidth),
+      fitsViewport:
+        box.width > 0 &&
+        box.height > 0 &&
+        box.left >= 0 &&
+        box.top >= 0 &&
+        box.right <= innerWidth &&
+        box.bottom <= innerHeight,
+    };
+  });
+}
+
+async function observeDisclosedMasthead(page, frames, homeRequests) {
+  const title = page.locator("a.site-title").filter({ visible: true });
+  const keyboard = {};
+  let step = "find_reading_title";
+  try {
+    if (
+      (await title.count()) !== 1 ||
+      !(await title.evaluate(
+        (link, expected) =>
+          link.href === expected && !link.hasAttribute("download") && link.target !== "_blank",
+        home.href
+      ))
+    ) {
+      return { status: "home_title_unverified", step, keyboard };
+    }
+    frames.push(await capture(page, "category_masthead_before"));
+
+    step = "tab_to_reading_title";
+    keyboard.titleTabs = await tabToCategoryControl(page, title);
+    if (keyboard.titleTabs === null) return { status: "home_title_tab_unverified", step, keyboard };
+    keyboard.forward = await inspectMastheadFocus(title);
+    await page.keyboard.press("Tab");
+    keyboard.departure = await inspectMastheadFocus(title);
+    await page.keyboard.press("Shift+Tab");
+    keyboard.reverse = await inspectMastheadFocus(title);
+    frames.push(await capture(page, "category_masthead_focused"));
+    if (keyboard.departure.focused || !keyboard.reverse.focusVisible) {
+      return { status: "home_title_reverse_tab_unverified", step, keyboard };
+    }
+
+    step = "open_home";
+    homeRequests.phase = "enter_home";
+    await page.keyboard.press("Enter");
+    await page.waitForURL(home.href, { waitUntil: "domcontentloaded" });
+    await page.locator("main").waitFor();
+    frames.push(await capture(page, "category_masthead_home"));
+
+    step = "return_to_disclosed_article";
+    homeRequests.phase = "back_to_article";
+    await page.goBack({ waitUntil: "domcontentloaded" });
+    await page.waitForURL(disclosedArticle.href, { waitUntil: "domcontentloaded" });
+    await page.locator("main h1").first().waitFor();
+    if ((await title.count()) !== 1) {
+      return { status: "returned_title_unverified", step, keyboard };
+    }
+    keyboard.firstBack = await inspectMastheadFocus(title);
+    frames.push(await capture(page, "category_masthead_returned"));
+    return { status: "observed", keyboard };
+  } catch (error) {
+    return { status: "incomplete", step, error: error.name, keyboard };
+  }
+}
+
+async function openDisclosedArticle(page, target, frames, homeRequests) {
   const visible = target.filter({ visible: true });
   const open = await inspectDisclosedArticle(target);
   if (open.length !== 1 || open[0].inClosedContent || !open[0].visible) {
@@ -1146,12 +1227,19 @@ async function openDisclosedArticle(page, target, frames) {
   await page.locator("main h1").first().waitFor();
   frames.push(await capture(page, "category_article_opened"));
 
+  const masthead = homeRequests
+    ? await observeDisclosedMasthead(page, frames, homeRequests)
+    : undefined;
+  if (masthead && masthead.status !== "observed") {
+    return { status: "masthead_observation_incomplete", open, focused, articleTabs, masthead };
+  }
+  if (homeRequests) homeRequests.phase = "back_to_category";
   await page.goBack({ waitUntil: "domcontentloaded" });
   await page.waitForURL(computerCategory.href, { waitUntil: "domcontentloaded" });
   await page.locator("main h1").first().waitFor();
   frames.push(await captureCategory(page, "category_article_back"));
   const back = await inspectDisclosedArticle(target);
-  return { status: "observed", open, focused, back, articleTabs };
+  return { status: "observed", open, focused, back, articleTabs, masthead };
 }
 
 async function observeCategoryDisclosure(browser, dimensions) {
@@ -1160,8 +1248,9 @@ async function observeCategoryDisclosure(browser, dimensions) {
   const documentReceipts = [];
   let step = "open_category";
   let paletteSelection;
+  const homeRequests = categoryMasthead ? { phase: "before_enter", responses: [] } : undefined;
   try {
-    await routeReadOnly(context, documentReceipts);
+    await routeReadOnly(context, documentReceipts, homeRequests);
     const page = await context.newPage();
     page.setDefaultTimeout(8000);
     const response = await page.goto(computerCategory.href, {
@@ -1220,13 +1309,22 @@ async function observeCategoryDisclosure(browser, dimensions) {
 
     if (categoryArticle) {
       step = "follow_disclosed_article";
-      const result = await openDisclosedArticle(page, target, frames);
+      const result = await openDisclosedArticle(page, target, frames, homeRequests);
       const articleLoaded = documentReceipts.some(
         receipt => receipt.route === disclosedArticle.pathname && receipt.status === 200
       );
       let status = result.status;
       if (status === "observed" && !articleLoaded) status = "article_response_unverified";
-      return { ...result, status, dimensions, initial, expandTabs, frames, documentReceipts };
+      return {
+        ...result,
+        status,
+        dimensions,
+        initial,
+        expandTabs,
+        frames,
+        documentReceipts,
+        homeResponses: homeRequests?.responses,
+      };
     }
 
     step = "collapse_category";
@@ -1396,6 +1494,7 @@ const sourceHash = createHash("sha256")
   .update(await readFile(new URL(import.meta.url)))
   .digest("hex");
 const surfaces = [
+  { enabled: categoryMasthead, name: "category-masthead", source: computerCategory },
   { enabled: categoryArticle, name: "category-article", source: computerCategory },
   { enabled: observeCategory, name: "category", source: computerCategory },
   { enabled: observeCategoryDeep, name: "category-deep", source: organizationCategory },
