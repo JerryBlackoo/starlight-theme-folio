@@ -1,6 +1,64 @@
 import { writeFile } from "node:fs/promises";
 import { capture, choosePalette, expect, palette, test } from "./helpers";
 
+test("reading site title receives real forward and reverse Tab focus", async ({ page }, info) => {
+  test.skip(
+    ![undefined, "populated"].includes(process.env.FOLIO_ARTICLE_FIXTURE),
+    "Uses the current populated application"
+  );
+  const theme = palette(info);
+  const html = page.locator("html");
+  const title = page
+    .locator("[data-folio-header-root]")
+    .getByRole("link", { name: "Learning Site Fixture", exact: true });
+  if (info.project.name.startsWith("mobile-")) {
+    await page.setViewportSize({ width: 320, height: 844 });
+  }
+  await page.goto("/fixtures/catalog-undated/");
+  await choosePalette(page, theme);
+  await page.reload();
+  await expect(html).toHaveAttribute("data-theme", theme);
+  await expect(title).toHaveAttribute("href", "/");
+  await expect(title).toBeVisible();
+  await expect(title).not.toBeFocused();
+  await page.evaluate(() => document.fonts.ready.then(() => undefined));
+
+  const style = () =>
+    title.evaluate(node => {
+      const css = getComputedStyle(node);
+      return {
+        outlineColor: css.outlineColor,
+        outlineStyle: css.outlineStyle,
+        outlineWidth: css.outlineWidth,
+        outlineOffset: css.outlineOffset,
+        boxShadow: css.boxShadow,
+      };
+    });
+  const frame = name => capture(page, info, "F014-ARTICLES", name, { fullPage: false });
+  const before = await style();
+  await frame("masthead-tab-before");
+  let tabs = 0;
+  do {
+    await page.keyboard.press("Tab");
+    tabs++;
+  } while (tabs < 8 && !(await title.evaluate(node => document.activeElement === node)));
+  await expect(title).toBeFocused();
+  await expect.poll(() => title.evaluate(node => node.matches(":focus-visible"))).toBe(true);
+  await expect(title).toBeInViewport({ ratio: 1 });
+  const after = await style();
+  await frame("masthead-tab-focused");
+
+  await page.keyboard.press("Tab");
+  await expect(title).not.toBeFocused();
+  await page.keyboard.press("Shift+Tab");
+  await expect(title).toBeFocused();
+  await expect.poll(() => title.evaluate(node => node.matches(":focus-visible"))).toBe(true);
+  await writeFile(
+    info.outputPath("masthead-tab-state.json"),
+    JSON.stringify({ profile: info.project.name, tabs, before, after, reverseFocus: true }) + "\n"
+  );
+});
+
 test("reading site title opens Home and returns to the same note", async ({ page }, info) => {
   test.skip(
     ![undefined, "populated"].includes(process.env.FOLIO_ARTICLE_FIXTURE),

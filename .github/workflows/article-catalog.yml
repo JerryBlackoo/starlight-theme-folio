@@ -74,7 +74,7 @@ jobs:
           requested="$(git -C "$FOLIO_ARTICLE_SCENARIO_CHECKOUT" show -s --format='%(trailers:key=Folio-Review-Viewport-PNG,valueonly)' HEAD)"
           reference="$(git -C "$FOLIO_ARTICLE_SCENARIO_CHECKOUT" show -s --format='%(trailers:key=Folio-Reference-Observation,valueonly)' HEAD)"
           case "$reference" in
-            drawer-footer|drawer-link|drawer-touch|drawer-touch-dark|drawer-touch-history|header-title|header-home)
+            drawer-footer|drawer-link|drawer-touch|drawer-touch-dark|drawer-touch-history|header-title|header-home|header-focus)
               echo "reference_review=$reference" >> "$GITHUB_OUTPUT" ;;
           esac
           case "$requested" in
@@ -82,6 +82,7 @@ jobs:
             empty) echo "viewport_review=empty" >> "$GITHUB_OUTPUT" ;;
             archive) echo "viewport_review=archive" >> "$GITHUB_OUTPUT" ;;
             header-home) echo "viewport_review=header-home" >> "$GITHUB_OUTPUT" ;;
+            header-focus) echo "viewport_review=header-focus" >> "$GITHUB_OUTPUT" ;;
             tags) echo "viewport_review=tags" >> "$GITHUB_OUTPUT" ;;
             drawer) echo "viewport_review=drawer" >> "$GITHUB_OUTPUT" ;;
             drawer-link) echo "viewport_review=drawer-link" >> "$GITHUB_OUTPUT" ;;
@@ -127,7 +128,8 @@ jobs:
           steps.review_request.outputs.reference_review == 'drawer-touch-dark' ||
           steps.review_request.outputs.reference_review == 'drawer-touch-history' ||
           steps.review_request.outputs.reference_review == 'header-title' ||
-          steps.review_request.outputs.reference_review == 'header-home')
+          steps.review_request.outputs.reference_review == 'header-home' ||
+          steps.review_request.outputs.reference_review == 'header-focus')
         working-directory: harness
         env:
           PUBLIC_REFERENCE_SCENARIO: ${{ steps.review_request.outputs.reference_review }}
@@ -299,6 +301,8 @@ jobs:
             "masthead-home-title": /^\/fixtures\/catalog-undated\/$/,
             "masthead-home-open": /^\/$/,
             "masthead-home-back": /^\/fixtures\/catalog-undated\/$/,
+            "masthead-tab-before": /^\/fixtures\/catalog-undated\/$/,
+            "masthead-tab-focused": /^\/fixtures\/catalog-undated\/$/,
           };
           const drawerHistoryRoutes = {
             "drawer-history-link": /^\/fixtures\/catalog-undated\/$/,
@@ -480,6 +484,7 @@ jobs:
             ${{ runner.temp }}/article-catalog/tests/*/pagination-focus/*.png
             ${{ runner.temp }}/article-catalog/tests/*/drawer-touch-input.json
             ${{ runner.temp }}/article-catalog/tests/*/drawer-footer-focus.json
+            ${{ runner.temp }}/article-catalog/tests/*/masthead-tab-state.json
           if-no-files-found: error
           retention-days: 14
 
@@ -490,6 +495,7 @@ jobs:
       needs.browser.outputs.viewport_review == 'empty' ||
       needs.browser.outputs.viewport_review == 'archive' ||
       needs.browser.outputs.viewport_review == 'header-home' ||
+      needs.browser.outputs.viewport_review == 'header-focus' ||
       needs.browser.outputs.viewport_review == 'tags' ||
       needs.browser.outputs.viewport_review == 'drawer' ||
       needs.browser.outputs.viewport_review == 'drawer-link' ||
@@ -580,6 +586,7 @@ jobs:
             empty: ["empty-articles", "empty-archives", "empty-tags", "empty-restored"],
             archive: ["archive", "archive-undated", "archive-undated-open", "archive-undated-restored"],
             "header-home": ["masthead-home-title", "masthead-home-open", "masthead-home-back"],
+            "header-focus": ["masthead-tab-before", "masthead-tab-focused"],
             drawer: [],
             "drawer-link": [],
             "drawer-footer": [],

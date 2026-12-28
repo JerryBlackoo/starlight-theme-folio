@@ -15,6 +15,7 @@ const referenceScenarios = [
   "drawer-touch-history",
   "header-title",
   "header-home",
+  "header-focus",
 ];
 const scenario = referenceScenarios.includes(requestedScenario)
   ? requestedScenario
@@ -22,6 +23,7 @@ const scenario = referenceScenarios.includes(requestedScenario)
 const linkScenario = scenario === "drawer-link";
 const headerScenario = scenario === "header-title";
 const homeScenario = scenario === "header-home";
+const focusScenario = scenario === "header-focus";
 const darkTouchScenario = scenario === "drawer-touch-dark";
 const historyTouchScenario = scenario === "drawer-touch-history";
 const touchScenario = scenario === "drawer-touch" || darkTouchScenario || historyTouchScenario;
@@ -356,6 +358,53 @@ async function observeHeaderHome(page, observations) {
   return { status: paletteRetained ? "observed" : "palette_not_preserved" };
 }
 
+async function observeHeaderFocus(page, observations) {
+  const title = page.locator("a.site-title").filter({ visible: true });
+  const phase = async (state, width, palette, tabs) => {
+    const style = await title.evaluate(link => {
+      const css = getComputedStyle(link);
+      return {
+        focusVisible: link.matches(":focus-visible"),
+        theme: document.documentElement.dataset.theme,
+        outlineStyle: css.outlineStyle,
+        outlineWidth: css.outlineWidth,
+        outlineOffset: css.outlineOffset,
+        boxShadow: css.boxShadow,
+      };
+    });
+    observations.push({ state, width, palette, tabs, style, frame: await captureFrame(page) });
+  };
+
+  for (const palette of ["gray", "dark"]) {
+    if (palette === "dark") {
+      const selected = await selectDarkForDrawerTouch(page);
+      if (selected !== "dark_selected") return { status: "dark_palette_unverified", selected };
+    }
+    for (const width of [320, 390]) {
+      await page.setViewportSize({ width, height: 844 });
+      const reloaded = await page.reload({ waitUntil: "domcontentloaded" });
+      if (!reloaded?.ok() || page.url() !== reference.href || (await title.count()) !== 1) {
+        return { status: "title_link_unverified", width, palette };
+      }
+      await page.evaluate(() => document.fonts.ready.then(() => undefined));
+      await phase("before", width, palette, 0);
+      let tabs = 0;
+      do {
+        await page.keyboard.press("Tab");
+        tabs++;
+      } while (tabs < 8 && !(await title.evaluate(link => document.activeElement === link)));
+      if (!(await title.evaluate(link => document.activeElement === link))) {
+        return { status: "tab_target_unverified", width, palette };
+      }
+      await phase("focused", width, palette, tabs);
+    }
+  }
+  const verified = observations.every(
+    row => row.style.theme === row.palette && row.style.focusVisible === (row.state === "focused")
+  );
+  return { status: verified ? "observed" : "focus_state_unverified" };
+}
+
 let step = "launch";
 let result = { status: "incomplete" };
 let paletteSelection = null;
@@ -432,6 +481,9 @@ try {
   } else if (response?.ok() && atReference && homeScenario) {
     step = "activate-reading-title-home";
     result = await observeHeaderHome(page, observations);
+  } else if (response?.ok() && atReference && focusScenario) {
+    step = "focus-title-with-tab";
+    result = await observeHeaderFocus(page, observations);
   } else if (response?.ok() && atReference) {
     if (darkTouchScenario) {
       step = "dark-palette";
