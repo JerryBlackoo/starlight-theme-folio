@@ -7,13 +7,20 @@ on:
       - "src/pages/posts/**"
       - "src/content/docs/fixtures/catalog-*"
       - "src/config/learning-navigation.mjs"
+      - "packages/starlight-theme-folio/components/Sidebar.astro"
       - "tests/browser/article-catalog.spec.mjs"
       - "tests/browser/article-empty.spec.mjs"
+      - "tests/browser/reference-drawer-observation.mjs"
       - ".github/workflows/article-catalog.yml"
   workflow_dispatch:
 
 permissions:
   contents: read
+
+env:
+  FOLIO_MASTHEAD_BASELINE: 8eca8caea95fc189f2cf6786a88a567d6e8c3e44
+  FOLIO_DRAWER_LINK_BASELINE: ccc44bcff272fb1e27cb91da636cf8fe64575044
+  FOLIO_DRAWER_FOOTER_BASELINE: f4ba6780c4872189130e2ec67da105a3bfc20a92
 
 jobs:
   browser:
@@ -24,16 +31,30 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        fixture: [populated, empty]
+        fixture:
+          - populated
+          - empty
+          - masthead-before
+          - drawer-link-before
+          - drawer-footer-before
+          - drawer-touch-webkit
     env:
       FOLIO_ARTICLE_FIXTURE: ${{ matrix.fixture }}
+      FOLIO_ARTICLE_BROWSER: ${{ matrix.fixture == 'drawer-touch-webkit' && 'webkit' || 'chromium' }}
       FOLIO_ARTICLE_CANDIDATE: ${{ github.event.pull_request.head.sha || github.sha }}
+      FOLIO_ARTICLE_SCENARIO_CHECKOUT: ${{ (matrix.fixture == 'masthead-before' || matrix.fixture == 'drawer-link-before' || matrix.fixture == 'drawer-footer-before') && 'scenario' || 'application' }}
       ARTICLE_CATALOG_SPEC: ${{ matrix.fixture == 'empty' && 'article-empty.spec.mjs' || 'article-catalog.spec.mjs' }}
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          ref: ${{ matrix.fixture == 'masthead-before' && env.FOLIO_MASTHEAD_BASELINE || matrix.fixture == 'drawer-link-before' && env.FOLIO_DRAWER_LINK_BASELINE || matrix.fixture == 'drawer-footer-before' && env.FOLIO_DRAWER_FOOTER_BASELINE || env.FOLIO_ARTICLE_CANDIDATE }}
           path: application
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        if: env.FOLIO_ARTICLE_SCENARIO_CHECKOUT == 'scenario'
+        with:
+          ref: ${{ env.FOLIO_ARTICLE_CANDIDATE }}
+          path: scenario
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
@@ -50,12 +71,24 @@ jobs:
         id: review_request
         shell: bash
         run: |
-          requested="$(git -C application show -s --format='%(trailers:key=Folio-Review-Viewport-PNG,valueonly)' HEAD)"
+          requested="$(git -C "$FOLIO_ARTICLE_SCENARIO_CHECKOUT" show -s --format='%(trailers:key=Folio-Review-Viewport-PNG,valueonly)' HEAD)"
+          reference="$(git -C "$FOLIO_ARTICLE_SCENARIO_CHECKOUT" show -s --format='%(trailers:key=Folio-Reference-Observation,valueonly)' HEAD)"
+          case "$reference" in
+            drawer-footer|drawer-link|drawer-touch|drawer-touch-dark|drawer-touch-history|header-title|header-home|header-home-history|header-focus)
+              echo "reference_review=$reference" >> "$GITHUB_OUTPUT" ;;
+          esac
           case "$requested" in
             yes) echo "viewport_review=populated" >> "$GITHUB_OUTPUT" ;;
             empty) echo "viewport_review=empty" >> "$GITHUB_OUTPUT" ;;
             archive) echo "viewport_review=archive" >> "$GITHUB_OUTPUT" ;;
+            header-home) echo "viewport_review=header-home" >> "$GITHUB_OUTPUT" ;;
+            header-focus) echo "viewport_review=header-focus" >> "$GITHUB_OUTPUT" ;;
             tags) echo "viewport_review=tags" >> "$GITHUB_OUTPUT" ;;
+            drawer) echo "viewport_review=drawer" >> "$GITHUB_OUTPUT" ;;
+            drawer-link) echo "viewport_review=drawer-link" >> "$GITHUB_OUTPUT" ;;
+            drawer-touch) echo "viewport_review=drawer-touch" >> "$GITHUB_OUTPUT" ;;
+            drawer-touch-history) echo "viewport_review=drawer-touch-history" >> "$GITHUB_OUTPUT" ;;
+            drawer-footer) echo "viewport_review=drawer-footer" >> "$GITHUB_OUTPUT" ;;
             *) echo "viewport_review=no" >> "$GITHUB_OUTPUT" ;;
           esac
       - name: Preserve exact candidate identity before build
@@ -65,12 +98,14 @@ jobs:
           {
             echo "candidate=$(git -C application rev-parse HEAD)"
             echo "tree=$(git -C application rev-parse 'HEAD^{tree}')"
+            echo "scenario=$(git -C "$FOLIO_ARTICLE_SCENARIO_CHECKOUT" rev-parse HEAD)"
             echo "harness=$(git -C harness rev-parse HEAD)"
-            sha256sum application/astro.config.mjs "application/tests/browser/$ARTICLE_CATALOG_SPEC" \
-              application/src/content/docs/fixtures/catalog-archive-{alpha,beta}.md
+            sha256sum application/astro.config.mjs "$FOLIO_ARTICLE_SCENARIO_CHECKOUT/tests/browser/$ARTICLE_CATALOG_SPEC" \
+              application/src/content/docs/fixtures/catalog-archive-{alpha,beta}.md \
+              application/src/content/docs/fixtures/catalog-undated.md
             echo "fixture=original-public-synthetic"
             echo "fixture_variant=$FOLIO_ARTICLE_FIXTURE"
-            echo "profiles=desktop-light,desktop-dark,mobile-light,mobile-dark"
+            echo "browser=$FOLIO_ARTICLE_BROWSER"
           } > "$RUNNER_TEMP/article-catalog/source.txt"
       - name: Build actual original application
         working-directory: application
@@ -83,18 +118,43 @@ jobs:
         working-directory: harness
         run: |
           bun install --frozen-lockfile
-          bunx playwright install --with-deps chromium
+          bunx playwright install --with-deps "$FOLIO_ARTICLE_BROWSER"
+      - name: Observe public reference drawer without publishing source captures
+        if: >-
+          matrix.fixture == 'populated' &&
+          (steps.review_request.outputs.reference_review == 'drawer-footer' ||
+          steps.review_request.outputs.reference_review == 'drawer-link' ||
+          steps.review_request.outputs.reference_review == 'drawer-touch' ||
+          steps.review_request.outputs.reference_review == 'drawer-touch-dark' ||
+          steps.review_request.outputs.reference_review == 'drawer-touch-history' ||
+          steps.review_request.outputs.reference_review == 'header-title' ||
+          steps.review_request.outputs.reference_review == 'header-home' ||
+          steps.review_request.outputs.reference_review == 'header-home-history' ||
+          steps.review_request.outputs.reference_review == 'header-focus')
+        working-directory: harness
+        env:
+          PUBLIC_REFERENCE_SCENARIO: ${{ steps.review_request.outputs.reference_review }}
+        shell: bash
+        run: |
+          target=tests/browser/reference-drawer-observation.mjs
+          cp "../application/$target" ./
+          bun ./reference-drawer-observation.mjs "$PUBLIC_REFERENCE_SCENARIO"
       - name: Prepare the browser scenario and source receipt
         shell: bash
         run: |
           mkdir -p "$RUNNER_TEMP/article-catalog"
-          cp "application/tests/browser/$ARTICLE_CATALOG_SPEC" harness/tests/e2e/article-catalog.spec.mjs
+          cp "$FOLIO_ARTICLE_SCENARIO_CHECKOUT/tests/browser/$ARTICLE_CATALOG_SPEC" harness/tests/e2e/article-catalog.spec.mjs
           cat > harness/article-catalog.config.mts <<'CONFIG'
           import base from "./playwright.config";
           import path from "node:path";
           const out = path.join(process.env.RUNNER_TEMP!, "article-catalog");
+          const browserName = process.env.FOLIO_ARTICLE_BROWSER;
+          if (browserName !== "chromium" && browserName !== "webkit") {
+            throw new Error("Unexpected article catalog browser");
+          }
           export default {
             ...base,
+            use: { ...base.use, browserName },
             testMatch: "article-catalog.spec.mjs",
             outputDir: path.join(out, "tests"),
             reporter: [["list"], ["json", { outputFile: path.join(out, "results.json") }]],
@@ -103,7 +163,20 @@ jobs:
           CONFIG
       - name: Open built pages and take representative screenshots
         working-directory: harness
-        run: bunx playwright test --config article-catalog.config.mts
+        shell: bash
+        run: |
+          projects=()
+          if [[ "$FOLIO_ARTICLE_SCENARIO_CHECKOUT" == scenario ]]; then
+            projects=(--project mobile-light --project mobile-dark)
+          fi
+          if [[ "$FOLIO_ARTICLE_FIXTURE" == drawer-link-before ]]; then
+            projects+=(--grep "opening a drawer link in a new tab")
+          elif [[ "$FOLIO_ARTICLE_FIXTURE" == drawer-footer-before ]]; then
+            projects+=(--grep "closing from the drawer footer")
+          elif [[ "$FOLIO_ARTICLE_FIXTURE" == drawer-touch-webkit ]]; then
+            projects=(--project mobile-light --project mobile-dark --grep "touch toggles the drawer")
+          fi
+          bunx playwright test --config article-catalog.config.mts "${projects[@]}"
       - name: Verify the article captures for each browser profile
         shell: bash
         run: |
@@ -129,12 +202,30 @@ jobs:
           const candidateCommit = git("application", "HEAD");
           const candidateTree = git("application", "HEAD^{tree}");
           const captureHarnessCommit = git("harness", "HEAD");
-          if (candidateCommit !== process.env.FOLIO_ARTICLE_CANDIDATE ||
+          const scenarioCommit = git(process.env.FOLIO_ARTICLE_SCENARIO_CHECKOUT, "HEAD");
+          const fixture = process.env.FOLIO_ARTICLE_FIXTURE;
+          const beforeMasthead = fixture === "masthead-before";
+          const beforeDrawerLink = fixture === "drawer-link-before";
+          const beforeDrawerFooter = fixture === "drawer-footer-before";
+          const webkitTouch = fixture === "drawer-touch-webkit";
+          const browser = webkitTouch ? "webkit" : "chromium";
+          const baseline = beforeMasthead || beforeDrawerLink || beforeDrawerFooter;
+          const expectedApplication = beforeMasthead
+            ? process.env.FOLIO_MASTHEAD_BASELINE
+            : beforeDrawerLink
+              ? process.env.FOLIO_DRAWER_LINK_BASELINE
+              : beforeDrawerFooter
+                ? process.env.FOLIO_DRAWER_FOOTER_BASELINE
+                : process.env.FOLIO_ARTICLE_CANDIDATE;
+          if (candidateCommit !== expectedApplication ||
+              scenarioCommit !== process.env.FOLIO_ARTICLE_CANDIDATE ||
+              source.get("scenario") !== scenarioCommit ||
               source.get("candidate") !== candidateCommit ||
               source.get("tree") !== candidateTree ||
               source.get("harness") !== captureHarnessCommit ||
               source.get("fixture") !== "original-public-synthetic" ||
-              source.get("fixture_variant") !== process.env.FOLIO_ARTICLE_FIXTURE) {
+              source.get("fixture_variant") !== fixture ||
+              source.get("browser") !== browser || process.env.FOLIO_ARTICLE_BROWSER !== browser) {
             throw Error("The article evidence does not match the checked-out inputs.");
           }
           const sourceReceiptSha256 = hash(sourceBytes);
@@ -202,6 +293,60 @@ jobs:
             "empty-restored": /^\/posts\/$/,
           };
           const routes = process.env.FOLIO_ARTICLE_FIXTURE === "empty" ? emptyRoutes : populatedRoutes;
+          const compactPhases = [
+            "archive-undated-open-compact",
+            "archive-undated-drawer-open-compact",
+            "archive-undated-drawer-closed-compact",
+          ];
+          const headerHomeRoutes = {
+            "masthead-home-title": /^\/fixtures\/catalog-undated\/$/,
+            "masthead-home-open": /^\/$/,
+            "masthead-home-back": /^\/fixtures\/catalog-undated\/$/,
+            "masthead-home-refocused": /^\/fixtures\/catalog-undated\/$/,
+            "masthead-tab-before": /^\/fixtures\/catalog-undated\/$/,
+            "masthead-tab-focused": /^\/fixtures\/catalog-undated\/$/,
+          };
+          const drawerHistoryRoutes = {
+            "drawer-history-link": /^\/fixtures\/catalog-undated\/$/,
+            "drawer-history-destination": /^\/fixtures\/reading\/$/,
+            "drawer-history-back": /^\/fixtures\/catalog-undated\/$/,
+            "drawer-history-forward": /^\/fixtures\/reading\/$/,
+          };
+          const drawerLinkRoutes = {
+            "drawer-new-tab-ready": /^\/fixtures\/catalog-undated\/$/,
+            "drawer-new-tab-returned": /^\/fixtures\/catalog-undated\/$/,
+            "drawer-new-tab-escape": /^\/fixtures\/catalog-undated\/$/,
+          };
+          const drawerFooterRoutes = {
+            "drawer-footer-open": /^\/fixtures\/catalog-undated\/$/,
+            "drawer-footer-closed": /^\/fixtures\/catalog-undated\/$/,
+          };
+          const drawerTouchRoutes = {
+            "drawer-touch-start": /^\/fixtures\/catalog-undated\/$/,
+            "drawer-touch-open": /^\/fixtures\/catalog-undated\/$/,
+            "drawer-touch-closed": /^\/fixtures\/catalog-undated\/$/,
+            "drawer-touch-destination": /^\/fixtures\/reading\/$/,
+            "drawer-touch-back": /^\/fixtures\/catalog-undated\/$/,
+            "drawer-touch-forward": /^\/fixtures\/reading\/$/,
+          };
+          const compactRoutes = {
+            ...Object.fromEntries(
+              compactPhases.map(phase => [phase, populatedRoutes["archive-undated-open"]])
+            ),
+            ...drawerHistoryRoutes,
+          };
+          const routesFor = profile => {
+            if (beforeDrawerLink) return drawerLinkRoutes;
+            if (beforeDrawerFooter) return drawerFooterRoutes;
+            if (webkitTouch) return drawerTouchRoutes;
+            const activeRoutes = fixture === "populated" ? { ...routes, ...headerHomeRoutes } : routes;
+            if (routes !== populatedRoutes || !profile.startsWith("mobile-")) return activeRoutes;
+            return {
+              ...activeRoutes,
+              ...compactRoutes,
+              ...(beforeMasthead ? {} : { ...drawerLinkRoutes, ...drawerFooterRoutes, ...drawerTouchRoutes }),
+            };
+          };
           const receipts = new Map();
           let focusPairs = 0;
           const readFocusPaint = (dir, folder, phase) => {
@@ -234,25 +379,88 @@ jobs:
               if (!match) continue;
               const data = JSON.parse(fs.readFileSync(path.join(folder, name), "utf8"));
               const phase = match[1];
-              const profile = profiles[data.project];
+              const profile = (!(baseline || webkitTouch) || data.project.startsWith("mobile-")) &&
+                profiles[data.project];
+              const route = profile && routesFor(data.project)[phase];
+              const compact = Object.hasOwn(compactRoutes, phase) ||
+                Object.hasOwn(drawerLinkRoutes, phase) || Object.hasOwn(drawerTouchRoutes, phase) ||
+                Object.hasOwn(drawerFooterRoutes, phase) ||
+                (Object.hasOwn(headerHomeRoutes, phase) && data.project.startsWith("mobile-"));
+              const width = compact ? 320 : profile?.[0];
               const key = data.project + "/" + phase;
               const png = name.replace(/\.json$/, ".png");
               const bytes = fs.readFileSync(path.join(folder, png));
               const sha256 = hash(bytes);
-              if (!profile || !routes[phase] || receipts.has(key) || data.phase !== phase ||
-                  !routes[phase].test(new URL(data.url).pathname) ||
-                  data.theme !== profile[2] || data.viewport.width !== profile[0] ||
+              if (!profile || !route || receipts.has(key) || data.phase !== phase ||
+                  !route.test(new URL(data.url).pathname) ||
+                  data.theme !== profile[2] || data.viewport.width !== width ||
                   data.viewport.height !== profile[1] || data.screenshot.area !== "viewport" ||
                   data.screenshot.name !== png || data.screenshot.sha256 !== sha256 ||
                   bytes.length < 24 || bytes.subarray(0, 8).toString("hex") !== "89504e470d0a1a0a" ||
-                  bytes.readUInt32BE(16) !== profile[0] || bytes.readUInt32BE(20) !== profile[1]) {
+                  bytes.readUInt32BE(16) !== width || bytes.readUInt32BE(20) !== profile[1]) {
                 throw Error("Invalid article screenshot: " + key);
               }
               const proof = verifyPaintProof(folder, data, png, sha256);
+              let mastheadFocus;
+              if (phase === "masthead-tab-focused") {
+                mastheadFocus = JSON.parse(fs.readFileSync(path.join(folder, "masthead-tab-state.json"), "utf8"));
+                const { clip, tabs, beforeSha256, afterSha256 } = mastheadFocus;
+                if (mastheadFocus.profile !== data.project || mastheadFocus.reverseFocus !== true ||
+                    !Number.isInteger(tabs) || tabs < 1 || tabs > 8 || beforeSha256 === afterSha256 ||
+                    ![clip.x, clip.y, clip.width, clip.height].every(Number.isInteger) ||
+                    clip.x < 0 || clip.y < 0 || clip.width < 1 || clip.height < 1 ||
+                    clip.x + clip.width > width || clip.y + clip.height > profile[1]) {
+                  throw Error("Invalid title focus receipt: " + key);
+                }
+                for (const [state, sha] of [["before", beforeSha256], ["after", afterSha256]]) {
+                  const image = fs.readFileSync(path.join(folder, "masthead-focus", state + ".png"));
+                  if (image.length < 24 || image.subarray(0, 8).toString("hex") !== "89504e470d0a1a0a" ||
+                      image.readUInt32BE(16) !== clip.width ||
+                      image.readUInt32BE(20) !== clip.height || hash(image) !== sha) {
+                    throw Error("Invalid title focus crop: " + key + "/" + state);
+                  }
+                }
+              }
+              let mastheadHistory;
+              if (phase === "masthead-home-refocused") {
+                mastheadHistory = JSON.parse(
+                  fs.readFileSync(path.join(folder, "masthead-home-history.json"), "utf8")
+                );
+                const { outboundTabs, returnedFocus, returnTabs } = mastheadHistory;
+                if (mastheadHistory.profile !== data.project ||
+                    !Number.isInteger(outboundTabs) || outboundTabs < 1 || outboundTabs > 8 ||
+                    !Number.isInteger(returnTabs) || returnTabs < 0 || returnTabs > 8 ||
+                    !["title", "body", "other"].includes(returnedFocus) ||
+                    (returnTabs === 0 && returnedFocus !== "title")) {
+                  throw Error("Invalid masthead Home history receipt for " + data.project);
+                }
+                console.log("Candidate masthead Home history: " + JSON.stringify(mastheadHistory));
+              }
+              let touchInput;
+              if (Object.hasOwn(drawerTouchRoutes, phase)) {
+                touchInput = JSON.parse(fs.readFileSync(path.join(folder, "drawer-touch-input.json"), "utf8"));
+                if (touchInput.browser !== browser || !touchInput.version ||
+                    touchInput.profile !== data.project ||
+                    JSON.stringify(touchInput.pointerTypes) !== '["touch","touch","touch","touch"]') {
+                  throw Error("Invalid browser and touch receipt: " + key);
+                }
+              }
+              let footerFocus;
+              if (Object.hasOwn(drawerFooterRoutes, phase)) {
+                footerFocus = JSON.parse(fs.readFileSync(path.join(folder, "drawer-footer-focus.json"), "utf8"));
+                if (footerFocus.profile !== data.project ||
+                    footerFocus.returnedFocus !== !beforeDrawerFooter) {
+                  throw Error("Invalid footer closure focus receipt: " + key);
+                }
+              }
               receipts.set(key, {
-                phase, profile: data.project, url: data.url,
+                phase, profile: data.project, url: data.url, browser,
+                ...(mastheadFocus ? { mastheadFocus } : {}),
+                ...(mastheadHistory ? { mastheadHistory } : {}),
+                ...(touchInput ? { touchInput } : {}),
+                ...(footerFocus ? { footerFocus } : {}),
                 file: dir.name + "/" + png, viewport: data.viewport, theme: data.theme, sha256,
-                candidateCommit, candidateTree, captureHarnessCommit, sourceReceiptSha256,
+                candidateCommit, candidateTree, scenarioCommit, captureHarnessCommit, sourceReceiptSha256,
                 paintProof: { ...proof, file: dir.name + "/" + proof.file },
                 ...(phase.startsWith("keyboard-")
                   ? { focusPaint: readFocusPaint(dir.name, folder, phase) }
@@ -261,7 +469,8 @@ jobs:
             }
           }
           for (const profile of Object.keys(profiles)) {
-            for (const phase of Object.keys(routes)) {
+            if ((baseline || webkitTouch) && !profile.startsWith("mobile-")) continue;
+            for (const phase of Object.keys(routesFor(profile))) {
               if (!receipts.has(profile + "/" + phase)) throw Error("Missing " + profile + "/" + phase);
             }
           }
@@ -305,12 +514,18 @@ jobs:
           name: folio-article-catalog-${{ matrix.fixture }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: |
             ${{ runner.temp }}/article-catalog/source.txt
+            ${{ runner.temp }}/article-catalog/reference-drawer-observation.json
             ${{ runner.temp }}/article-catalog/results.json
             ${{ runner.temp }}/article-catalog/article-capture-matrix.json
             ${{ runner.temp }}/article-catalog/tests/*/F014-ARTICLES-*.json
             ${{ runner.temp }}/article-catalog/tests/*/F014-ARTICLES-*.png
             ${{ runner.temp }}/article-catalog/tests/*/capture-attempts/F014-ARTICLES-*/**
             ${{ runner.temp }}/article-catalog/tests/*/pagination-focus/*.png
+            ${{ runner.temp }}/article-catalog/tests/*/drawer-touch-input.json
+            ${{ runner.temp }}/article-catalog/tests/*/drawer-footer-focus.json
+            ${{ runner.temp }}/article-catalog/tests/*/masthead-tab-state.json
+            ${{ runner.temp }}/article-catalog/tests/*/masthead-home-history.json
+            ${{ runner.temp }}/article-catalog/tests/*/masthead-focus/*.png
           if-no-files-found: error
           retention-days: 14
 
@@ -320,7 +535,14 @@ jobs:
       needs.browser.outputs.viewport_review == 'populated' ||
       needs.browser.outputs.viewport_review == 'empty' ||
       needs.browser.outputs.viewport_review == 'archive' ||
-      needs.browser.outputs.viewport_review == 'tags'
+      needs.browser.outputs.viewport_review == 'header-home' ||
+      needs.browser.outputs.viewport_review == 'header-focus' ||
+      needs.browser.outputs.viewport_review == 'tags' ||
+      needs.browser.outputs.viewport_review == 'drawer' ||
+      needs.browser.outputs.viewport_review == 'drawer-link' ||
+      needs.browser.outputs.viewport_review == 'drawer-touch' ||
+      needs.browser.outputs.viewport_review == 'drawer-touch-history' ||
+      needs.browser.outputs.viewport_review == 'drawer-footer'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     strategy:
@@ -334,10 +556,40 @@ jobs:
       FOLIO_ARTICLE_CANDIDATE: ${{ github.event.pull_request.head.sha || github.sha }}
     steps:
       - uses: actions/download-artifact@v4
+        if: >-
+          (env.FOLIO_REVIEW_SCENARIO != 'drawer' && env.FOLIO_REVIEW_SCENARIO != 'drawer-link' &&
+          !startsWith(env.FOLIO_REVIEW_SCENARIO, 'drawer-touch') &&
+          env.FOLIO_REVIEW_SCENARIO != 'drawer-footer') || startsWith(matrix.profile, 'mobile-')
         with:
           name: folio-article-catalog-${{ env.FOLIO_REVIEW_FIXTURE }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/article-viewport-review
+      - uses: actions/download-artifact@v4
+        if: >-
+          (needs.browser.outputs.viewport_review == 'archive' ||
+          needs.browser.outputs.viewport_review == 'drawer') && startsWith(matrix.profile, 'mobile-')
+        with:
+          name: folio-article-catalog-masthead-before-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/article-masthead-before
+      - uses: actions/download-artifact@v4
+        if: needs.browser.outputs.viewport_review == 'drawer-link' && startsWith(matrix.profile, 'mobile-')
+        with:
+          name: folio-article-catalog-drawer-link-before-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/article-drawer-link-before
+      - uses: actions/download-artifact@v4
+        if: startsWith(needs.browser.outputs.viewport_review, 'drawer-touch') && startsWith(matrix.profile, 'mobile-')
+        with:
+          name: folio-article-catalog-drawer-touch-webkit-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/article-drawer-touch-webkit
+      - uses: actions/download-artifact@v4
+        if: needs.browser.outputs.viewport_review == 'drawer-footer' && startsWith(matrix.profile, 'mobile-')
+        with:
+          name: folio-article-catalog-drawer-footer-before-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/article-drawer-footer-before
       - name: Export verified original fixture viewports
+        if: >-
+          (env.FOLIO_REVIEW_SCENARIO != 'drawer' && env.FOLIO_REVIEW_SCENARIO != 'drawer-link' &&
+          !startsWith(env.FOLIO_REVIEW_SCENARIO, 'drawer-touch') &&
+          env.FOLIO_REVIEW_SCENARIO != 'drawer-footer') || startsWith(matrix.profile, 'mobile-')
         shell: bash
         run: |
           node --input-type=module <<'NODE'
@@ -346,22 +598,27 @@ jobs:
           import { createHash } from "node:crypto";
 
           const root = path.join(process.env.RUNNER_TEMP, "article-viewport-review");
-          const tests = path.join(root, "tests");
           const profile = process.env.FOLIO_REVIEW_PROFILE;
           const fixture = process.env.FOLIO_REVIEW_FIXTURE;
           const scenario = process.env.FOLIO_REVIEW_SCENARIO;
           const candidateCommit = process.env.FOLIO_ARTICLE_CANDIDATE;
           const hash = bytes => createHash("sha256").update(bytes).digest("hex");
-          const source = fs.readFileSync(path.join(root, "source.txt"));
-          const identity = new Map(source.toString("utf8").trim().split("\n")
-            .filter(line => /^[a-z_]+=/.test(line)).map(line => line.split("=", 2)));
-          if (identity.get("candidate") !== candidateCommit ||
-              identity.get("fixture") !== "original-public-synthetic" ||
-              identity.get("fixture_variant") !== fixture) {
-            throw Error("Unexpected source receipt for viewport review.");
-          }
-
-          const sourceSha256 = hash(source);
+          const readSource = (folder, variant, applicationCommit) => {
+            const source = fs.readFileSync(path.join(folder, "source.txt"));
+            const identity = new Map(source.toString("utf8").trim().split("\n")
+              .filter(line => /^[a-z_]+=/.test(line)).map(line => line.split("=", 2)));
+            const browser = variant === "drawer-touch-webkit" ? "webkit" : "chromium";
+            if (identity.get("candidate") !== applicationCommit ||
+                identity.get("scenario") !== candidateCommit || identity.get("browser") !== browser ||
+                identity.get("fixture") !== "original-public-synthetic" ||
+                identity.get("fixture_variant") !== variant) {
+              throw Error("Unexpected source receipt for viewport review.");
+            }
+            return {
+              folder, variant, applicationCommit, browser,
+              tree: identity.get("tree"), sourceSha256: hash(source),
+            };
+          };
           const phases = {
             populated: [
               "keyboard-first-next", "keyboard-middle-next",
@@ -369,6 +626,18 @@ jobs:
             ],
             empty: ["empty-articles", "empty-archives", "empty-tags", "empty-restored"],
             archive: ["archive", "archive-undated", "archive-undated-open", "archive-undated-restored"],
+            "header-home": [
+              "masthead-home-title", "masthead-home-open", "masthead-home-back", "masthead-home-refocused",
+            ],
+            "header-focus": ["masthead-tab-before", "masthead-tab-focused"],
+            drawer: [],
+            "drawer-link": [],
+            "drawer-footer": [],
+            "drawer-touch": [
+              "drawer-touch-start", "drawer-touch-open",
+              "drawer-touch-closed", "drawer-touch-destination",
+            ],
+            "drawer-touch-history": ["drawer-touch-back", "drawer-touch-forward"],
             tags: [
               "tags-keyboard-index",
               "tags-keyboard-index-focused",
@@ -381,39 +650,120 @@ jobs:
               fixture !== (scenario === "empty" ? "empty" : "populated")) {
             throw Error("Unexpected review scenario.");
           }
-          const keys = new Set(phases[scenario]);
-          const matrix = JSON.parse(fs.readFileSync(path.join(root, "article-capture-matrix.json"), "utf8"));
-          const matches = matrix.filter(frame => frame.profile === profile && keys.has(frame.phase));
-          if (matches.length !== keys.size || new Set(matches.map(frame => frame.phase)).size !== keys.size) {
-            throw Error("Missing or repeated viewport for " + fixture + "/" + profile);
+          const compactPhases = new Set(
+            scenario === "archive" && profile.startsWith("mobile-")
+              ? [
+                  "archive-undated-open-compact",
+                  "archive-undated-drawer-open-compact",
+                  "archive-undated-drawer-closed-compact",
+                ]
+              : scenario === "drawer"
+                ? [
+                    "drawer-history-link",
+                    "drawer-history-destination",
+                    "drawer-history-back",
+                    "drawer-history-forward",
+                  ]
+                : scenario === "drawer-link"
+                  ? ["drawer-new-tab-ready", "drawer-new-tab-returned", "drawer-new-tab-escape"]
+                  : scenario === "drawer-footer"
+                    ? ["drawer-footer-open", "drawer-footer-closed"]
+                    : []
+          );
+          const keys = new Set([...phases[scenario], ...compactPhases]);
+          const select = (source, phases) => {
+            const matrix = JSON.parse(fs.readFileSync(
+              path.join(source.folder, "article-capture-matrix.json"), "utf8"
+            ));
+            const matches = matrix.filter(frame => frame.profile === profile && phases.has(frame.phase));
+            if (matches.length !== phases.size || new Set(matches.map(frame => frame.phase)).size !== phases.size) {
+              throw Error("Missing or repeated viewport for " + source.variant + "/" + profile);
+            }
+            return matches.map(frame => ({ source, frame }));
+          };
+          const matches = select(readSource(root, fixture, candidateCommit), keys);
+          if (scenario.startsWith("drawer-touch")) {
+            const webkit = select(readSource(
+              path.join(process.env.RUNNER_TEMP, "article-drawer-touch-webkit"),
+              "drawer-touch-webkit", candidateCommit
+            ), keys);
+            const chromiumByPhase = new Map(matches.map(({ frame }) => [frame.phase, frame]));
+            for (const { frame } of webkit) {
+              const chromium = chromiumByPhase.get(frame.phase);
+              if (chromium.url !== frame.url || chromium.theme !== frame.theme ||
+                  chromium.viewport.width !== frame.viewport.width ||
+                  chromium.viewport.height !== frame.viewport.height ||
+                  chromium.touchInput?.browser !== "chromium" || frame.touchInput?.browser !== "webkit") {
+                throw Error("The engine pair covers different inputs: " + frame.phase);
+              }
+            }
+            matches.push(...webkit);
+          }
+          if (compactPhases.size) {
+            const variants = { "drawer-link": "drawer-link-before", "drawer-footer": "drawer-footer-before" };
+            const variant = variants[scenario] ?? "masthead-before";
+            const application = {
+              "drawer-link-before": process.env.FOLIO_DRAWER_LINK_BASELINE,
+              "drawer-footer-before": process.env.FOLIO_DRAWER_FOOTER_BASELINE,
+              "masthead-before": process.env.FOLIO_MASTHEAD_BASELINE,
+            }[variant];
+            const folder = path.join(process.env.RUNNER_TEMP, "article-" + variant);
+            const baseline = readSource(folder, variant, application);
+            const beforeFrames = select(baseline, compactPhases);
+            const afterFrames = new Map(matches.map(({ frame }) => [frame.phase, frame]));
+            for (const { frame: before } of beforeFrames) {
+              const after = afterFrames.get(before.phase);
+              if (scenario === "drawer-footer" &&
+                  (before.footerFocus?.returnedFocus !== false || after?.footerFocus?.returnedFocus !== true)) {
+                throw Error("The before/after pair does not prove focus restoration.");
+              }
+              if (!after || before.url !== after.url || before.theme !== after.theme ||
+                  before.viewport.width !== 320 || after.viewport.width !== 320 ||
+                  before.viewport.height !== 844 || after.viewport.height !== 844 ||
+                  ((before.phase === "archive-undated-open-compact" ||
+                    before.phase === "drawer-new-tab-returned" ||
+                    before.phase === "drawer-footer-closed") && before.sha256 === after.sha256)) {
+                throw Error("Invalid compact before/after pair: " + before.phase);
+              }
+            }
+            matches.push(...beforeFrames);
           }
 
           let total = 0;
-          for (const frame of matches) {
+          for (const { source, frame } of matches) {
             const { phase, file, sha256, viewport } = frame;
+            const tests = path.join(source.folder, "tests");
             const location = path.resolve(tests, file);
             if (!location.startsWith(tests + path.sep) ||
                 path.basename(location) !== "F014-ARTICLES-" + phase + ".png" ||
-                frame.candidateCommit !== candidateCommit ||
-                frame.candidateTree !== identity.get("tree") ||
-                frame.sourceReceiptSha256 !== sourceSha256) {
+                frame.candidateCommit !== source.applicationCommit ||
+                frame.candidateTree !== source.tree || frame.browser !== source.browser ||
+                frame.scenarioCommit !== candidateCommit ||
+                frame.sourceReceiptSha256 !== source.sourceSha256) {
               throw Error("Mismatched viewport receipt: " + phase);
             }
             const bytes = fs.readFileSync(location);
             total += bytes.length;
-            if (total > 512 * 1024 || bytes.length < 24 ||
+            if (total > 512 * 1024) {
+              throw Error("Viewport review export exceeds 512 KiB: " + phase);
+            }
+            if (bytes.length < 24 ||
                 bytes.subarray(0, 8).toString("hex") !== "89504e470d0a1a0a" ||
                 bytes.readUInt32BE(16) !== viewport.width || bytes.readUInt32BE(20) !== viewport.height ||
                 hash(bytes) !== sha256) {
               throw Error("Invalid original viewport bytes: " + phase);
             }
+            const state = source.variant.endsWith("-before") ? "before"
+              : compactPhases.has(phase) || phase.startsWith("keyboard-") ? "after"
+              : "observed";
             const encoded = bytes.toString("base64");
             const chunkSize = 4096;
             const parts = Math.ceil(encoded.length / chunkSize);
             for (let part = 0; part < parts; part++) {
               console.log("FOLIO_VIEWPORT_PNG " + JSON.stringify({
-                fixture, profile, phase, file, sha256, width: viewport.width, height: viewport.height,
-                candidateCommit, state: phase.startsWith("keyboard-") ? "after" : "observed",
+                fixture: source.variant, browser: source.browser, profile, phase, file, sha256,
+                width: viewport.width, height: viewport.height,
+                candidateCommit: source.applicationCommit, scenarioCommit: candidateCommit, state,
                 part, parts, bytes: bytes.length,
                 data: encoded.slice(part * chunkSize, (part + 1) * chunkSize),
               }));
