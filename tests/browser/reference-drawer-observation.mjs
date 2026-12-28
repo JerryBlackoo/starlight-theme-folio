@@ -26,8 +26,13 @@ const footerOptions = [
 
 async function visibleControl(page, options) {
   for (const option of options) {
-    const control = page.locator(option);
-    if ((await control.count()) === 1 && (await control.isVisible())) return option;
+    const matches = page.locator(option);
+    const visible = matches.filter({ visible: true });
+    if ((await visible.count()) !== 1) continue;
+    const index = await visible.evaluate((element, selector) => {
+      return Array.from(document.querySelectorAll(selector)).indexOf(element);
+    }, option);
+    if (index >= 0) return { selector: option, index };
   }
   return null;
 }
@@ -97,24 +102,26 @@ try {
   };
   const atReference = isReference();
   if (response?.ok() && atReference) {
-    const menuSelector = await visibleControl(page, menuOptions);
+    const menuControl = await visibleControl(page, menuOptions);
     const controls = {
-      menu: menuSelector !== null,
+      menu: menuControl !== null,
       drawer: await page.locator(drawerSelector).count(),
       content: await page.locator(contentSelector).count(),
     };
     if (controls.menu && controls.drawer === 1 && controls.content === 1) {
       const selectors = {
-        menu: menuSelector,
+        menu: menuControl,
         drawer: drawerSelector,
         content: contentSelector,
         footer: null,
       };
       const capture = async phase => {
         const geometry = await page.evaluate(sel => {
-          const menu = document.querySelector(sel.menu);
+          const menu = document.querySelectorAll(sel.menu.selector)[sel.menu.index];
           const drawer = document.querySelector(sel.drawer);
-          const footer = sel.footer ? document.querySelector(sel.footer) : null;
+          const footer = sel.footer
+            ? document.querySelectorAll(sel.footer.selector)[sel.footer.index]
+            : null;
           const content = document.querySelector(sel.content);
           const bounds = drawer.getBoundingClientRect();
           const expanded = menu.getAttribute("aria-expanded");
@@ -142,19 +149,19 @@ try {
         }, selectors);
         observations.push({ phase, geometry, frame: await captureFrame(page) });
       };
-      const menu = page.locator(selectors.menu);
+      const menu = page.locator(selectors.menu.selector).nth(selectors.menu.index);
       step = "initial";
       await capture("initial");
       step = "open";
       await menu.focus();
       await page.keyboard.press("Enter");
-      await page.waitForFunction(selector => {
-        const button = document.querySelector(selector);
+      await page.waitForFunction(selection => {
+        const button = document.querySelectorAll(selection.selector)[selection.index];
         return button?.getAttribute("aria-expanded") === "true";
       }, selectors.menu);
       selectors.footer = await visibleControl(page, footerOptions);
       if (selectors.footer) {
-        await page.locator(selectors.footer).focus();
+        await page.locator(selectors.footer.selector).nth(selectors.footer.index).focus();
         await page.keyboard.press("Shift+Tab");
         await page.keyboard.press("Tab");
       }
@@ -165,8 +172,8 @@ try {
         step = "close";
         if (!footerObservable) await menu.focus();
         await page.keyboard.press("Enter");
-        await page.waitForFunction(selector => {
-          const button = document.querySelector(selector);
+        await page.waitForFunction(selection => {
+          const button = document.querySelectorAll(selection.selector)[selection.index];
           return button?.getAttribute("aria-expanded") === "false";
         }, selectors.menu);
         await capture("closed");
@@ -186,7 +193,8 @@ try {
           viewportWidth: window.innerWidth,
           viewportHeight: window.innerHeight,
           clientWidth: document.documentElement.clientWidth,
-          declaresDeviceWidth: viewport?.getAttribute("content")?.includes("width=device-width") ?? false,
+          declaresDeviceWidth:
+            viewport?.getAttribute("content")?.includes("width=device-width") ?? false,
           candidateCounts: options.map(selector => document.querySelectorAll(selector).length),
         };
       }, menuOptions);
