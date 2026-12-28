@@ -1,6 +1,49 @@
 import { writeFile } from "node:fs/promises";
 import { capture, choosePalette, expect, palette, test } from "./helpers";
 
+test("reading site title opens Home and returns to the same note", async ({ page }, info) => {
+  test.skip(
+    ![undefined, "populated"].includes(process.env.FOLIO_ARTICLE_FIXTURE),
+    "Uses the current populated application"
+  );
+  const theme = palette(info);
+  const route = "/fixtures/catalog-undated/";
+  const heading = "Undated reading note";
+  const root = page.locator("html");
+  const header = page.locator("[data-folio-header-root]");
+  const siteTitle = header.getByRole("link", { name: "Learning Site Fixture", exact: true });
+  const frame = async phase => {
+    await expect(root).toHaveAttribute("data-theme", theme);
+    await expect
+      .poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth))
+      .toBe(true);
+    await capture(page, info, "F014-ARTICLES", phase, { fullPage: false });
+  };
+  if (info.project.name.startsWith("mobile-")) {
+    await page.setViewportSize({ width: 320, height: 844 });
+  }
+
+  await page.goto(route);
+  await choosePalette(page, theme);
+  await expect(page.getByRole("heading", { name: heading, exact: true })).toBeVisible();
+  await expect(siteTitle).toHaveAttribute("href", "/");
+  await siteTitle.focus();
+  await expect(siteTitle).toBeFocused();
+  await frame("masthead-home-title");
+
+  await siteTitle.press("Enter");
+  await expect(page).toHaveURL(url => url.pathname === "/" && !url.search && !url.hash);
+  await expect(page.locator("#folio-home-heading")).toBeVisible();
+  await frame("masthead-home-open");
+
+  await page.goBack();
+  await expect(page).toHaveURL(url => url.pathname === route);
+  await expect(page.getByRole("heading", { name: heading, exact: true })).toBeVisible();
+  await expect(siteTitle).toBeVisible();
+  await expect(siteTitle).toHaveAttribute("href", "/");
+  await frame("masthead-home-back");
+});
+
 test("articles, pagination, tags and archive navigation", async ({ page }, info) => {
   test.setTimeout(90_000);
   const theme = palette(info);

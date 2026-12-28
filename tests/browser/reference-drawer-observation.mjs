@@ -6,6 +6,7 @@ import { chromium } from "@playwright/test";
 const reference = new URL(
   "https://bu.cnies.org/posts/graduate-entrance/english/vocabulary/english-vocabulary-memory/"
 );
+const home = new URL("/", reference);
 const requestedScenario = process.argv[2];
 const referenceScenarios = [
   "drawer-link",
@@ -13,12 +14,14 @@ const referenceScenarios = [
   "drawer-touch-dark",
   "drawer-touch-history",
   "header-title",
+  "header-home",
 ];
 const scenario = referenceScenarios.includes(requestedScenario)
   ? requestedScenario
   : "drawer-footer";
 const linkScenario = scenario === "drawer-link";
 const headerScenario = scenario === "header-title";
+const homeScenario = scenario === "header-home";
 const darkTouchScenario = scenario === "drawer-touch-dark";
 const historyTouchScenario = scenario === "drawer-touch-history";
 const touchScenario = scenario === "drawer-touch" || darkTouchScenario || historyTouchScenario;
@@ -299,6 +302,60 @@ async function observeHeaderTitle(page, observations) {
   return { status: measured ? "observed" : "title_unverified", palette };
 }
 
+async function observeHeaderHome(page, observations) {
+  const html = page.locator("html");
+  const title = page.locator("a.site-title").filter({ visible: true });
+  const matchesHome = () =>
+    title.evaluate(
+      (link, expected) => link.href === expected && !link.hasAttribute("download"),
+      home.href
+    );
+  const capture = async (phase, width, palette) => {
+    const theme = await html.getAttribute("data-theme");
+    observations.push({
+      phase,
+      width,
+      palette,
+      theme: ["gray", "dark", "light", "system"].includes(theme) ? theme : null,
+      route: new URL(page.url()).pathname,
+      frame: await captureFrame(page),
+    });
+  };
+
+  for (const palette of ["gray", "dark"]) {
+    if (palette === "dark") {
+      const selected = await selectDarkForDrawerTouch(page);
+      if (selected !== "dark_selected") return { status: "dark_palette_unverified", selected };
+    }
+    for (const width of [320, 390]) {
+      await page.setViewportSize({ width, height: 844 });
+      if ((await title.count()) !== 1 || !(await matchesHome())) {
+        return { status: "home_title_unverified", width, palette };
+      }
+      await title.focus();
+      if (!(await title.evaluate(link => link === document.activeElement))) {
+        return { status: "home_title_focus_unverified", width, palette };
+      }
+      await capture("reading-focused", width, palette);
+      await title.press("Enter");
+      await page.waitForURL(home.href, { waitUntil: "domcontentloaded" });
+      await page.locator("main").waitFor();
+      await capture("home-open", width, palette);
+
+      await page.goBack({ waitUntil: "domcontentloaded" });
+      await page.waitForURL(reference.href, { waitUntil: "domcontentloaded" });
+      await title.waitFor();
+      if ((await title.count()) !== 1 || !(await matchesHome())) {
+        return { status: "restored_title_unverified", width, palette };
+      }
+      await capture("reading-back", width, palette);
+    }
+  }
+
+  const paletteRetained = observations.every(frame => frame.theme === frame.palette);
+  return { status: paletteRetained ? "observed" : "palette_not_preserved" };
+}
+
 let step = "launch";
 let result = { status: "incomplete" };
 let paletteSelection = null;
@@ -327,7 +384,8 @@ try {
       kind !== "document" ||
       (!target.search &&
         (target.pathname === reference.pathname ||
-          ((linkScenario || touchScenario) && target.pathname === destination.pathname)));
+          ((linkScenario || touchScenario) && target.pathname === destination.pathname) ||
+          (homeScenario && target.pathname === home.pathname)));
     if (
       request.method() !== "GET" ||
       target.origin !== reference.origin ||
@@ -371,6 +429,9 @@ try {
     step = "read-compact-title";
     result = await observeHeaderTitle(page, observations);
     paletteSelection = result.palette ?? null;
+  } else if (response?.ok() && atReference && homeScenario) {
+    step = "activate-reading-title-home";
+    result = await observeHeaderHome(page, observations);
   } else if (response?.ok() && atReference) {
     if (darkTouchScenario) {
       step = "dark-palette";

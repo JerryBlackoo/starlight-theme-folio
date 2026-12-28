@@ -74,13 +74,14 @@ jobs:
           requested="$(git -C "$FOLIO_ARTICLE_SCENARIO_CHECKOUT" show -s --format='%(trailers:key=Folio-Review-Viewport-PNG,valueonly)' HEAD)"
           reference="$(git -C "$FOLIO_ARTICLE_SCENARIO_CHECKOUT" show -s --format='%(trailers:key=Folio-Reference-Observation,valueonly)' HEAD)"
           case "$reference" in
-            drawer-footer|drawer-link|drawer-touch|drawer-touch-dark|drawer-touch-history|header-title)
+            drawer-footer|drawer-link|drawer-touch|drawer-touch-dark|drawer-touch-history|header-title|header-home)
               echo "reference_review=$reference" >> "$GITHUB_OUTPUT" ;;
           esac
           case "$requested" in
             yes) echo "viewport_review=populated" >> "$GITHUB_OUTPUT" ;;
             empty) echo "viewport_review=empty" >> "$GITHUB_OUTPUT" ;;
             archive) echo "viewport_review=archive" >> "$GITHUB_OUTPUT" ;;
+            header-home) echo "viewport_review=header-home" >> "$GITHUB_OUTPUT" ;;
             tags) echo "viewport_review=tags" >> "$GITHUB_OUTPUT" ;;
             drawer) echo "viewport_review=drawer" >> "$GITHUB_OUTPUT" ;;
             drawer-link) echo "viewport_review=drawer-link" >> "$GITHUB_OUTPUT" ;;
@@ -125,7 +126,8 @@ jobs:
           steps.review_request.outputs.reference_review == 'drawer-touch' ||
           steps.review_request.outputs.reference_review == 'drawer-touch-dark' ||
           steps.review_request.outputs.reference_review == 'drawer-touch-history' ||
-          steps.review_request.outputs.reference_review == 'header-title')
+          steps.review_request.outputs.reference_review == 'header-title' ||
+          steps.review_request.outputs.reference_review == 'header-home')
         working-directory: harness
         env:
           PUBLIC_REFERENCE_SCENARIO: ${{ steps.review_request.outputs.reference_review }}
@@ -293,6 +295,11 @@ jobs:
             "archive-undated-drawer-open-compact",
             "archive-undated-drawer-closed-compact",
           ];
+          const headerHomeRoutes = {
+            "masthead-home-title": /^\/fixtures\/catalog-undated\/$/,
+            "masthead-home-open": /^\/$/,
+            "masthead-home-back": /^\/fixtures\/catalog-undated\/$/,
+          };
           const drawerHistoryRoutes = {
             "drawer-history-link": /^\/fixtures\/catalog-undated\/$/,
             "drawer-history-destination": /^\/fixtures\/reading\/$/,
@@ -326,9 +333,10 @@ jobs:
             if (beforeDrawerLink) return drawerLinkRoutes;
             if (beforeDrawerFooter) return drawerFooterRoutes;
             if (webkitTouch) return drawerTouchRoutes;
-            if (routes !== populatedRoutes || !profile.startsWith("mobile-")) return routes;
+            const activeRoutes = fixture === "populated" ? { ...routes, ...headerHomeRoutes } : routes;
+            if (routes !== populatedRoutes || !profile.startsWith("mobile-")) return activeRoutes;
             return {
-              ...routes,
+              ...activeRoutes,
               ...compactRoutes,
               ...(beforeMasthead ? {} : { ...drawerLinkRoutes, ...drawerFooterRoutes, ...drawerTouchRoutes }),
             };
@@ -370,7 +378,8 @@ jobs:
               const route = profile && routesFor(data.project)[phase];
               const compact = Object.hasOwn(compactRoutes, phase) ||
                 Object.hasOwn(drawerLinkRoutes, phase) || Object.hasOwn(drawerTouchRoutes, phase) ||
-                Object.hasOwn(drawerFooterRoutes, phase);
+                Object.hasOwn(drawerFooterRoutes, phase) ||
+                (Object.hasOwn(headerHomeRoutes, phase) && data.project.startsWith("mobile-"));
               const width = compact ? 320 : profile?.[0];
               const key = data.project + "/" + phase;
               const png = name.replace(/\.json$/, ".png");
@@ -480,6 +489,7 @@ jobs:
       needs.browser.outputs.viewport_review == 'populated' ||
       needs.browser.outputs.viewport_review == 'empty' ||
       needs.browser.outputs.viewport_review == 'archive' ||
+      needs.browser.outputs.viewport_review == 'header-home' ||
       needs.browser.outputs.viewport_review == 'tags' ||
       needs.browser.outputs.viewport_review == 'drawer' ||
       needs.browser.outputs.viewport_review == 'drawer-link' ||
@@ -569,6 +579,7 @@ jobs:
             ],
             empty: ["empty-articles", "empty-archives", "empty-tags", "empty-restored"],
             archive: ["archive", "archive-undated", "archive-undated-open", "archive-undated-restored"],
+            "header-home": ["masthead-home-title", "masthead-home-open", "masthead-home-back"],
             drawer: [],
             "drawer-link": [],
             "drawer-footer": [],
