@@ -111,6 +111,7 @@ jobs:
             keyboard-category-article) scenario=(category-article) ;;
             keyboard-category-article-tab) scenario=(category-article-tab) ;;
             keyboard-category-masthead) scenario=(category-masthead) ;;
+            keyboard-category-masthead-dark) scenario=(category-masthead-dark) ;;
             keyboard-category-deep) scenario=(category-deep) ;;
             keyboard-category-deep-dark) scenario=(category-deep-dark) ;;
             *) exit 0 ;;
@@ -316,9 +317,11 @@ jobs:
               throw Error("Unexpected public category-to-masthead receipt.");
             }
 
+            const palette = publicRun.requestedPalette ?? "gray";
+            if (!["gray", "dark"].includes(palette)) throw Error("Unexpected public masthead palette.");
             const comparisons = [];
             for (const [project, profile] of Object.entries(profiles)) {
-              if (profile.theme !== "gray") continue;
+              if (profile.theme !== palette) continue;
               const exactProfiles = publicRun.evidence.filter(observation =>
                 observation.dimensions?.width === profile.width &&
                 observation.dimensions?.height === profile.height);
@@ -366,7 +369,9 @@ jobs:
                   homeResponses,
                   ...(publicKeyboard ? {keyboard: publicKeyboard} : {}),
                   firstTheme: frames.category_initial?.actualTheme ?? null,
+                  homeTheme: publicHome?.actualTheme ?? null,
                   returnedTheme: publicReturned?.actualTheme ?? null,
+                  finalTheme: publicCategoryBack?.actualTheme ?? null,
                   categoryGroupsAfterBack: publicCategoryBack?.categoryMetrics?.openDetails ?? null,
                   articleVisibleAfterBack: observed.back?.[0]?.visible ?? null,
                   articleFocusedAfterBack: observed.back?.[0]?.focused ?? null,
@@ -374,7 +379,7 @@ jobs:
               });
             }
             fs.writeFileSync(path.join(out, "category-masthead-comparison.json"),
-              JSON.stringify({sourceCommit: source.sourceCommit, comparisons}, null, 2) + "\n");
+              JSON.stringify({sourceCommit: source.sourceCommit, palette, comparisons}, null, 2) + "\n");
             console.log("FOLIO_PUBLIC_CATEGORY_MASTHEAD " + JSON.stringify(comparisons));
           }
 

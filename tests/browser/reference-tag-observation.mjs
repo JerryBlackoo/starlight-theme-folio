@@ -22,10 +22,11 @@ const archiveDark = process.argv[2] === "archives-dark";
 const archiveUndated = process.argv[2] === "archives-undated";
 const observeArchives = process.argv[2] === "archives" || archiveDark || archiveUndated;
 const observePosts = process.argv[2] === "posts";
-const categoryDark = process.argv[2] === "category-dark";
+const categoryMastheadDark = process.argv[2] === "category-masthead-dark";
+const categoryDark = process.argv[2] === "category-dark" || categoryMastheadDark;
 const deepDark = process.argv[2] === "category-deep-dark";
 const observeCategoryDeep = process.argv[2] === "category-deep" || deepDark;
-const categoryMasthead = process.argv[2] === "category-masthead";
+const categoryMasthead = process.argv[2] === "category-masthead" || categoryMastheadDark;
 const categoryArticleTab = process.argv[2] === "category-article-tab" || categoryMasthead;
 const categoryArticle = process.argv[2] === "category-article" || categoryArticleTab;
 const observeCategory = process.argv[2] === "category" || categoryDark || categoryArticle;
@@ -1280,6 +1281,16 @@ async function observeCategoryDisclosure(browser, dimensions) {
         };
       }
     }
+    if (categoryMastheadDark) {
+      // Establish the same keyboard starting point after selecting the dark palette.
+      step = "reload_dark_category_before_keyboard";
+      const reloaded = await page.reload({ waitUntil: "domcontentloaded" });
+      await heading.waitFor();
+      if (!reloaded?.ok() || page.url() !== computerCategory.href) {
+        return { status: "dark_category_reload_unverified", dimensions, paletteSelection };
+      }
+      await page.waitForFunction(() => document.documentElement.dataset.theme === "dark");
+    }
     const expand = main.getByRole("button", { name: "展开全部分类", exact: true });
     const collapse = main.getByRole("button", { name: /^(收起|折叠)全部分类$/ });
     await expand.waitFor();
@@ -1315,10 +1326,18 @@ async function observeCategoryDisclosure(browser, dimensions) {
       );
       let status = result.status;
       if (status === "observed" && !articleLoaded) status = "article_response_unverified";
+      if (
+        status === "observed" &&
+        categoryMastheadDark &&
+        frames.some(frame => frame.actualTheme !== "dark")
+      ) {
+        status = "dark_palette_not_preserved";
+      }
       return {
         ...result,
         status,
         dimensions,
+        paletteSelection,
         initial,
         expandTabs,
         frames,
