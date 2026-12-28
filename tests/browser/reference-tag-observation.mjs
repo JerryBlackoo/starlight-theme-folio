@@ -10,6 +10,10 @@ const posts = new URL("/posts/", index);
 const graduate = new URL("/categories/graduate-entrance/", index);
 const graduateAlias = new URL(graduate.href.slice(0, -1));
 const computerCategory = new URL("408/", graduate);
+const disclosedArticlePath = "/posts/graduate-entrance/408/2027-sprint/408-one-page-summary/";
+const disclosedArticle = new URL(disclosedArticlePath, index);
+const disclosedArticleAlias = new URL(disclosedArticle.href.slice(0, -1));
+const allowedDisclosedArticle = [disclosedArticle.href, disclosedArticleAlias.href];
 const mindmapCategory = new URL("mindmap/", computerCategory);
 const mindmapCategoryAlias = new URL(mindmapCategory.href.slice(0, -1));
 const allowedMindmapParents = [mindmapCategory.href, mindmapCategoryAlias.href];
@@ -21,7 +25,8 @@ const observePosts = process.argv[2] === "posts";
 const categoryDark = process.argv[2] === "category-dark";
 const deepDark = process.argv[2] === "category-deep-dark";
 const observeCategoryDeep = process.argv[2] === "category-deep" || deepDark;
-const observeCategory = process.argv[2] === "category" || categoryDark;
+const categoryArticle = process.argv[2] === "category-article";
+const observeCategory = process.argv[2] === "category" || categoryDark || categoryArticle;
 const detail = new URL("线性代数/", index);
 const article = new URL(
   "/posts/graduate-entrance/math/2027-quick-review/06-linear-algebra/",
@@ -44,6 +49,7 @@ const canonicalDestinations = new Map([
   [articleAlias.href, article.href],
   [graduateAlias.href, graduate.href],
   [mindmapCategoryAlias.href, mindmapCategory.href],
+  [disclosedArticleAlias.href, disclosedArticle.href],
 ]);
 const tagDocumentPaths = [
   home.pathname,
@@ -56,9 +62,13 @@ const tagDocumentPaths = [
   article.pathname,
   articleAlias.pathname,
 ];
+const categoryDocumentPaths = [computerCategory.pathname];
+if (categoryArticle) {
+  categoryDocumentPaths.push(disclosedArticle.pathname, disclosedArticleAlias.pathname);
+}
 const documentPaths = new Set(
   [
-    observeCategory ? [computerCategory.pathname] : null,
+    observeCategory ? categoryDocumentPaths : null,
     observeCategoryDeep
       ? [mindmapCategory.pathname, mindmapCategoryAlias.pathname, organizationCategory.pathname]
       : null,
@@ -1084,6 +1094,48 @@ async function captureCategory(page, phase) {
   return { ...frame, categoryMetrics };
 }
 
+async function inspectDisclosedArticle(target) {
+  return target.evaluateAll((links, allowed) => {
+    const matching = links.filter(link => allowed.includes(link.href));
+    return matching.map(link => {
+      const details = link.closest("details");
+      const closed = link.closest("details:not([open])");
+      const summary = closed?.querySelector(":scope > summary");
+      return {
+        inDisclosure: Boolean(details),
+        inClosedContent: Boolean(closed && !summary?.contains(link)),
+        visible: link.checkVisibility({ visibilityProperty: true }),
+        focused: document.activeElement === link,
+        focusVisible: link.matches(":focus-visible"),
+      };
+    });
+  }, allowedDisclosedArticle);
+}
+
+async function openDisclosedArticle(page, target, frames) {
+  const visible = target.filter({ visible: true });
+  const open = await inspectDisclosedArticle(target);
+  if (open.length !== 1 || open[0].inClosedContent || !open[0].visible) {
+    return { status: "disclosed_article_unverified", open };
+  }
+  await visible.focus();
+  const focused = await inspectDisclosedArticle(target);
+  if (!focused[0]?.focused) return { status: "article_focus_unverified", open, focused };
+  frames.push(await captureCategory(page, "category_article_focused"));
+
+  await page.keyboard.press("Enter");
+  await page.waitForURL(disclosedArticle.href, { waitUntil: "domcontentloaded" });
+  await page.locator("main h1").first().waitFor();
+  frames.push(await capture(page, "category_article_opened"));
+
+  await page.goBack({ waitUntil: "domcontentloaded" });
+  await page.waitForURL(computerCategory.href, { waitUntil: "domcontentloaded" });
+  await page.locator("main h1").first().waitFor();
+  frames.push(await captureCategory(page, "category_article_back"));
+  const back = await inspectDisclosedArticle(target);
+  return { status: "observed", open, focused, back };
+}
+
 async function observeCategoryDisclosure(browser, dimensions) {
   const context = await newViewportContext(browser, dimensions);
   const frames = [];
@@ -1125,12 +1177,31 @@ async function observeCategoryDisclosure(browser, dimensions) {
     const collapse = main.getByRole("button", { name: /^(收起|折叠)全部分类$/ });
     await expand.waitFor();
     frames.push(await captureCategory(page, "category_initial"));
+    const target = main.locator('details a[href*="/408-one-page-summary"]');
+    let initial;
+    if (categoryArticle) {
+      initial = await inspectDisclosedArticle(target);
+      if (initial.length !== 1 || !initial[0].inClosedContent) {
+        return { status: "initial_disclosure_unverified", dimensions, initial, frames };
+      }
+    }
 
     step = "expand_category";
     await expand.focus();
     await expand.press("Enter");
     await collapse.waitFor();
     frames.push(await captureCategory(page, "category_expanded"));
+
+    if (categoryArticle) {
+      step = "follow_disclosed_article";
+      const result = await openDisclosedArticle(page, target, frames);
+      const articleLoaded = documentReceipts.some(
+        receipt => receipt.route === disclosedArticle.pathname && receipt.status === 200
+      );
+      let status = result.status;
+      if (status === "observed" && !articleLoaded) status = "article_response_unverified";
+      return { ...result, status, dimensions, initial, frames, documentReceipts };
+    }
 
     step = "collapse_category";
     await collapse.click();
@@ -1299,6 +1370,7 @@ const sourceHash = createHash("sha256")
   .update(await readFile(new URL(import.meta.url)))
   .digest("hex");
 const surfaces = [
+  { enabled: categoryArticle, name: "category-article", source: computerCategory },
   { enabled: observeCategory, name: "category", source: computerCategory },
   { enabled: observeCategoryDeep, name: "category-deep", source: organizationCategory },
   { enabled: observePosts, name: "posts", source: posts },
@@ -1319,7 +1391,7 @@ await writeFile(
       publicPaletteFallback: home.href,
       tagLinkAlias: detailAlias.pathname,
       tagIndexAlias: indexAlias.pathname,
-      articleRoute: article.pathname,
+      articleRoute: categoryArticle ? disclosedArticle.pathname : article.pathname,
       canonicalRedirect: "only verified alias; fresh browser navigation",
       candidateCommit: process.env.FOLIO_REFERENCE_TAG_COMMIT,
       probeSha256: sourceHash,
