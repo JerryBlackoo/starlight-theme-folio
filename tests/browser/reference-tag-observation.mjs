@@ -6,6 +6,9 @@ import { chromium } from "@playwright/test";
 const index = new URL("https://bu.cnies.org/tags/");
 const home = new URL("/", index);
 const detail = new URL("线性代数/", index);
+const article = new URL("/posts/graduate-entrance/math/2027-quick-review/06-linear-algebra/", index);
+const articleAlias = new URL(article.href.slice(0, -1));
+const allowedArticles = [article.href, articleAlias.href];
 const detailAlias = new URL(detail.href.slice(0, -1));
 const indexAlias = new URL(index.href.slice(0, -1));
 const allowedDetails = [detail.href, detailAlias.href];
@@ -13,6 +16,7 @@ const allowedIndexes = [index.href, indexAlias.href];
 const canonicalDestinations = new Map([
   [detailAlias.href, detail.href],
   [indexAlias.href, index.href],
+  [articleAlias.href, article.href],
 ]);
 const documentPaths = new Set([
   home.pathname,
@@ -20,6 +24,8 @@ const documentPaths = new Set([
   indexAlias.pathname,
   detail.pathname,
   detailAlias.pathname,
+  article.pathname,
+  articleAlias.pathname,
 ]);
 const tagLinks = "main a[href]:not([download])";
 const viewport = { width: 390, height: 844 };
@@ -28,15 +34,16 @@ async function capture(page, phase) {
   const measurements = await page.evaluate(
     ({ indexPath, detailUrls }) => {
       const main = document.querySelector("main");
-      const links = Array.from(main?.querySelectorAll("a[href]") ?? []);
+      const indexPage = location.pathname === indexPath;
+      const detailPage = detailUrls.includes(location.href);
+      const links =
+        indexPage || detailPage ? Array.from(main?.querySelectorAll("a[href]") ?? []) : [];
       const paths = links
         .filter(anchor => anchor.origin === location.origin)
         .map(anchor => anchor.pathname);
       const selected = links.find(anchor => detailUrls.includes(anchor.href));
-      const indexPage = location.pathname === indexPath;
-      const label = indexPage
-        ? selected?.textContent
-        : main?.querySelector("h1")?.parentElement?.textContent;
+      const detailHeading = detailPage ? main?.querySelector("h1") : null;
+      const label = indexPage ? selected?.textContent : detailHeading?.parentElement?.textContent;
       const badge = indexPage ? label?.match(/(\d+)\s*(?:篇)?\s*$/) : label?.match(/(\d+)\s*篇/);
       const theme = document.documentElement.getAttribute("data-theme");
       const countPaths = prefix => {
@@ -53,7 +60,7 @@ async function capture(page, phase) {
           : null,
         darkPreference: window.matchMedia("(prefers-color-scheme: dark)").matches,
         tagLinks: indexPage ? countPaths(indexPath) : null,
-        articleLinks: indexPage ? null : countPaths("/posts/"),
+        articleLinks: detailPage ? countPaths("/posts/") : null,
         declaredCount: badge ? Number(badge[1]) : null,
         selectedTagFocused: Boolean(selected && selected === document.activeElement),
         selectedTagFocusVisible: Boolean(
@@ -406,6 +413,54 @@ async function observeDetailReturnLink(page) {
   }
 }
 
+async function observeTagArticle(page) {
+  const frames = [];
+  let step = "known_article";
+  try {
+    await waitForDetail(page);
+    const changeTag = page
+      .locator("main")
+      .getByRole("link", { name: "换个标签", exact: true })
+      .filter({ visible: true });
+    if ((await changeTag.count()) !== 1) return { status: "tag_return_link_not_observed" };
+    const knownIndex = await changeTag.evaluate((link, hrefs) => {
+      return hrefs.includes(link.href);
+    }, allowedIndexes);
+    if (!knownIndex) return { status: "tag_return_destination_unverified" };
+
+    step = "article_tab_focus";
+    await changeTag.focus();
+    await page.keyboard.press("Tab");
+    const focus = await page.evaluate(hrefs => {
+      const link = document.activeElement;
+      return {
+        active: link?.matches("main a[href]:not([download])") && hrefs.includes(link.href),
+        focusVisible: link?.matches(":focus-visible") ?? false,
+      };
+    }, allowedArticles);
+    if (!focus.active) return { status: "known_article_not_focused", focus };
+    frames.push(await capture(page, "article_focused"));
+
+    step = "open_article";
+    await page.keyboard.press("Enter");
+    await page.waitForURL(article.href, { waitUntil: "domcontentloaded" });
+    const heading = page.locator("main").getByRole("heading", {
+      level: 1,
+      name: /线性代数核心公式与解题方法/,
+    });
+    await heading.waitFor();
+    frames.push(await capture(page, "article_open"));
+
+    step = "back_to_tag";
+    await page.goBack({ waitUntil: "domcontentloaded" });
+    await waitForDetail(page);
+    frames.push(await capture(page, "tag_after_article"));
+    return { status: "observed", focus, frames };
+  } catch (error) {
+    return { status: "incomplete", step, error: error.name, frames };
+  }
+}
+
 async function observeTag(browser, colorScheme) {
   const context = await browser.newContext({
     viewport,
@@ -479,6 +534,7 @@ async function observeTag(browser, colorScheme) {
     await page.locator("main").waitFor();
     frames.push(await capture(page, "returned"));
     const returnLink = await observeDetailReturnLink(page);
+    const articlePath = returnLink.status === "observed" ? await observeTagArticle(page) : null;
     return {
       colorScheme,
       themeSelection,
@@ -487,6 +543,7 @@ async function observeTag(browser, colorScheme) {
       frames,
       documentReceipts,
       returnLink,
+      articlePath,
     };
   } catch (error) {
     return { colorScheme, themeSelection, status: "incomplete", step, error: error.name, frames };
@@ -518,6 +575,7 @@ await writeFile(
       publicPaletteFallback: home.href,
       tagLinkAlias: detailAlias.pathname,
       tagIndexAlias: indexAlias.pathname,
+      articleRoute: article.pathname,
       canonicalRedirect: "only verified alias; fresh browser navigation",
       candidateCommit: process.env.FOLIO_REFERENCE_TAG_COMMIT,
       probeSha256: sourceHash,
