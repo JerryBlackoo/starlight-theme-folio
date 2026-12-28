@@ -73,7 +73,7 @@ export default defineConfig({
             ],
             // Keep application-owned article and mistake views outside document categories.
             skipTopLevel: applicationOnlyPaths,
-            onUncategorized: includeAssignmentFixtures ? "ignore" : "error",
+            onUncategorized: includeAssignmentFixtures ? "off" : "error",
           },
           nav: learningHeaderLinks,
           footer: {
