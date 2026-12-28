@@ -66,6 +66,7 @@ jobs:
           case "$requested" in
             keyboard-tags) scenario=() ;;
             keyboard-archives) scenario=(archives) ;;
+            keyboard-posts) scenario=(posts) ;;
             *) exit 0 ;;
           esac
           FOLIO_REFERENCE_TAG_COMMIT="$(git -C ../application rev-parse HEAD)"
@@ -177,6 +178,7 @@ jobs:
             ${{ env.INTEGRATION_REPORT }}/tag-capture-matrix.json
             ${{ env.INTEGRATION_REPORT }}/reference-tag-observation.json
             ${{ env.INTEGRATION_REPORT }}/reference-archive-observation.json
+            ${{ env.INTEGRATION_REPORT }}/reference-posts-observation.json
             ${{ env.INTEGRATION_REPORT }}/tests/*/INTEGRATED-STUDY-*.png
             ${{ env.INTEGRATION_REPORT }}/tests/*/INTEGRATED-STUDY-*.json
             ${{ env.INTEGRATION_REPORT }}/tests/*/capture-attempts/INTEGRATED-STUDY-*/**

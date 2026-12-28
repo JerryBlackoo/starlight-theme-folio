@@ -6,7 +6,11 @@ import { chromium } from "@playwright/test";
 const index = new URL("https://bu.cnies.org/tags/");
 const home = new URL("/", index);
 const archive = new URL("/archives/", index);
+const posts = new URL("/posts/", index);
+const graduate = new URL("/categories/graduate-entrance/", index);
+const graduateAlias = new URL(graduate.href.slice(0, -1));
 const observeArchives = process.argv[2] === "archives";
+const observePosts = process.argv[2] === "posts";
 const detail = new URL("线性代数/", index);
 const article = new URL(
   "/posts/graduate-entrance/math/2027-quick-review/06-linear-algebra/",
@@ -27,21 +31,24 @@ const canonicalDestinations = new Map([
   [alternateAlias.href, alternate.href],
   [indexAlias.href, index.href],
   [articleAlias.href, article.href],
+  [graduateAlias.href, graduate.href],
 ]);
 const documentPaths = new Set(
-  observeArchives
-    ? [archive.pathname, article.pathname, articleAlias.pathname]
-    : [
-        home.pathname,
-        index.pathname,
-        indexAlias.pathname,
-        detail.pathname,
-        detailAlias.pathname,
-        alternate.pathname,
-        alternateAlias.pathname,
-        article.pathname,
-        articleAlias.pathname,
-      ]
+  observePosts
+    ? [posts.pathname, graduate.pathname, graduateAlias.pathname]
+    : observeArchives
+      ? [archive.pathname, article.pathname, articleAlias.pathname]
+      : [
+          home.pathname,
+          index.pathname,
+          indexAlias.pathname,
+          detail.pathname,
+          detailAlias.pathname,
+          alternate.pathname,
+          alternateAlias.pathname,
+          article.pathname,
+          articleAlias.pathname,
+        ]
 );
 const tagLinks = "main a[href]:not([download])";
 const viewport = { width: 390, height: 844 };
@@ -829,13 +836,132 @@ async function observeArchive(browser, dimensions) {
   }
 }
 
+async function capturePosts(page, phase) {
+  const frame = await capture(page, phase);
+  const metrics = await page.evaluate(
+    ({ hub, category }) => {
+      const main = document.querySelector("main");
+      const links = Array.from(main?.querySelectorAll("a[href]:not([download])") ?? []);
+      const localPaths = links.filter(link => link.origin === location.origin);
+      const pathsWithPrefix = prefix =>
+        new Set(localPaths.map(link => link.pathname).filter(path => path.startsWith(prefix))).size;
+      const selected = localPaths.find(link => category.includes(link.href));
+      const controls = main?.querySelectorAll('a[href], button, [role="button"]') ?? [];
+      const paginationSignals = Array.from(controls).filter(control => {
+        const label = (control.getAttribute("aria-label") || control.textContent).trim();
+        const rel = (control.getAttribute("rel") || "").split(/\s+/);
+        const paginationName = /^(上一页|下一页|上一页面|下一页面|previous page|next page)$/i;
+        return (
+          control.getClientRects().length > 0 &&
+          getComputedStyle(control).visibility === "visible" &&
+          (paginationName.test(label) || rel.includes("next") || rel.includes("prev"))
+        );
+      }).length;
+      const hubText =
+        location.pathname === hub
+          ? Array.from(main?.querySelectorAll("p") ?? [], p => p.textContent.trim())
+              .map(text => text.match(/^(\d+)\s*篇按分类/))
+              .find(Boolean)
+          : null;
+      const graduateBadge = selected?.textContent.match(/(\d+)\s*篇/);
+      return {
+        categoryPaths: pathsWithPrefix("/categories/"),
+        articlePaths: pathsWithPrefix("/posts/"),
+        paginationSignals,
+        declaredHubArticles: hubText ? Number(hubText[1]) : null,
+        declaredGraduateArticles: graduateBadge ? Number(graduateBadge[1]) : null,
+        graduateFocused: Boolean(selected && selected === document.activeElement),
+        graduateFocusVisible: Boolean(
+          selected && selected === document.activeElement && selected.matches(":focus-visible")
+        ),
+      };
+    },
+    { hub: posts.pathname, category: [graduate.href, graduateAlias.href] }
+  );
+  return { ...frame, metrics };
+}
+
+async function observePostsHub(browser, dimensions) {
+  const mobile = dimensions.width <= 390;
+  const context = await browser.newContext({
+    viewport: dimensions,
+    deviceScaleFactor: 1,
+    isMobile: mobile,
+    hasTouch: mobile,
+    locale: "zh-CN",
+    colorScheme: "light",
+    reducedMotion: "reduce",
+    serviceWorkers: "block",
+    acceptDownloads: false,
+  });
+  const frames = [];
+  const documentReceipts = [];
+  let step = "open_posts";
+  try {
+    await routeReadOnly(context, documentReceipts);
+    const page = await context.newPage();
+    page.setDefaultTimeout(8000);
+    const response = await page.goto(posts.href, {
+      waitUntil: "domcontentloaded",
+      timeout: 15000,
+    });
+    if (!response?.ok() || page.url() !== posts.href) {
+      return { status: "posts_unavailable", dimensions, httpStatus: response?.status() ?? null };
+    }
+    const main = page.locator("main");
+    const categories = main.getByRole("heading", { name: "全部学科与专栏分类", exact: true });
+    await categories.waitFor();
+    frames.push(await capturePosts(page, "posts_initial"));
+
+    step = "open_graduate_category";
+    const link = main.getByRole("link", { name: /硕士研究生招生考试/ }).filter({ visible: true });
+    if ((await link.count()) !== 1) {
+      return { status: "category_link_not_observed", dimensions, frames };
+    }
+    const verified = await link.evaluate(
+      (element, hrefs) => hrefs.includes(element.href) && !element.hasAttribute("download"),
+      [graduate.href, graduateAlias.href]
+    );
+    if (!verified) return { status: "category_link_unverified", dimensions, frames };
+    await link.focus();
+    frames.push(await capturePosts(page, "posts_category_focused"));
+    await link.press("Enter");
+    await page.waitForURL(graduate.href, { waitUntil: "domcontentloaded" });
+    const heading = main.getByRole("heading", { level: 1, name: /硕士研究生招生考试/ });
+    await heading.waitFor();
+    frames.push(await capturePosts(page, "posts_category_open"));
+
+    step = "return_to_posts";
+    await page.goBack({ waitUntil: "domcontentloaded" });
+    await page.waitForURL(posts.href, { waitUntil: "domcontentloaded" });
+    await categories.waitFor();
+    frames.push(await capturePosts(page, "posts_returned"));
+
+    step = "reload_posts";
+    const reloaded = await page.reload({ waitUntil: "domcontentloaded" });
+    await categories.waitFor();
+    frames.push(await capturePosts(page, "posts_reloaded"));
+    return {
+      status: reloaded?.ok() ? "observed" : "reload_unverified",
+      dimensions,
+      frames,
+      documentReceipts,
+    };
+  } catch (error) {
+    return { status: "incomplete", dimensions, step, error: error.name, frames, documentReceipts };
+  } finally {
+    await context.close();
+  }
+}
+
 const browser = await chromium.launch();
 const browserVersion = browser.version();
 const evidence = [];
 try {
-  if (observeArchives) {
+  if (observeArchives || observePosts) {
+    const observe = observePosts ? observePostsHub : observeArchive;
     for (const dimensions of [viewport, { width: 1440, height: 900 }]) {
-      evidence.push(await observeArchive(browser, dimensions));
+      evidence.push(await observe(browser, dimensions));
     }
   } else {
     for (const colorScheme of ["light", "dark"]) {
@@ -849,14 +975,13 @@ try {
 const sourceHash = createHash("sha256")
   .update(await readFile(new URL(import.meta.url)))
   .digest("hex");
-const filename = observeArchives
-  ? "reference-archive-observation.json"
-  : "reference-tag-observation.json";
+const surface = observePosts ? "posts" : observeArchives ? "archive" : "tag";
+const filename = `reference-${surface}-observation.json`;
 await writeFile(
   path.join(process.env.INTEGRATION_REPORT, filename),
   JSON.stringify(
     {
-      source: observeArchives ? archive.href : index.href,
+      source: observePosts ? posts.href : observeArchives ? archive.href : index.href,
       tagRoute: detail.pathname,
       alternateTagRoute: alternate.pathname,
       publicPaletteFallback: home.href,
@@ -876,5 +1001,5 @@ await writeFile(
     2
   ) + "\n"
 );
-const label = observeArchives ? "Reference archive observation: " : "Reference tag observation: ";
+const label = `Reference ${surface} observation: `;
 process.stdout.write(label + JSON.stringify(evidence) + "\n");
