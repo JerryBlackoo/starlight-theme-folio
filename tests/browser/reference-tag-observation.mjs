@@ -1044,12 +1044,30 @@ async function captureCategory(page, phase) {
     const visible = links.filter(
       link => link.getClientRects().length && getComputedStyle(link).visibility === "visible"
     );
+    const isInClosedDetails = link => {
+      for (let details = link.closest("details"); details;
+        details = details.parentElement?.closest("details")) {
+        const summary = Array.from(details.children).find(child => child.tagName === "SUMMARY");
+        if (!details.open && !summary?.contains(link)) return true;
+      }
+      return false;
+    };
+    const pathsInClosedDetails = new Set(
+      links.filter(isInClosedDetails).map(link => link.pathname)
+    );
+    const browserVisiblePaths = new Set(
+      links.filter(link =>
+        !isInClosedDetails(link) && link.checkVisibility({ visibilityProperty: true })
+      ).map(link => link.pathname)
+    );
     const declared = document.title.match(/(\d+)\s*篇/);
     return {
       declaredArticles: declared ? Number(declared[1]) : null,
       articlePaths: paths.size,
       repeatedArticlePathOccurrences: links.length - paths.size,
       renderedArticlePaths: new Set(visible.map(link => link.pathname)).size,
+      articlePathsInClosedDetails: pathsInClosedDetails.size,
+      browserVisibleArticlePathsOutsideClosedDetails: browserVisiblePaths.size,
       openDetails: main.querySelectorAll("details[open]").length,
     };
   });
