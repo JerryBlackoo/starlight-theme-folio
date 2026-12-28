@@ -793,17 +793,31 @@ async function captureUndatedArchive(page, heading, phase) {
       follow(element, candidate)
     );
     const itemSelector = 'li, [role="listitem"]';
-    const linkSelector = 'a[href]:not([download]), [role="link"]';
+    const anchorSelector = "a[href]:not([download])";
+    const roleLinkSelector = '[role="link"]';
+    const linkSelector = `${anchorSelector}, ${roleLinkSelector}`;
     const rows = Array.from(main.querySelectorAll(itemSelector)).filter(
       row =>
         follow(element, row) && (!next || follow(row, next)) && !row.querySelector(itemSelector)
     );
+    const rowsWith = selector =>
+      rows.filter(row => row.closest(selector) || row.querySelector(selector)).length;
+    const hasArticleHref = row => {
+      const anchors = Array.from(row.querySelectorAll(anchorSelector));
+      const wrappingLink = row.closest(anchorSelector);
+      if (wrappingLink) anchors.push(wrappingLink);
+      return anchors.some(
+        link => link.origin === location.origin && link.pathname.startsWith("/posts/")
+      );
+    };
     const declaration = element.textContent.match(/(\d+)\s*篇/);
     return {
       declared: declaration ? Number(declaration[1]) : null,
       leafRows: rows.length,
-      linkedRows: rows.filter(row => row.closest(linkSelector) || row.querySelector(linkSelector))
-        .length,
+      linkedRows: rowsWith(linkSelector),
+      rowsWithAnchor: rowsWith(anchorSelector),
+      rowsWithLinkRole: rowsWith(roleLinkSelector),
+      rowsWithArticleHref: rows.filter(hasArticleHref).length,
       rowsWithButtons: rows.filter(row => row.querySelector("button")).length,
     };
   });
