@@ -25,7 +25,8 @@ const observePosts = process.argv[2] === "posts";
 const categoryDark = process.argv[2] === "category-dark";
 const deepDark = process.argv[2] === "category-deep-dark";
 const observeCategoryDeep = process.argv[2] === "category-deep" || deepDark;
-const categoryArticle = process.argv[2] === "category-article";
+const categoryArticleTab = process.argv[2] === "category-article-tab";
+const categoryArticle = process.argv[2] === "category-article" || categoryArticleTab;
 const observeCategory = process.argv[2] === "category" || categoryDark || categoryArticle;
 const detail = new URL("线性代数/", index);
 const article = new URL(
@@ -1112,13 +1113,30 @@ async function inspectDisclosedArticle(target) {
   }, allowedDisclosedArticle);
 }
 
+async function tabToCategoryControl(page, target) {
+  for (let tabs = 1; tabs <= 96; tabs++) {
+    await page.keyboard.press("Tab");
+    const focused = await target.evaluate(
+      element => document.activeElement === element && element.matches(":focus-visible")
+    );
+    if (focused) return tabs;
+  }
+  return null;
+}
+
 async function openDisclosedArticle(page, target, frames) {
   const visible = target.filter({ visible: true });
   const open = await inspectDisclosedArticle(target);
   if (open.length !== 1 || open[0].inClosedContent || !open[0].visible) {
     return { status: "disclosed_article_unverified", open };
   }
-  await visible.focus();
+  let articleTabs;
+  if (categoryArticleTab) {
+    articleTabs = await tabToCategoryControl(page, visible);
+    if (articleTabs === null) return { status: "article_tab_unverified", open };
+  } else {
+    await visible.focus();
+  }
   const focused = await inspectDisclosedArticle(target);
   if (!focused[0]?.focused) return { status: "article_focus_unverified", open, focused };
   frames.push(await captureCategory(page, "category_article_focused"));
@@ -1133,7 +1151,7 @@ async function openDisclosedArticle(page, target, frames) {
   await page.locator("main h1").first().waitFor();
   frames.push(await captureCategory(page, "category_article_back"));
   const back = await inspectDisclosedArticle(target);
-  return { status: "observed", open, focused, back };
+  return { status: "observed", open, focused, back, articleTabs };
 }
 
 async function observeCategoryDisclosure(browser, dimensions) {
@@ -1187,8 +1205,16 @@ async function observeCategoryDisclosure(browser, dimensions) {
     }
 
     step = "expand_category";
-    await expand.focus();
-    await expand.press("Enter");
+    let expandTabs;
+    if (categoryArticleTab) {
+      expandTabs = await tabToCategoryControl(page, expand);
+      if (expandTabs === null) {
+        return { status: "expand_tab_unverified", dimensions, initial, frames, documentReceipts };
+      }
+    } else {
+      await expand.focus();
+    }
+    await page.keyboard.press("Enter");
     await collapse.waitFor();
     frames.push(await captureCategory(page, "category_expanded"));
 
@@ -1200,7 +1226,7 @@ async function observeCategoryDisclosure(browser, dimensions) {
       );
       let status = result.status;
       if (status === "observed" && !articleLoaded) status = "article_response_unverified";
-      return { ...result, status, dimensions, initial, frames, documentReceipts };
+      return { ...result, status, dimensions, initial, expandTabs, frames, documentReceipts };
     }
 
     step = "collapse_category";

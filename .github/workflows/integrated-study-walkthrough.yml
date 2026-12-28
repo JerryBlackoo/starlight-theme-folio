@@ -106,6 +106,7 @@ jobs:
             keyboard-category) scenario=(category) ;;
             keyboard-category-dark) scenario=(category-dark) ;;
             keyboard-category-article) scenario=(category-article) ;;
+            keyboard-category-article-tab) scenario=(category-article-tab) ;;
             keyboard-category-deep) scenario=(category-deep) ;;
             keyboard-category-deep-dark) scenario=(category-deep-dark) ;;
             *) exit 0 ;;
@@ -426,6 +427,16 @@ jobs:
             throw Error("Missing or repeated original category viewport for " + profile);
           }
 
+          const focusedFrame = frames.find(frame => frame.phase === "categories-disclosed-focused");
+          const receiptPath = path.resolve(tests, path.dirname(focusedFrame.screenshot),
+            "category-disclosure-categories-keyboard.json");
+          if (!receiptPath.startsWith(tests + path.sep)) throw Error("Unexpected keyboard receipt path.");
+          const keyboard = JSON.parse(fs.readFileSync(receiptPath));
+          if (keyboard.profile !== profile ||
+              ![keyboard.expandTabs, keyboard.articleTabs].every(n => Number.isInteger(n) && n > 0 && n <= 96)) {
+            throw Error("Unverified sequential keyboard focus for " + profile);
+          }
+          console.log("FOLIO_CATEGORY_KEYBOARD " + JSON.stringify({candidateCommit, ...keyboard}));
           const sourceReceiptSha256 = hash(sourceBytes);
           const [width, height] = profile.startsWith("desktop-") ? [1440, 900] : [390, 844];
           const theme = profile.endsWith("-dark") ? "dark" : "gray";
