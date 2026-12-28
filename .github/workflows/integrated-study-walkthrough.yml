@@ -95,6 +95,7 @@ jobs:
             keyboard-posts) scenario=(posts) ;;
             keyboard-category) scenario=(category) ;;
             keyboard-category-dark) scenario=(category-dark) ;;
+            keyboard-category-deep) scenario=(category-deep) ;;
             *) exit 0 ;;
           esac
           FOLIO_REFERENCE_TAG_COMMIT="$(git -C ../application rev-parse HEAD)"
@@ -332,6 +333,7 @@ jobs:
             ${{ env.INTEGRATION_REPORT }}/reference-tag-observation.json
             ${{ env.INTEGRATION_REPORT }}/reference-archive-observation.json
             ${{ env.INTEGRATION_REPORT }}/reference-category-observation.json
+            ${{ env.INTEGRATION_REPORT }}/reference-category-deep-observation.json
             ${{ env.INTEGRATION_REPORT }}/reference-posts-observation.json
             ${{ env.INTEGRATION_REPORT }}/tests/*/INTEGRATED-STUDY-*.png
             ${{ env.INTEGRATION_REPORT }}/tests/*/INTEGRATED-STUDY-*.json

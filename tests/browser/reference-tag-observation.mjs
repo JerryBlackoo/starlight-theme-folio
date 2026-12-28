@@ -10,11 +10,14 @@ const posts = new URL("/posts/", index);
 const graduate = new URL("/categories/graduate-entrance/", index);
 const graduateAlias = new URL(graduate.href.slice(0, -1));
 const computerCategory = new URL("408/", graduate);
+const mindmapCategory = new URL("mindmap/", computerCategory);
+const organizationCategory = new URL("computer-organization/", mindmapCategory);
 const archiveDark = process.argv[2] === "archives-dark";
 const archiveUndated = process.argv[2] === "archives-undated";
 const observeArchives = process.argv[2] === "archives" || archiveDark || archiveUndated;
 const observePosts = process.argv[2] === "posts";
 const categoryDark = process.argv[2] === "category-dark";
+const observeCategoryDeep = process.argv[2] === "category-deep";
 const observeCategory = process.argv[2] === "category" || categoryDark;
 const detail = new URL("线性代数/", index);
 const article = new URL(
@@ -52,6 +55,7 @@ const tagDocumentPaths = [
 const documentPaths = new Set(
   [
     observeCategory ? [computerCategory.pathname] : null,
+    observeCategoryDeep ? [mindmapCategory.pathname, organizationCategory.pathname] : null,
     observePosts ? [posts.pathname, graduate.pathname, graduateAlias.pathname] : null,
     observeArchives ? [archive.pathname, article.pathname, articleAlias.pathname] : null,
   ].find(Boolean) ?? tagDocumentPaths
@@ -1144,16 +1148,78 @@ async function observeCategoryDisclosure(browser, dimensions) {
   }
 }
 
+async function observeDeepCategory(browser, dimensions) {
+  const context = await newViewportContext(browser, dimensions);
+  const frames = [];
+  const documentReceipts = [];
+  let step = "open_deep_category";
+  try {
+    await routeReadOnly(context, documentReceipts);
+    const page = await context.newPage();
+    page.setDefaultTimeout(8000);
+    const direct = await page.goto(organizationCategory.href, {
+      waitUntil: "domcontentloaded",
+      timeout: 15000,
+    });
+    if (!direct?.ok() || page.url() !== organizationCategory.href) {
+      return { status: "deep_category_unavailable", dimensions, documentReceipts };
+    }
+
+    const main = page.locator("main");
+    const leafHeading = main.getByRole("heading", { level: 1, name: "计算机组成原理", exact: true });
+    const parentHeading = main.getByRole("heading", { level: 1, name: "思维导图", exact: true });
+    await leafHeading.waitFor();
+    frames.push(await captureCategory(page, "deep_direct"));
+
+    step = "follow_parent_breadcrumb";
+    const parentLink = main.getByRole("link", { name: "思维导图", exact: true });
+    if ((await parentLink.count()) !== 1) {
+      return { status: "parent_breadcrumb_unverified", dimensions, frames, documentReceipts };
+    }
+    const href = await parentLink.evaluate(link => link.href);
+    if (href !== mindmapCategory.href) {
+      return { status: "parent_breadcrumb_unverified", dimensions, frames, documentReceipts };
+    }
+    await parentLink.click();
+    await page.waitForURL(mindmapCategory.href, { waitUntil: "domcontentloaded" });
+    await parentHeading.waitFor();
+    frames.push(await captureCategory(page, "deep_parent"));
+
+    step = "return_to_deep_category";
+    await page.goBack({ waitUntil: "domcontentloaded" });
+    await page.waitForURL(organizationCategory.href, { waitUntil: "domcontentloaded" });
+    await leafHeading.waitFor();
+    frames.push(await captureCategory(page, "deep_back"));
+
+    step = "reload_deep_category";
+    const reloaded = await page.reload({ waitUntil: "domcontentloaded" });
+    await leafHeading.waitFor();
+    frames.push(await captureCategory(page, "deep_reloaded"));
+    return {
+      status: reloaded?.ok() ? "observed" : "reload_unverified",
+      dimensions,
+      frames,
+      documentReceipts,
+    };
+  } catch (error) {
+    return { status: "incomplete", dimensions, step, error: error.name, frames, documentReceipts };
+  } finally {
+    await context.close();
+  }
+}
+
 const browser = await chromium.launch();
 const browserVersion = browser.version();
 const evidence = [];
 try {
-  if (observeArchives || observePosts || observeCategory) {
-    const observe = observeCategory
-      ? observeCategoryDisclosure
-      : observePosts
-        ? observePostsHub
-        : observeArchive;
+  if (observeArchives || observePosts || observeCategory || observeCategoryDeep) {
+    const observe = observeCategoryDeep
+      ? observeDeepCategory
+      : observeCategory
+        ? observeCategoryDisclosure
+        : observePosts
+          ? observePostsHub
+          : observeArchive;
     for (const dimensions of [viewport, { width: 1440, height: 900 }]) {
       evidence.push(await observe(browser, dimensions));
     }
@@ -1171,6 +1237,7 @@ const sourceHash = createHash("sha256")
   .digest("hex");
 const surfaces = [
   { enabled: observeCategory, name: "category", source: computerCategory },
+  { enabled: observeCategoryDeep, name: "category-deep", source: organizationCategory },
   { enabled: observePosts, name: "posts", source: posts },
   { enabled: observeArchives, name: "archive", source: archive },
 ];
