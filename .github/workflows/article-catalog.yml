@@ -440,7 +440,13 @@ jobs:
         working-directory: harness
         shell: bash
         run: |
-          cp ../application/tests/browser/reference-drawer-observation.mjs ./
+          target=tests/browser/reference-drawer-observation.mjs
+          (
+            cd ../application
+            bunx prettier "$target" > "$RUNNER_TEMP/reference-drawer-format.mjs"
+            diff -u "$target" "$RUNNER_TEMP/reference-drawer-format.mjs" || test "$?" -eq 1
+          )
+          cp "../application/$target" ./
           bun ./reference-drawer-observation.mjs
       - uses: actions/upload-artifact@v4
         if: always()

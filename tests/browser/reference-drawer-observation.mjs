@@ -32,21 +32,37 @@ try {
     reducedMotion: "reduce",
     serviceWorkers: "block",
   });
-  await context.route("**/*", route => {
+  await context.route("**/*", async route => {
     const request = route.request();
     const target = new URL(request.url());
     const kind = request.resourceType();
-    if (request.method() === "GET" && target.origin === reference.origin && kind !== "media") {
-      return route.continue();
+    if (request.method() !== "GET" || target.origin !== reference.origin || kind === "media") {
+      blockedRequests[kind] = (blockedRequests[kind] ?? 0) + 1;
+      return route.abort("blockedbyclient");
     }
-    blockedRequests[kind] = (blockedRequests[kind] ?? 0) + 1;
-    return route.abort("blockedbyclient");
+
+    let response;
+    try {
+      response = await route.fetch({ maxRedirects: 0, timeout: 10000 });
+    } catch {
+      blockedRequests.fetch = (blockedRequests.fetch ?? 0) + 1;
+      return route.abort("failed");
+    }
+    if (response.status() >= 300 && response.status() < 400 && response.headers().location) {
+      blockedRequests.redirect = (blockedRequests.redirect ?? 0) + 1;
+      return route.abort("blockedbyclient");
+    }
+    return route.fulfill({ response });
   });
   const page = await context.newPage();
   page.setDefaultTimeout(8000);
   step = "load";
   const response = await page.goto(reference.href, { waitUntil: "domcontentloaded", timeout: 15000 });
-  const atReference = new URL(page.url()).pathname === reference.pathname;
+  const isReference = () => {
+    const active = new URL(page.url());
+    return active.origin === reference.origin && active.pathname === reference.pathname;
+  };
+  const atReference = isReference();
   if (response?.ok() && atReference) {
     const controls = await page.evaluate(
       sel =>
@@ -117,7 +133,7 @@ try {
         await capture("closed");
         result = {
           status: "observed",
-          sameRoute: new URL(page.url()).pathname === reference.pathname,
+          sameRoute: isReference(),
         };
       } else {
         result = { status: "open_state_unverified" };
