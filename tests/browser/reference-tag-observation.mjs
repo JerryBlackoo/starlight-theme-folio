@@ -5,6 +5,8 @@ import { chromium } from "@playwright/test";
 
 const index = new URL("https://bu.cnies.org/tags/");
 const home = new URL("/", index);
+const archive = new URL("/archives/", index);
+const observeArchives = process.argv[2] === "archives";
 const detail = new URL("线性代数/", index);
 const article = new URL(
   "/posts/graduate-entrance/math/2027-quick-review/06-linear-algebra/",
@@ -26,17 +28,21 @@ const canonicalDestinations = new Map([
   [indexAlias.href, index.href],
   [articleAlias.href, article.href],
 ]);
-const documentPaths = new Set([
-  home.pathname,
-  index.pathname,
-  indexAlias.pathname,
-  detail.pathname,
-  detailAlias.pathname,
-  alternate.pathname,
-  alternateAlias.pathname,
-  article.pathname,
-  articleAlias.pathname,
-]);
+const documentPaths = new Set(
+  observeArchives
+    ? [archive.pathname, article.pathname, articleAlias.pathname]
+    : [
+        home.pathname,
+        index.pathname,
+        indexAlias.pathname,
+        detail.pathname,
+        detailAlias.pathname,
+        alternate.pathname,
+        alternateAlias.pathname,
+        article.pathname,
+        articleAlias.pathname,
+      ]
+);
 const tagLinks = "main a[href]:not([download])";
 const viewport = { width: 390, height: 844 };
 
@@ -689,12 +695,130 @@ async function observeTag(browser, colorScheme) {
   }
 }
 
+async function captureArchive(page, phase, expectedArticle) {
+  const observation = await capture(page, phase, allowedArticles);
+  const archiveMetrics = await page.evaluate(
+    ({ archivePath, articleUrls }) => {
+      if (location.pathname !== archivePath) return null;
+      const main = document.querySelector("main");
+      const links = Array.from(main?.querySelectorAll("a[href]:not([download])") ?? []);
+      const articlePaths = new Set(
+        links
+          .filter(link => link.origin === location.origin && link.pathname.startsWith("/posts/"))
+          .map(link => link.pathname)
+      );
+      const selected = links.filter(link => articleUrls.includes(link.href));
+      const headings = Array.from(main?.querySelectorAll("h2") ?? [], h => h.textContent.trim());
+      const yearGroups = headings.flatMap(heading => {
+        const match = heading.match(/^(20\d{2})\s*(\d+)\s*篇$/);
+        return match ? [{ year: Number(match[1]), count: Number(match[2]) }] : [];
+      });
+      const declaration = Array.from(main?.querySelectorAll("p") ?? [], p => p.textContent.trim())
+        .map(text => text.match(/^(\d+)\s*篇[，,]/))
+        .find(Boolean);
+      return {
+        yearGroups,
+        articlePaths: articlePaths.size,
+        declaredTotal: declaration ? Number(declaration[1]) : null,
+        undatedHeading: headings.some(heading => /^未.{0,6}日期/.test(heading)),
+        selectedCount: selected.length,
+        selectedFocused: selected.some(link => link === document.activeElement),
+        selectedFocusVisible: selected.some(
+          link => link === document.activeElement && link.matches(":focus-visible")
+        ),
+      };
+    },
+    { archivePath: archive.pathname, articleUrls: allowedArticles }
+  );
+  return { ...observation, archiveMetrics, expectedArticle };
+}
+
+async function observeArchive(browser, dimensions) {
+  const mobile = dimensions.width <= 390;
+  const context = await browser.newContext({
+    viewport: dimensions,
+    deviceScaleFactor: 1,
+    isMobile: mobile,
+    hasTouch: mobile,
+    locale: "zh-CN",
+    colorScheme: "light",
+    reducedMotion: "reduce",
+    serviceWorkers: "block",
+    acceptDownloads: false,
+  });
+  const frames = [];
+  const documentReceipts = [];
+  let step = "open_archive";
+  try {
+    await routeReadOnly(context, documentReceipts);
+    const page = await context.newPage();
+    page.setDefaultTimeout(8000);
+    const response = await page.goto(archive.href, {
+      waitUntil: "domcontentloaded",
+      timeout: 15000,
+    });
+    if (!response?.ok() || page.url() !== archive.href) {
+      return { status: "archive_unavailable", dimensions, httpStatus: response?.status() ?? null };
+    }
+    const main = page.locator("main");
+    const heading = main.getByRole("heading", { level: 1, name: "归档", exact: true });
+    await heading.waitFor();
+    frames.push(await captureArchive(page, "archive_initial", false));
+
+    step = "open_archived_article";
+    const link = main
+      .getByRole("link", { name: /线性代数核心公式与解题方法/ })
+      .filter({ visible: true });
+    if ((await link.count()) !== 1) {
+      return { status: "archive_link_not_observed", dimensions, frames };
+    }
+    const verified = await link.evaluate(
+      (element, hrefs) => hrefs.includes(element.href) && !element.hasAttribute("download"),
+      allowedArticles
+    );
+    if (!verified) return { status: "archive_link_unverified", dimensions, frames };
+    await link.focus();
+    frames.push(await captureArchive(page, "archive_article_focused", false));
+    await link.press("Enter");
+    await page.waitForURL(article.href, { waitUntil: "domcontentloaded" });
+    await main.getByRole("heading", { level: 1, name: /线性代数核心公式与解题方法/ }).waitFor();
+    frames.push(await captureArchive(page, "archive_article_open", true));
+
+    step = "return_to_archive";
+    await page.goBack({ waitUntil: "domcontentloaded" });
+    await page.waitForURL(archive.href, { waitUntil: "domcontentloaded" });
+    await heading.waitFor();
+    frames.push(await captureArchive(page, "archive_returned", false));
+
+    step = "reload_archive";
+    const reloaded = await page.reload({ waitUntil: "domcontentloaded" });
+    await heading.waitFor();
+    frames.push(await captureArchive(page, "archive_reloaded", false));
+    return {
+      status: reloaded?.ok() ? "observed" : "reload_unverified",
+      dimensions,
+      frames,
+      documentReceipts,
+    };
+  } catch (error) {
+    return { status: "incomplete", dimensions, step, error: error.name, frames, documentReceipts };
+  } finally {
+    await context.close();
+  }
+}
+
 const browser = await chromium.launch();
 const browserVersion = browser.version();
 const evidence = [];
 try {
-  for (const colorScheme of ["light", "dark"]) {
-    evidence.push(await observeTag(browser, colorScheme));
+  if (observeArchives) {
+    for (const dimensions of [viewport, { width: 1440, height: 900 }]) {
+      evidence.push(await observeArchive(browser, dimensions));
+    }
+  } else {
+    for (const colorScheme of ["light", "dark"]) {
+      evidence.push(await observeTag(browser, colorScheme));
+    }
   }
 } finally {
   await browser.close();
@@ -703,11 +827,14 @@ try {
 const sourceHash = createHash("sha256")
   .update(await readFile(new URL(import.meta.url)))
   .digest("hex");
+const filename = observeArchives
+  ? "reference-archive-observation.json"
+  : "reference-tag-observation.json";
 await writeFile(
-  path.join(process.env.INTEGRATION_REPORT, "reference-tag-observation.json"),
+  path.join(process.env.INTEGRATION_REPORT, filename),
   JSON.stringify(
     {
-      source: index.href,
+      source: observeArchives ? archive.href : index.href,
       tagRoute: detail.pathname,
       alternateTagRoute: alternate.pathname,
       publicPaletteFallback: home.href,
@@ -727,4 +854,5 @@ await writeFile(
     2
   ) + "\n"
 );
-process.stdout.write("Reference tag observation: " + JSON.stringify(evidence) + "\n");
+const label = observeArchives ? "Reference archive observation: " : "Reference tag observation: ";
+process.stdout.write(label + JSON.stringify(evidence) + "\n");

@@ -58,18 +58,20 @@ jobs:
         run: |
           bun install --frozen-lockfile
           bunx playwright install --with-deps chromium
-      - name: Observe public tag keyboard navigation without publishing source captures
+      - name: Observe public keyboard navigation without publishing source captures
         working-directory: harness
         shell: bash
         run: |
           requested="$(git -C ../application show -s --format='%(trailers:key=Folio-Reference-Observation,valueonly)' HEAD)"
-          if [[ "$requested" != keyboard-tags ]]; then
-            exit 0
-          fi
+          case "$requested" in
+            keyboard-tags) scenario=() ;;
+            keyboard-archives) scenario=(archives) ;;
+            *) exit 0 ;;
+          esac
           FOLIO_REFERENCE_TAG_COMMIT="$(git -C ../application rev-parse HEAD)"
           export FOLIO_REFERENCE_TAG_COMMIT
           cp "../application/tests/browser/reference-tag-observation.mjs" ./
-          bun ./reference-tag-observation.mjs
+          bun ./reference-tag-observation.mjs "${scenario[@]}"
       - name: Bind exact original scenario and source identities
         shell: bash
         run: |
@@ -174,6 +176,7 @@ jobs:
             ${{ env.INTEGRATION_REPORT }}/results.json
             ${{ env.INTEGRATION_REPORT }}/tag-capture-matrix.json
             ${{ env.INTEGRATION_REPORT }}/reference-tag-observation.json
+            ${{ env.INTEGRATION_REPORT }}/reference-archive-observation.json
             ${{ env.INTEGRATION_REPORT }}/tests/*/INTEGRATED-STUDY-*.png
             ${{ env.INTEGRATION_REPORT }}/tests/*/INTEGRATED-STUDY-*.json
             ${{ env.INTEGRATION_REPORT }}/tests/*/capture-attempts/INTEGRATED-STUDY-*/**
