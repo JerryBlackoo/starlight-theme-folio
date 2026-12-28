@@ -51,9 +51,14 @@ async function capture(page, phase) {
     { indexPath: index.pathname, detailUrls: allowedDetails }
   );
   const png = await page.screenshot({ animations: "disabled", timeout: 8000 });
+  const current = new URL(page.url());
+  const route =
+    current.origin === index.origin && documentPaths.has(current.pathname)
+      ? current.pathname
+      : null;
   return {
     phase,
-    route: new URL(page.url()).pathname,
+    route,
     ...measurements,
     frame: {
       width: png.readUInt32BE(16),
@@ -63,7 +68,7 @@ async function capture(page, phase) {
   };
 }
 
-async function routeReadOnly(context) {
+async function routeReadOnly(context, documentReceipts) {
   await context.routeWebSocket("**/*", socket => socket.close());
   await context.route("**/*", async route => {
     const request = route.request();
@@ -86,6 +91,9 @@ async function routeReadOnly(context) {
       response = await route.fetch({ maxRedirects: 0, timeout: 10000 });
     } catch {
       return route.abort("failed");
+    }
+    if (kind === "document") {
+      documentReceipts.push({ route: url.pathname, status: response.status() });
     }
     const location = response.headers().location;
     if (response.status() >= 300 && response.status() < 400 && location) {
@@ -125,9 +133,21 @@ async function visibleDarkChoice(page) {
 async function selectDarkTheme(page) {
   let choice = await visibleDarkChoice(page);
   if (!choice) {
-    const trigger = page
-      .getByRole("button", { name: /^(调色盘|打开调色盘|外观与阅读设置)$/ })
-      .filter({ visible: true });
+    const paletteNames = [
+      "调色盘",
+      "打开调色盘",
+      "外观与阅读设置",
+      "阅读设置",
+      "打开阅读设置",
+      "外观设置",
+      "主题设置",
+      "切换主题",
+      "Theme",
+      "Theme settings",
+      "Appearance and reading settings",
+    ];
+    const name = new RegExp("^(?:" + paletteNames.join("|") + ")$", "i");
+    const trigger = page.getByRole("button", { name }).filter({ visible: true });
     if ((await trigger.count()) !== 1) return "palette_not_observed";
     await trigger.click();
     choice = await visibleDarkChoice(page);
@@ -189,10 +209,11 @@ async function observeTag(browser, colorScheme) {
     acceptDownloads: false,
   });
   const frames = [];
+  const documentReceipts = [];
   let step = "open_index";
   let themeSelection = "default";
   try {
-    await routeReadOnly(context);
+    await routeReadOnly(context, documentReceipts);
     const page = await context.newPage();
     page.setDefaultTimeout(8000);
     const response = await page.goto(index.href, { waitUntil: "domcontentloaded", timeout: 15000 });
@@ -244,7 +265,7 @@ async function observeTag(browser, colorScheme) {
     await page.waitForURL(index.href, { waitUntil: "domcontentloaded" });
     await page.locator("main").waitFor();
     frames.push(await capture(page, "returned"));
-    return { colorScheme, themeSelection, status: "observed", frames };
+    return { colorScheme, themeSelection, status: "observed", frames, documentReceipts };
   } catch (error) {
     return { colorScheme, themeSelection, status: "incomplete", step, error: error.name, frames };
   } finally {
