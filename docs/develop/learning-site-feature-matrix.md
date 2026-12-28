@@ -168,7 +168,7 @@ GitHub 托管 Chromium 在 390 × 844 模拟手机视口中实测参考站[标�
 
 新的原创夹具同时包含配置在 `others` 下的笔记和一篇无匹配分类的笔记。两种视口及两种主题均确认配置分类的卡片和详情页只列已归类的笔记，计数同为 `1 page`。未归类笔记仍可经自己的地址访问，返回 HTTP 200。两张含长标题的卡片可以换行展示完整标题，计数与入口仍可见。托管检查核对 48 张分类原始截图，其中 12 张记录了这次归类行为及标题，并经独立缩览对照。常规夹具构建保持未归类报错。此次没有对应的公开参考卡片或未归类页面截图。 [归类与卡片浏览器工件](https://github.com/JerryBlackoo/starlight-theme-folio/actions/runs/52292812483/artifacts/18049386984)
 
-主题注入分类路由前会先校验完整的规范化路径。两个根分类或同一父项下的两个子分类若归一化为同一路径，构建会报出冲突并列明两个原路径。不同父项下的同名子分类各自可访问。GitHub 托管运行通过三个分类索引回归和 17 个现有浏览器场景，原有四种配置及其归类、空类、层级和标题证据可复演。公开参考的多归属或原图对照继续按原门槛验收。 [路由校验 CI](https://github.com/JerryBlackoo/starlight-theme-folio/actions/runs/52294580492) · [合成浏览器工件](https://github.com/JerryBlackoo/starlight-theme-folio/actions/runs/52294580492/artifacts/18050925060)
+主题注入分类路由前会先校验完整的规范化路径。两个根分类或同一父项下的两个子分类若归一化为同一路径，配置校验会报出冲突并列明两个原路径。测试确认不同父项下的同名子分类保留各自的规范化索引路径。GitHub 托管运行通过三个分类索引回归和 17 个现有浏览器场景，原有四种配置及其归类、空类、层级和标题证据可复演。公开参考的多归属或原图对照继续按原门槛验收。 [路由校验 CI](https://github.com/JerryBlackoo/starlight-theme-folio/actions/runs/52294580492) · [合成浏览器工件](https://github.com/JerryBlackoo/starlight-theme-folio/actions/runs/52294580492/artifacts/18050925060)
 
 ## 首页、导航与检索
 
