@@ -9,7 +9,8 @@ const archive = new URL("/archives/", index);
 const posts = new URL("/posts/", index);
 const graduate = new URL("/categories/graduate-entrance/", index);
 const graduateAlias = new URL(graduate.href.slice(0, -1));
-const observeArchives = process.argv[2] === "archives";
+const archiveDark = process.argv[2] === "archives-dark";
+const observeArchives = process.argv[2] === "archives" || archiveDark;
 const observePosts = process.argv[2] === "posts";
 const detail = new URL("线性代数/", index);
 const article = new URL(
@@ -778,6 +779,7 @@ async function observeArchive(browser, dimensions) {
   const frames = [];
   const documentReceipts = [];
   let step = "open_archive";
+  let paletteSelection;
   try {
     await routeReadOnly(context, documentReceipts);
     const page = await context.newPage();
@@ -792,6 +794,13 @@ async function observeArchive(browser, dimensions) {
     const main = page.locator("main");
     const heading = main.getByRole("heading", { level: 1, name: "归档", exact: true });
     await heading.waitFor();
+    if (archiveDark) {
+      step = "select_archive_dark_palette";
+      paletteSelection = await selectDarkTheme(page);
+      if (paletteSelection !== "dark_selected") {
+        return { status: "dark_palette_unverified", dimensions, paletteSelection, documentReceipts };
+      }
+    }
     frames.push(await captureArchive(page, "archive_initial", false));
 
     step = "open_archived_article";
@@ -823,14 +832,21 @@ async function observeArchive(browser, dimensions) {
     const reloaded = await page.reload({ waitUntil: "domcontentloaded" });
     await heading.waitFor();
     frames.push(await captureArchive(page, "archive_reloaded", false));
+    let status = reloaded?.ok() ? "observed" : "reload_unverified";
+    if (archiveDark && frames.some(frame => frame.actualTheme !== "dark")) {
+      status = "dark_palette_not_preserved";
+    }
+    return { status, dimensions, paletteSelection, frames, documentReceipts };
+  } catch (error) {
     return {
-      status: reloaded?.ok() ? "observed" : "reload_unverified",
+      status: "incomplete",
       dimensions,
+      step,
+      error: error.name,
+      paletteSelection,
       frames,
       documentReceipts,
     };
-  } catch (error) {
-    return { status: "incomplete", dimensions, step, error: error.name, frames, documentReceipts };
   } finally {
     await context.close();
   }
@@ -994,6 +1010,7 @@ await writeFile(
       browser: "chromium",
       browserVersion,
       requestedViewport: viewport,
+      requestedPalette: archiveDark ? "dark" : undefined,
       captures: "ephemeral; only dimensions and hashes are exported",
       evidence,
     },

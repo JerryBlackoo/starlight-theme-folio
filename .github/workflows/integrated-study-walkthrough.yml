@@ -66,6 +66,7 @@ jobs:
           case "$requested" in
             keyboard-tags) scenario=() ;;
             keyboard-archives) scenario=(archives) ;;
+            keyboard-archives-dark) scenario=(archives-dark) ;;
             keyboard-posts) scenario=(posts) ;;
             *) exit 0 ;;
           esac
