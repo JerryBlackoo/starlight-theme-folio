@@ -210,13 +210,45 @@ async function selectDarkTheme(page) {
   return "dark_selected";
 }
 
+async function publicPaletteSignals(page) {
+  return page.evaluate(() => {
+    const labelPattern = /调色|主题|外观|阅读设置|palette|appearance|theme/i;
+    const plainLabel = /^[\p{L}\p{N} ()·—/]{1,36}$/u;
+    const labels = new Set();
+    const controls = document.querySelectorAll("header button, header summary, header [role=button]");
+    for (const control of controls) {
+      if (!control.getClientRects().length || getComputedStyle(control).visibility !== "visible") {
+        continue;
+      }
+      for (const value of [control.getAttribute("aria-label"), control.getAttribute("title")]) {
+        if (value && labelPattern.test(value) && plainLabel.test(value)) labels.add(value);
+      }
+    }
+    const choices = document.querySelectorAll("button, label, [role=radio], [role=option], span");
+    const options = Array.from(choices).filter(element => element.textContent?.trim() === "深色");
+    return {
+      headerLabels: [...labels].slice(0, 8),
+      darkOptions: options.length,
+      visibleDarkOptions: options.filter(element => {
+        const style = getComputedStyle(element);
+        return element.getClientRects().length && style.visibility === "visible";
+      }).length,
+      darkInsidePopover: options.some(element => element.closest("[popover]")),
+      darkInsideDetails: options.some(element => element.closest("details")),
+      darkInsideDialog: options.some(element => element.closest("dialog, [role=dialog]")),
+    };
+  });
+}
+
 async function selectDarkForMobile(page) {
   const attempts = [];
   const missing = status => ["palette_not_observed", "dark_choice_not_observed"].includes(status);
   const tryPalette = async surface => {
     const width = await page.evaluate(() => window.innerWidth);
     const status = await selectDarkTheme(page);
-    attempts.push({ surface, width, status });
+    const attempt = { surface, width, status };
+    if (surface === "home" && missing(status)) attempt.signals = await publicPaletteSignals(page);
+    attempts.push(attempt);
     return status;
   };
 
