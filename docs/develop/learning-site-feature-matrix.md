@@ -128,7 +128,7 @@ Fork 合成站点在 Chromium 的四种配置中通过单标签检查。桌面�
 
 在同一 320 × 844 模拟触屏中，托管 Chromium 轻点可见的外观设置和深色选项，然后按 Escape。随后四次轻点打开、关闭、重开抽屉，并在同一标签页进入目标正文。五个阶段均保持深色。目标标题可见，抽屉关闭，正文解除 `inert`，文档宽保持 320 px。会话中目标地址的 `other` 和 `fetch` 响应均为 HTTP 200。工件保留测量值和截图摘要。 [候选提交](https://github.com/JerryBlackoo/starlight-theme-folio/pull/105/commits/3c44d0c69c1da0395df8fa3f570237eb9c1ca0a0) [深色托管检查](https://github.com/JerryBlackoo/starlight-theme-folio/actions/runs/52261323098) [深色测量工件](https://github.com/JerryBlackoo/starlight-theme-folio/actions/runs/52261323098/artifacts/18036495692)
 
-后续托管 Chromium 在 320 × 844 灰色模拟触屏中，轻点抽屉链接进入同一标签页的目标正文，接着通过浏览器历史接口后退和前进。两次均到达预期路径，并显示相应文章标题。两个历史状态的抽屉保持关闭，正文可交互，菜单按钮未获得焦点。七个阶段的文档宽均为 320 px，本工件保存测量和截图摘要。 [候选提交](https://github.com/JerryBlackoo/starlight-theme-folio/pull/105/commits/9b3fc933c950e28478e5b67b0b6e5980fff59b96) [浏览器测量工件](https://github.com/JerryBlackoo/starlight-theme-folio/actions/runs/52270283550/artifacts/18038034988)
+后续托管 Chromium 在 320 × 844 灰色模拟触屏中，轻点抽屉链接进入同一标签页的目标正文，接着通过浏览器历史接口后退和前进。两次均到达预期路径，并显示相应文章标题。两个历史状态的抽屉均关闭，正文不带 `inert` 属性，菜单按钮未获得焦点。七个阶段的文档宽均为 320 px，本工件保存测量和截图摘要。 [候选提交](https://github.com/JerryBlackoo/starlight-theme-folio/pull/105/commits/9b3fc933c950e28478e5b67b0b6e5980fff59b96) [浏览器测量工件](https://github.com/JerryBlackoo/starlight-theme-folio/actions/runs/52270283550/artifacts/18038034988)
 
 [合成标签键盘候选](https://github.com/JerryBlackoo/starlight-theme-folio/pull/104/commits/e3058ffa6e234e9548770d2c928e832327241de3) 在桌面 1440 × 900 和手机 390 × 844 的浅色与深色配置中运行。浏览器按 `Tab` 聚焦 `study-catalog`，按 `Enter` 打开标签详情并核对两条原始合成文章链接。按 `Shift+Tab` 聚焦返回所有标签的链接，再用 `Enter` 回到索引及复查浏览器返回路径。五个截图状态均通过视口溢出检查。
 
