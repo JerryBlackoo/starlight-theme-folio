@@ -10,10 +10,8 @@ const posts = new URL("/posts/", index);
 const graduate = new URL("/categories/graduate-entrance/", index);
 const graduateAlias = new URL(graduate.href.slice(0, -1));
 const computerCategory = new URL("408/", graduate);
-const disclosedArticle = new URL(
-  "/posts/graduate-entrance/408/2027-sprint/408-one-page-summary/",
-  index
-);
+const disclosedArticlePath = "/posts/graduate-entrance/408/2027-sprint/408-one-page-summary/";
+const disclosedArticle = new URL(disclosedArticlePath, index);
 const disclosedArticleAlias = new URL(disclosedArticle.href.slice(0, -1));
 const allowedDisclosedArticle = [disclosedArticle.href, disclosedArticleAlias.href];
 const mindmapCategory = new URL("mindmap/", computerCategory);
@@ -64,14 +62,13 @@ const tagDocumentPaths = [
   article.pathname,
   articleAlias.pathname,
 ];
+const categoryDocumentPaths = [computerCategory.pathname];
+if (categoryArticle) {
+  categoryDocumentPaths.push(disclosedArticle.pathname, disclosedArticleAlias.pathname);
+}
 const documentPaths = new Set(
   [
-    observeCategory
-      ? [
-          computerCategory.pathname,
-          ...(categoryArticle ? [disclosedArticle.pathname, disclosedArticleAlias.pathname] : []),
-        ]
-      : null,
+    observeCategory ? categoryDocumentPaths : null,
     observeCategoryDeep
       ? [mindmapCategory.pathname, mindmapCategoryAlias.pathname, organizationCategory.pathname]
       : null,
@@ -1201,7 +1198,12 @@ async function observeCategoryDisclosure(browser, dimensions) {
     if (categoryArticle) {
       step = "follow_disclosed_article";
       const result = await openDisclosedArticle(page, target, frames);
-      return { ...result, dimensions, initial, frames, documentReceipts };
+      const articleLoaded = documentReceipts.some(
+        receipt => receipt.route === disclosedArticle.pathname && receipt.status === 200
+      );
+      let status = result.status;
+      if (status === "observed" && !articleLoaded) status = "article_response_unverified";
+      return { ...result, status, dimensions, initial, frames, documentReceipts };
     }
 
     step = "collapse_category";
@@ -1392,7 +1394,7 @@ await writeFile(
       publicPaletteFallback: home.href,
       tagLinkAlias: detailAlias.pathname,
       tagIndexAlias: indexAlias.pathname,
-      articleRoute: article.pathname,
+      articleRoute: categoryArticle ? disclosedArticle.pathname : article.pathname,
       canonicalRedirect: "only verified alias; fresh browser navigation",
       candidateCommit: process.env.FOLIO_REFERENCE_TAG_COMMIT,
       probeSha256: sourceHash,
