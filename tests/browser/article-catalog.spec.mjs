@@ -426,6 +426,69 @@ test("compact drawer closes on keyboard navigation and history", async ({ page }
     await expect(main).toHaveAttribute("inert", "");
   };
   const frame = name => capture(page, info, "F014-ARTICLES", name, { fullPage: false });
+  const baseline = process.env.FOLIO_ARTICLE_FIXTURE === "masthead-before";
+  const header = page.locator("[data-folio-header-root]");
+  const verifyDestinationTitle = async () => {
+    await expect(header.locator("[data-answers-toggle]")).toBeVisible();
+    const title = header.getByRole("link", { name: "Learning Site Fixture", exact: true });
+    await expect(title).toHaveAttribute("href", "/");
+    await page.evaluate(() => document.fonts.ready.then(() => undefined));
+    const readGeometry = () =>
+      title.evaluate(link => {
+        const label = link.querySelector("span:not(.sr-only)");
+        const wrapper = link.closest(".title-wrapper");
+        const scope = link.closest("[data-folio-header-root]");
+        const menu = document.querySelector("[data-folio-mobile-menu-toggle]");
+        if (!label || !wrapper || !scope || !menu) return { status: "missing header elements" };
+
+        const labelBox = label.getBoundingClientRect();
+        const wrapperBox = wrapper.getBoundingClientRect();
+        const text = document.createRange();
+        text.selectNodeContents(label);
+        const lines = [...text.getClientRects()];
+        const controls = [
+          ...scope.querySelectorAll(
+            "[data-answers-toggle], .folio-search-link, [data-folio-prefs-toggle], [data-folio-theme-trigger]"
+          ),
+          menu,
+        ]
+          .map(control => control.getBoundingClientRect())
+          .sort((a, b) => a.left - b.left);
+        const fits =
+          lines.length > 0 &&
+          lines.every(
+            line =>
+              line.left >= Math.max(labelBox.left, wrapperBox.left) - 1 &&
+              line.right <= Math.min(labelBox.right, wrapperBox.right, controls[0].left) + 1 &&
+              line.top >= Math.max(labelBox.top, wrapperBox.top) - 1 &&
+              line.bottom <= Math.min(labelBox.bottom, wrapperBox.bottom) + 1
+          );
+        const controlsFit =
+          controls.length === 5 &&
+          controls.every(
+            (box, index) =>
+              box.width > 0 &&
+              box.height > 0 &&
+              box.left >= 0 &&
+              box.right <= innerWidth &&
+              (!index || controls[index - 1].right <= box.left + 1)
+          );
+        return {
+          status: fits ? "fits" : "clipped",
+          controlsFit,
+          labelWidth: labelBox.width,
+          lines: lines.map(box => box.toJSON()),
+          controls: controls.map(box => box.toJSON()),
+        };
+      });
+    await expect
+      .poll(readGeometry)
+      .toMatchObject({ status: baseline ? "clipped" : "fits", controlsFit: true });
+    await info.attach("answer-toolbar-title", {
+      body: Buffer.from(JSON.stringify(await readGeometry(), null, 2)),
+      contentType: "application/json",
+    });
+  };
 
   await verifyClosed(origin, "Undated reading note");
   await open();
@@ -439,6 +502,7 @@ test("compact drawer closes on keyboard navigation and history", async ({ page }
 
   await page.keyboard.press("Enter");
   await verifyClosed(destination, "Reading sample");
+  await verifyDestinationTitle();
   await frame("drawer-history-destination");
 
   await page.goBack();
@@ -448,5 +512,6 @@ test("compact drawer closes on keyboard navigation and history", async ({ page }
   await open();
   await page.goForward();
   await verifyClosed(destination, "Reading sample");
+  await verifyDestinationTitle();
   await frame("drawer-history-forward");
 });

@@ -869,6 +869,20 @@ const tocTitle = folioT(Astro.locals, "folio.toc.title");
         gap: 0.375rem;
       }
     }
+
+    @media (max-width: 23.99rem) {
+      .header:has([data-answers-split]:not([hidden])) {
+        gap: 0.25rem;
+      }
+
+      .header:has([data-answers-split]:not([hidden])) .actions-cluster {
+        gap: 0.25rem;
+      }
+
+      .header:has([data-answers-split]:not([hidden])) :global(.site-title) {
+        font-size: 0.875rem;
+      }
+    }
   }
 </style>
 
