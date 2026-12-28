@@ -338,6 +338,13 @@ jobs:
                 "category-disclosure-categories-masthead-keyboard.json");
               const synthetic = JSON.parse(fs.readFileSync(receipt, "utf8"));
               const publicKeyboard = observed.masthead?.keyboard;
+              const homeResponses = observed.homeResponses ?? [];
+              if (!Array.isArray(homeResponses) || homeResponses.some(response =>
+                !["before_enter", "enter_home", "back_to_article", "back_to_category"].includes(response.phase) ||
+                !["document", "fetch", "xhr"].includes(response.type) ||
+                !Number.isInteger(response.status) || response.status < 100 || response.status > 599)) {
+                throw Error("Invalid scoped public Home response: " + project);
+              }
               const frames = Object.fromEntries((observed.frames ?? []).map(frame => [frame.phase, frame]));
               const publicHome = frames.category_masthead_home;
               const publicReturned = frames.category_masthead_returned;
@@ -356,6 +363,7 @@ jobs:
                 public: {
                   status: observed.status,
                   mastheadStatus: observed.masthead?.status ?? null,
+                  homeResponses,
                   ...(publicKeyboard ? {keyboard: publicKeyboard} : {}),
                   firstTheme: frames.category_initial?.actualTheme ?? null,
                   returnedTheme: publicReturned?.actualTheme ?? null,

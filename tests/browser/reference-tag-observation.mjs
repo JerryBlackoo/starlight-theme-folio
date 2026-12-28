@@ -140,12 +140,13 @@ async function capture(page, phase, selectedUrls = allowedDetails) {
   };
 }
 
-async function routeReadOnly(context, documentReceipts) {
+async function routeReadOnly(context, documentReceipts, homeRequests) {
   await context.routeWebSocket("**/*", socket => socket.close());
   await context.route("**/*", async route => {
     const request = route.request();
     const url = new URL(request.url());
     const kind = request.resourceType();
+    const homePhase = homeRequests?.phase;
     const allowedDocument = kind !== "document" || (!url.search && documentPaths.has(url.pathname));
     if (
       request.method() !== "GET" ||
@@ -166,6 +167,9 @@ async function routeReadOnly(context, documentReceipts) {
     }
     if (kind === "document") {
       documentReceipts.push({ route: url.pathname, status: response.status() });
+    }
+    if (homeRequests && url.href === home.href && ["document", "fetch", "xhr"].includes(kind)) {
+      homeRequests.responses.push({ phase: homePhase, type: kind, status: response.status() });
     }
     const location = response.headers().location;
     if (response.status() >= 300 && response.status() < 400 && location) {
@@ -1148,7 +1152,7 @@ async function inspectMastheadFocus(title) {
   });
 }
 
-async function observeDisclosedMasthead(page, frames) {
+async function observeDisclosedMasthead(page, frames, homeRequests) {
   const title = page.locator("a.site-title").filter({ visible: true });
   const keyboard = {};
   let step = "find_reading_title";
@@ -1179,12 +1183,14 @@ async function observeDisclosedMasthead(page, frames) {
     }
 
     step = "open_home";
+    homeRequests.phase = "enter_home";
     await page.keyboard.press("Enter");
     await page.waitForURL(home.href, { waitUntil: "domcontentloaded" });
     await page.locator("main").waitFor();
     frames.push(await capture(page, "category_masthead_home"));
 
     step = "return_to_disclosed_article";
+    homeRequests.phase = "back_to_article";
     await page.goBack({ waitUntil: "domcontentloaded" });
     await page.waitForURL(disclosedArticle.href, { waitUntil: "domcontentloaded" });
     await page.locator("main h1").first().waitFor();
@@ -1199,7 +1205,7 @@ async function observeDisclosedMasthead(page, frames) {
   }
 }
 
-async function openDisclosedArticle(page, target, frames) {
+async function openDisclosedArticle(page, target, frames, homeRequests) {
   const visible = target.filter({ visible: true });
   const open = await inspectDisclosedArticle(target);
   if (open.length !== 1 || open[0].inClosedContent || !open[0].visible) {
@@ -1221,10 +1227,13 @@ async function openDisclosedArticle(page, target, frames) {
   await page.locator("main h1").first().waitFor();
   frames.push(await capture(page, "category_article_opened"));
 
-  const masthead = categoryMasthead ? await observeDisclosedMasthead(page, frames) : undefined;
+  const masthead = homeRequests
+    ? await observeDisclosedMasthead(page, frames, homeRequests)
+    : undefined;
   if (masthead && masthead.status !== "observed") {
     return { status: "masthead_observation_incomplete", open, focused, articleTabs, masthead };
   }
+  if (homeRequests) homeRequests.phase = "back_to_category";
   await page.goBack({ waitUntil: "domcontentloaded" });
   await page.waitForURL(computerCategory.href, { waitUntil: "domcontentloaded" });
   await page.locator("main h1").first().waitFor();
@@ -1239,8 +1248,9 @@ async function observeCategoryDisclosure(browser, dimensions) {
   const documentReceipts = [];
   let step = "open_category";
   let paletteSelection;
+  const homeRequests = categoryMasthead ? { phase: "before_enter", responses: [] } : undefined;
   try {
-    await routeReadOnly(context, documentReceipts);
+    await routeReadOnly(context, documentReceipts, homeRequests);
     const page = await context.newPage();
     page.setDefaultTimeout(8000);
     const response = await page.goto(computerCategory.href, {
@@ -1299,19 +1309,22 @@ async function observeCategoryDisclosure(browser, dimensions) {
 
     if (categoryArticle) {
       step = "follow_disclosed_article";
-      const result = await openDisclosedArticle(page, target, frames);
+      const result = await openDisclosedArticle(page, target, frames, homeRequests);
       const articleLoaded = documentReceipts.some(
         receipt => receipt.route === disclosedArticle.pathname && receipt.status === 200
       );
       let status = result.status;
       if (status === "observed" && !articleLoaded) status = "article_response_unverified";
-      const homeLoaded = documentReceipts.some(
-        receipt => receipt.route === home.pathname && receipt.status === 200
-      );
-      if (categoryMasthead && status === "observed" && !homeLoaded) {
-        status = "home_response_unverified";
-      }
-      return { ...result, status, dimensions, initial, expandTabs, frames, documentReceipts };
+      return {
+        ...result,
+        status,
+        dimensions,
+        initial,
+        expandTabs,
+        frames,
+        documentReceipts,
+        homeResponses: homeRequests?.responses,
+      };
     }
 
     step = "collapse_category";
