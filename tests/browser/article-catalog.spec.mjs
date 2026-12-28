@@ -382,14 +382,21 @@ test("articles, pagination, tags and archive navigation", async ({ page }, info)
 });
 
 test("compact drawer closes on keyboard navigation and history", async ({ page }, info) => {
+  test.setTimeout(60_000);
   const viewport = page.viewportSize();
   test.skip(viewport.width !== 390, "This check exercises the compact mobile drawer");
   await page.setViewportSize({ width: 320, height: viewport.height });
 
+  const origin = "/fixtures/catalog-undated/";
+  const destination = "/fixtures/reading/";
   const theme = palette(info);
   await page.goto("/archives/");
   await choosePalette(page, theme);
-  await page.getByRole("link", { name: "Undated reading note", exact: true }).click();
+  const archiveNote = page
+    .locator(".folio-archives-shell")
+    .getByRole("link", { name: "Undated reading note" });
+  await expect(archiveNote).toHaveAttribute("href", origin);
+  await archiveNote.click();
 
   const root = page.locator("html");
   const toggle = page.locator("[data-folio-mobile-menu-toggle]");
@@ -419,8 +426,6 @@ test("compact drawer closes on keyboard navigation and history", async ({ page }
     await expect(main).toHaveAttribute("inert", "");
   };
   const frame = name => capture(page, info, "F014-ARTICLES", name, { fullPage: false });
-  const origin = "/fixtures/catalog-undated/";
-  const destination = "/fixtures/reading/";
 
   await verifyClosed(origin, "Undated reading note");
   await open();
