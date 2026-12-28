@@ -181,6 +181,8 @@ jobs:
           fi
           bunx playwright test --config article-catalog.config.mts "${projects[@]}"
       - name: Verify the article captures for each browser profile
+        env:
+          FOLIO_ARTICLE_VIEWPORT_REVIEW: ${{ steps.review_request.outputs.viewport_review }}
         shell: bash
         run: |
           node --input-type=module <<'NODE'
@@ -353,6 +355,9 @@ jobs:
             };
           };
           const receipts = new Map();
+          const titleCrops = [];
+          const exportTitleCrops = fixture === "populated" &&
+            process.env.FOLIO_ARTICLE_VIEWPORT_REVIEW === "header-focus";
           let focusPairs = 0;
           const readFocusPaint = (dir, folder, phase) => {
             const readClip = state => {
@@ -418,11 +423,19 @@ jobs:
                   throw Error("Invalid title focus receipt: " + key);
                 }
                 for (const [state, sha] of [["before", beforeSha256], ["after", afterSha256]]) {
-                  const image = fs.readFileSync(path.join(folder, "masthead-focus", state + ".png"));
+                  const file = dir.name + "/masthead-focus/" + state + ".png";
+                  const image = fs.readFileSync(path.join(tests, file));
                   if (image.length < 24 || image.subarray(0, 8).toString("hex") !== "89504e470d0a1a0a" ||
                       image.readUInt32BE(16) !== clip.width ||
                       image.readUInt32BE(20) !== clip.height || hash(image) !== sha) {
                     throw Error("Invalid title focus crop: " + key + "/" + state);
+                  }
+                  if (exportTitleCrops) {
+                    titleCrops.push({
+                      profile: data.project, phase, state, file, clip, sha256: sha,
+                      width: clip.width, height: clip.height, bytes: image,
+                      candidateCommit, candidateTree, captureHarnessCommit, sourceReceiptSha256,
+                    });
                   }
                 }
               }
@@ -488,16 +501,21 @@ jobs:
               "-C", "application", "show", "-s",
               "--format=%(trailers:key=Folio-Review-Focus-PNG,valueonly)", candidateCommit,
             ], { encoding: "utf8" }).trim() === "yes";
-          if (exportFocusPngs && focusPairs) {
+          if (exportTitleCrops && titleCrops.length !== Object.keys(profiles).length * 2) {
+            throw Error("Unexpected number of synthetic title focus crops.");
+          }
+          if ((exportFocusPngs && focusPairs) || exportTitleCrops) {
             // Original PNGs from this synthetic fixture only. Small numbered
             // records let reviewers recover the bytes through the job log API.
-            const crops = [...receipts.values()].flatMap(({ profile, phase, focusPaint }) =>
+            const paginationCrops = !exportFocusPngs ? [] :
+              [...receipts.values()].flatMap(({ profile, phase, focusPaint }) =>
               Object.entries(focusPaint ?? {}).map(([state, crop]) => {
                 const bytes = fs.readFileSync(path.join(tests, crop.file));
                 if (hash(bytes) !== crop.sha256) throw Error("Focus crop changed before export.");
                 return { profile, phase, state, ...crop, bytes };
               }));
-            if (crops.length !== focusPairs * 2 ||
+            const crops = [...paginationCrops, ...titleCrops];
+            if (paginationCrops.length !== (exportFocusPngs ? focusPairs * 2 : 0) ||
                 crops.reduce((size, crop) => size + crop.bytes.length, 0) > 384 * 1024) {
               throw Error("Unexpected focus crop count or export size.");
             }
