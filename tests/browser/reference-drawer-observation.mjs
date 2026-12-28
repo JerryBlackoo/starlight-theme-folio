@@ -18,6 +18,7 @@ const referenceScenarios = [
   "header-home-history",
   "header-focus",
   "header-focus-reverse",
+  "header-focus-desktop",
 ];
 const scenario = referenceScenarios.includes(requestedScenario)
   ? requestedScenario
@@ -26,7 +27,8 @@ const linkScenario = scenario === "drawer-link";
 const headerScenario = scenario === "header-title";
 const homeHistory = scenario === "header-home-history";
 const homeScenario = scenario === "header-home" || homeHistory;
-const reverseFocusScenario = scenario === "header-focus-reverse";
+const desktopFocusScenario = scenario === "header-focus-desktop";
+const reverseFocusScenario = scenario === "header-focus-reverse" || desktopFocusScenario;
 const focusScenario = scenario === "header-focus" || reverseFocusScenario;
 const darkTouchScenario = scenario === "drawer-touch-dark";
 const historyTouchScenario = scenario === "drawer-touch-history";
@@ -66,11 +68,12 @@ async function visibleControl(page, options) {
   return null;
 }
 
-async function selectDarkForDrawerTouch(page) {
+async function selectDarkFromReaderSettings(page, { touch = true } = {}) {
+  const activate = control => (touch ? control.tap() : control.click());
   const name = /^外观与阅读设置(?:（当前主题：(灰色|绿色|米色|深色)）)?$/;
   const trigger = page.getByRole("button", { name }).filter({ visible: true });
   if ((await trigger.count()) !== 1) return "palette_not_observed";
-  await trigger.tap();
+  await activate(trigger);
 
   const options = { name: "深色", exact: true };
   const candidates = [
@@ -82,7 +85,7 @@ async function selectDarkForDrawerTouch(page) {
   for (const candidate of candidates) {
     const visible = candidate.filter({ visible: true });
     if ((await visible.count()) !== 1) continue;
-    await visible.tap();
+    await activate(visible);
     await page.waitForFunction(() => document.documentElement.dataset.theme === "dark");
     await page.keyboard.press("Escape");
     return "dark_selected";
@@ -221,7 +224,9 @@ async function observeDrawerTouch(page, menu, selection, capture, destinationRes
   };
 }
 
-const viewport = { width: 320, height: 844 };
+const viewport = desktopFocusScenario
+  ? { width: 1440, height: 900 }
+  : { width: 320, height: 844 };
 const observations = [];
 const blockedRequests = {};
 const documentStatuses = new Map();
@@ -298,7 +303,7 @@ async function observeHeaderTitle(page, observations) {
   };
   await captureTitle("title-gray-320", 320);
   await captureTitle("title-gray-390", 390);
-  const palette = await selectDarkForDrawerTouch(page);
+  const palette = await selectDarkFromReaderSettings(page);
   if (palette !== "dark_selected") return { status: "dark_palette_unverified", palette };
   await captureTitle("title-dark-390", 390);
   await captureTitle("title-dark-320", 320);
@@ -342,7 +347,7 @@ async function observeHeaderHome(page, observations, palettes = ["gray", "dark"]
   for (const palette of palettes) {
     if (palette === "dark") {
       if (homeHistory) step = "dark-select";
-      const selected = await selectDarkForDrawerTouch(page);
+      const selected = await selectDarkFromReaderSettings(page);
       if (selected !== "dark_selected") return { status: "dark_palette_unverified", selected };
     }
     for (const width of [320, 390]) {
@@ -428,13 +433,19 @@ async function observeHeaderFocus(page, observations, palettes = ["gray", "dark"
     observations.push({ state, width, palette, tabs, style, frame: await captureFrame(page) });
   };
 
+  const viewports = desktopFocusScenario
+    ? [viewport]
+    : [viewport, { width: 390, height: 844 }];
   for (const palette of palettes) {
     if (palette === "dark") {
-      const selected = await selectDarkForDrawerTouch(page);
+      step = "select-dark-reader-settings";
+      const selected = await selectDarkFromReaderSettings(page, { touch: !desktopFocusScenario });
       if (selected !== "dark_selected") return { status: "dark_palette_unverified", selected };
     }
-    for (const width of [320, 390]) {
-      await page.setViewportSize({ width, height: 844 });
+    for (const screen of viewports) {
+      const { width } = screen;
+      step = palette + "-" + width + "-load-reading-for-focus";
+      await page.setViewportSize(screen);
       const reloaded = await page.reload({ waitUntil: "domcontentloaded" });
       if (!reloaded?.ok() || page.url() !== reference.href || (await title.count()) !== 1) {
         return { status: "title_link_unverified", width, palette };
@@ -505,8 +516,8 @@ try {
   const context = await browser.newContext({
     viewport,
     deviceScaleFactor: 1,
-    isMobile: true,
-    hasTouch: true,
+    isMobile: !desktopFocusScenario,
+    hasTouch: !desktopFocusScenario,
     locale: "zh-CN",
     colorScheme: "light",
     reducedMotion: "reduce",
@@ -580,7 +591,7 @@ try {
   } else if (response?.ok() && atReference) {
     if (darkTouchScenario) {
       step = "dark-palette";
-      paletteSelection = await selectDarkForDrawerTouch(page);
+      paletteSelection = await selectDarkFromReaderSettings(page);
     }
     const menuControl = await visibleControl(page, menuOptions);
     const controls = {

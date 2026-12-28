@@ -74,7 +74,7 @@ jobs:
           requested="$(git -C "$FOLIO_ARTICLE_SCENARIO_CHECKOUT" show -s --format='%(trailers:key=Folio-Review-Viewport-PNG,valueonly)' HEAD)"
           reference="$(git -C "$FOLIO_ARTICLE_SCENARIO_CHECKOUT" show -s --format='%(trailers:key=Folio-Reference-Observation,valueonly)' HEAD)"
           case "$reference" in
-            drawer-footer|drawer-link|drawer-touch|drawer-touch-dark|drawer-touch-history|header-title|header-home|header-home-history|header-focus|header-focus-reverse)
+            drawer-footer|drawer-link|drawer-touch|drawer-touch-dark|drawer-touch-history|header-title|header-home|header-home-history|header-focus|header-focus-reverse|header-focus-desktop)
               echo "reference_review=$reference" >> "$GITHUB_OUTPUT" ;;
           esac
           case "$requested" in
@@ -131,7 +131,8 @@ jobs:
           steps.review_request.outputs.reference_review == 'header-home' ||
           steps.review_request.outputs.reference_review == 'header-home-history' ||
           steps.review_request.outputs.reference_review == 'header-focus' ||
-          steps.review_request.outputs.reference_review == 'header-focus-reverse')
+          steps.review_request.outputs.reference_review == 'header-focus-reverse' ||
+          steps.review_request.outputs.reference_review == 'header-focus-desktop')
         working-directory: harness
         env:
           PUBLIC_REFERENCE_SCENARIO: ${{ steps.review_request.outputs.reference_review }}
