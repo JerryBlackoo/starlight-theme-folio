@@ -215,7 +215,8 @@ async function publicPaletteSignals(page) {
     const labelPattern = /调色|主题|外观|阅读设置|palette|appearance|theme/i;
     const plainLabel = /^[\p{L}\p{N} ()·—/]{1,36}$/u;
     const labels = new Set();
-    const controls = document.querySelectorAll("header button, header summary, header [role=button]");
+    const selector = "header button, header summary, header [role=button]";
+    const controls = document.querySelectorAll(selector);
     for (const control of controls) {
       if (!control.getClientRects().length || getComputedStyle(control).visibility !== "visible") {
         continue;
