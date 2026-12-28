@@ -345,7 +345,14 @@ async function observeTag(browser, colorScheme) {
     await page.locator("main").waitFor();
     frames.push(await capture(page, "returned"));
     const returnLink = await observeDetailReturnLink(page);
-    return { colorScheme, themeSelection, status: "observed", frames, documentReceipts, returnLink };
+    return {
+      colorScheme,
+      themeSelection,
+      status: "observed",
+      frames,
+      documentReceipts,
+      returnLink,
+    };
   } catch (error) {
     return { colorScheme, themeSelection, status: "incomplete", step, error: error.name, frames };
   } finally {
