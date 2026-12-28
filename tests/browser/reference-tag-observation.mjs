@@ -555,7 +555,10 @@ async function observeAlternateTag(page) {
     }
     await tag.press("Enter");
     await page.waitForURL(alternate.href, { waitUntil: "domcontentloaded" });
-    await page.locator("main").getByRole("heading", { level: 1, name: /高等数学/ }).waitFor();
+    await page
+      .locator("main")
+      .getByRole("heading", { level: 1, name: /高等数学/ })
+      .waitFor();
     const alternateArticles = await publicArticlePaths(page);
     const detailControls = await observeSelectionControls(page);
     frames.push(await capture(page, "alternate_detail", allowedAlternates));
