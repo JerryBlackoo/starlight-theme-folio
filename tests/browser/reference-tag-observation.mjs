@@ -6,7 +6,10 @@ import { chromium } from "@playwright/test";
 const index = new URL("https://bu.cnies.org/tags/");
 const home = new URL("/", index);
 const detail = new URL("线性代数/", index);
-const article = new URL("/posts/graduate-entrance/math/2027-quick-review/06-linear-algebra/", index);
+const article = new URL(
+  "/posts/graduate-entrance/math/2027-quick-review/06-linear-algebra/",
+  index
+);
 const articleAlias = new URL(article.href.slice(0, -1));
 const allowedArticles = [article.href, articleAlias.href];
 const detailAlias = new URL(detail.href.slice(0, -1));
