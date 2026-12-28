@@ -247,7 +247,7 @@ test("F-013 category disclosure retains article links", async ({ page }, info) =
       );
       if (focused) return tabs;
     }
-    throw Error("The category control did not receive sequential keyboard focus.");
+    throw Error("The expected control did not receive sequential keyboard focus.");
   };
 
   await verify(false, "categories-initial");
@@ -278,9 +278,55 @@ test("F-013 category disclosure retains article links", async ({ page }, info) =
   await expect(page.getByRole("heading", { level: 1, name: "Reading sample" })).toBeVisible();
   await capture(page, info, "INTEGRATED-STUDY", "categories-disclosed-opened", { fullPage: false });
 
+  const homeLink = page
+    .locator("[data-folio-header-root]")
+    .getByRole("link", { name: "Learning Site Fixture", exact: true });
+  await expect(homeLink).toHaveAttribute("href", "/");
+  await expect(homeLink).not.toBeFocused();
+  await capture(page, info, "INTEGRATED-STUDY", "categories-masthead-before", { fullPage: false });
+  const titleTabs = await tabTo(homeLink);
+  await page.keyboard.press("Tab");
+  await expect(homeLink).not.toBeFocused();
+  await page.keyboard.press("Shift+Tab");
+  await expect(homeLink).toBeFocused();
+  await expect(homeLink).toBeInViewport({ ratio: 1 });
+  const titleFocus = await homeLink.evaluate(link => {
+    const style = getComputedStyle(link);
+    return {
+      visible: link.matches(":focus-visible"),
+      outlineStyle: style.outlineStyle,
+      outlineWidth: Number.parseFloat(style.outlineWidth),
+    };
+  });
+  expect(titleFocus.visible).toBe(true);
+  expect(titleFocus.outlineStyle).not.toBe("none");
+  expect(titleFocus.outlineWidth).toBeGreaterThan(0);
+  await capture(page, info, "INTEGRATED-STUDY", "categories-masthead-focused", { fullPage: false });
+
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(url => url.pathname === "/" && !url.search && !url.hash);
+  await expect(page.locator("#folio-home-heading")).toBeVisible();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", palette(info));
+  await capture(page, info, "INTEGRATED-STUDY", "categories-masthead-home", { fullPage: false });
+
+  await page.goBack();
+  await expect(page).toHaveURL(url => url.pathname === "/fixtures/reading/");
+  await expect(page.getByRole("heading", { level: 1, name: "Reading sample" })).toBeVisible();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", palette(info));
+  await capture(page, info, "INTEGRATED-STUDY", "categories-masthead-returned", {
+    fullPage: false,
+  });
+  await writeFile(
+    info.outputPath("category-disclosure-categories-masthead-keyboard.json"),
+    JSON.stringify({ profile: info.project.name, titleTabs, reverseFocus: true, titleFocus }) + "\n"
+  );
+
   await page.goBack();
   await expect(page).toHaveURL(url => url.pathname === "/categories/fixtures/");
   await expect(main.getByRole("heading", { level: 1, name: "Synthetic samples" })).toBeVisible();
+  await expect(openBranches).toHaveCount(0);
+  await expect(readingLink).toBeHidden();
+  await expect(readingLink).not.toBeFocused();
   await capture(page, info, "INTEGRATED-STUDY", "categories-disclosed-back", { fullPage: false });
   await main.getByRole("link", { name: "Reading samples", exact: true }).click();
   await expect(page).toHaveURL(url => url.pathname === "/categories/fixtures/reading/");
