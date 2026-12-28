@@ -34,6 +34,8 @@ jobs:
   walkthrough:
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    outputs:
+      review_artifact: ${{ steps.review_request.outputs.artifact }}
     defaults:
       run:
         working-directory: application
@@ -52,6 +54,14 @@ jobs:
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: "1.4.4"
+      - name: Read the original PNG review request
+        id: review_request
+        shell: bash
+        run: |
+          review="$(git show -s --format='%(trailers:key=Folio-Review-Category-PNG,valueonly)' HEAD)"
+          if [[ "$review" == disclosed-article ]]; then
+            echo "artifact=folio-integrated-study-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
+          fi
       - name: Build the exact original synthetic application
         shell: bash
         run: |
@@ -358,3 +368,95 @@ jobs:
             ${{ env.INTEGRATION_REPORT }}/tests/*/capture-attempts/INTEGRATED-STUDY-*/**
           if-no-files-found: error
           retention-days: 14
+
+  review-disclosed-article:
+    needs: walkthrough
+    if: needs.walkthrough.outputs.review_artifact != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    strategy:
+      fail-fast: false
+      matrix:
+        profile: [desktop-light, desktop-dark, mobile-light, mobile-dark]
+    env:
+      FOLIO_REVIEW_PROFILE: ${{ matrix.profile }}
+      FOLIO_REVIEW_COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
+      FOLIO_REVIEW_ARTIFACT: ${{ needs.walkthrough.outputs.review_artifact }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: ${{ env.FOLIO_REVIEW_ARTIFACT }}
+          path: ${{ runner.temp }}/category-viewport-review
+      - name: Export the original synthetic category viewports
+        shell: bash
+        run: |
+          node --input-type=module <<'NODE'
+          import fs from "node:fs";
+          import path from "node:path";
+          import { createHash } from "node:crypto";
+
+          const root = path.join(process.env.RUNNER_TEMP, "category-viewport-review");
+          const tests = path.join(root, "tests");
+          const sourceBytes = fs.readFileSync(path.join(root, "source.json"));
+          const source = JSON.parse(sourceBytes);
+          const matrix = JSON.parse(fs.readFileSync(path.join(root, "category-capture-matrix.json")));
+          const candidateCommit = process.env.FOLIO_REVIEW_COMMIT;
+          const profile = process.env.FOLIO_REVIEW_PROFILE;
+          const hash = bytes => createHash("sha256").update(bytes).digest("hex");
+
+          if (source.fixtureClass !== "original-public-synthetic" ||
+              source.sourceCommit !== candidateCommit ||
+              source.runId !== process.env.GITHUB_RUN_ID ||
+              process.env.FOLIO_REVIEW_ARTIFACT !==
+                ("folio-integrated-study-" + source.runId + "-" + source.runAttempt) ||
+              source.harnessCommit !== "5ddcf75ae142aec851d478121a8789b47d8fe6da" ||
+              matrix.sourceCommit !== candidateCommit || matrix.sourceTree !== source.sourceTree) {
+            throw Error("Unexpected source receipt for the original category viewports.");
+          }
+
+          const routes = {
+            "categories-disclosed-focused": "/categories/fixtures/",
+            "categories-disclosed-opened": "/fixtures/reading/",
+            "categories-disclosed-back": "/categories/fixtures/",
+          };
+          const frames = matrix.captures.filter(
+            frame => frame.project === profile && Object.hasOwn(routes, frame.phase)
+          );
+          if (frames.length !== 3 || new Set(frames.map(frame => frame.phase)).size !== 3) {
+            throw Error("Missing or repeated original category viewport for " + profile);
+          }
+
+          const sourceReceiptSha256 = hash(sourceBytes);
+          const [width, height] = profile.startsWith("desktop-") ? [1440, 900] : [390, 844];
+          const theme = profile.endsWith("-dark") ? "dark" : "gray";
+          let totalBytes = 0;
+          for (const frame of frames) {
+            const location = path.resolve(tests, frame.screenshot);
+            if (!location.startsWith(tests + path.sep) ||
+                path.basename(location) !== "INTEGRATED-STUDY-" + frame.phase + ".png" ||
+                frame.theme !== theme || frame.route !== routes[frame.phase] ||
+                frame.viewport.width !== width || frame.viewport.height !== height) {
+              throw Error("Unexpected original category viewport receipt: " + frame.phase);
+            }
+            const bytes = fs.readFileSync(location);
+            totalBytes += bytes.length;
+            if (totalBytes > 512 * 1024 || bytes.length < 24 ||
+                bytes.subarray(0, 8).toString("hex") !== "89504e470d0a1a0a" ||
+                bytes.readUInt32BE(16) !== width || bytes.readUInt32BE(20) !== height ||
+                hash(bytes) !== frame.sha256) {
+              throw Error("Invalid original category viewport bytes: " + frame.phase);
+            }
+            const encoded = bytes.toString("base64");
+            const chunkSize = 4096;
+            const parts = Math.ceil(encoded.length / chunkSize);
+            for (let part = 0; part < parts; part++) {
+              console.log("FOLIO_CATEGORY_VIEWPORT_PNG " + JSON.stringify({
+                ...frame, width, height, candidateCommit, sourceTree: source.sourceTree,
+                harnessCommit: source.harnessCommit, sourceReceiptSha256,
+                bytes: bytes.length, part, parts,
+                data: encoded.slice(part * chunkSize, (part + 1) * chunkSize),
+              }));
+            }
+          }
+          console.log("Exported three verified original category viewports for " + profile);
+          NODE
