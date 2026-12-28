@@ -224,9 +224,7 @@ async function observeDrawerTouch(page, menu, selection, capture, destinationRes
   };
 }
 
-const viewport = desktopFocusScenario
-  ? { width: 1440, height: 900 }
-  : { width: 320, height: 844 };
+const viewport = desktopFocusScenario ? { width: 1440, height: 900 } : { width: 320, height: 844 };
 const observations = [];
 const blockedRequests = {};
 const documentStatuses = new Map();
@@ -433,9 +431,7 @@ async function observeHeaderFocus(page, observations, palettes = ["gray", "dark"
     observations.push({ state, width, palette, tabs, style, frame: await captureFrame(page) });
   };
 
-  const viewports = desktopFocusScenario
-    ? [viewport]
-    : [viewport, { width: 390, height: 844 }];
+  const viewports = desktopFocusScenario ? [viewport] : [viewport, { width: 390, height: 844 }];
   for (const palette of palettes) {
     if (palette === "dark") {
       step = "select-dark-reader-settings";
