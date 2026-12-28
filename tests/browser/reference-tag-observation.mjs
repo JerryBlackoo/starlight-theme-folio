@@ -220,7 +220,11 @@ async function selectDarkTheme(page) {
       "Appearance and reading settings",
     ];
     const name = new RegExp("^(?:" + paletteNames.join("|") + ")$", "i");
-    const named = page.getByRole("button", { name }).filter({ visible: true });
+    const currentThemeName = /^外观与阅读设置（当前主题：(灰色|绿色|米色|深色)）$/;
+    const named = page
+      .getByRole("button", { name })
+      .or(page.getByRole("button", { name: currentThemeName }))
+      .filter({ visible: true });
     const trigger = (await named.count()) === 1 ? named : await associatedPaletteTrigger(page);
     if (!trigger) return "palette_not_observed";
     await trigger.click();
