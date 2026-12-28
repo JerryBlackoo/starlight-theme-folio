@@ -1095,24 +1095,21 @@ async function captureCategory(page, phase) {
 }
 
 async function inspectDisclosedArticle(target) {
-  return target.evaluateAll(
-    (links, allowed) => {
-      const matching = links.filter(link => allowed.includes(link.href));
-      return matching.map(link => {
-        const details = link.closest("details");
-        const closed = link.closest("details:not([open])");
-        const summary = closed?.querySelector(":scope > summary");
-        return {
-          inDisclosure: Boolean(details),
-          inClosedContent: Boolean(closed && !summary?.contains(link)),
-          visible: link.checkVisibility({ visibilityProperty: true }),
-          focused: document.activeElement === link,
-          focusVisible: link.matches(":focus-visible"),
-        };
-      });
-    },
-    allowedDisclosedArticle
-  );
+  return target.evaluateAll((links, allowed) => {
+    const matching = links.filter(link => allowed.includes(link.href));
+    return matching.map(link => {
+      const details = link.closest("details");
+      const closed = link.closest("details:not([open])");
+      const summary = closed?.querySelector(":scope > summary");
+      return {
+        inDisclosure: Boolean(details),
+        inClosedContent: Boolean(closed && !summary?.contains(link)),
+        visible: link.checkVisibility({ visibilityProperty: true }),
+        focused: document.activeElement === link,
+        focusVisible: link.matches(":focus-visible"),
+      };
+    });
+  }, allowedDisclosedArticle);
 }
 
 async function openDisclosedArticle(page, target, frames) {

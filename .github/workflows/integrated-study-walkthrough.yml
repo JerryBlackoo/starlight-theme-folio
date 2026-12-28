@@ -57,11 +57,7 @@ jobs:
         run: |
           mkdir "$INTEGRATION_REPORT"
           bun install --frozen-lockfile
-          if ! bun run format:check; then
-            probe=tests/browser/reference-tag-observation.mjs
-            bunx --no-install prettier "$probe" | diff -u "$probe" - || true
-            exit 1
-          fi
+          bun run format:check
           bun test tests/category-index.test.ts
           rejection="$INTEGRATION_REPORT/category-route-rejection.txt"
           if bunx astro build --config tests/fixtures/category-route-collision.config.mjs >"$rejection" 2>&1; then
