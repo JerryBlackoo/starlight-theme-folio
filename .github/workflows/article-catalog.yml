@@ -73,9 +73,9 @@ jobs:
         run: |
           requested="$(git -C "$FOLIO_ARTICLE_SCENARIO_CHECKOUT" show -s --format='%(trailers:key=Folio-Review-Viewport-PNG,valueonly)' HEAD)"
           reference="$(git -C "$FOLIO_ARTICLE_SCENARIO_CHECKOUT" show -s --format='%(trailers:key=Folio-Reference-Observation,valueonly)' HEAD)"
-          if [[ "$reference" == drawer-footer ]]; then
-            echo "reference_review=drawer-footer" >> "$GITHUB_OUTPUT"
-          fi
+          case "$reference" in
+            drawer-footer|drawer-link) echo "reference_review=$reference" >> "$GITHUB_OUTPUT" ;;
+          esac
           case "$requested" in
             yes) echo "viewport_review=populated" >> "$GITHUB_OUTPUT" ;;
             empty) echo "viewport_review=empty" >> "$GITHUB_OUTPUT" ;;
@@ -116,13 +116,18 @@ jobs:
           bun install --frozen-lockfile
           bunx playwright install --with-deps "$FOLIO_ARTICLE_BROWSER"
       - name: Observe public reference drawer without publishing source captures
-        if: matrix.fixture == 'populated' && steps.review_request.outputs.reference_review == 'drawer-footer'
+        if: >-
+          matrix.fixture == 'populated' &&
+          (steps.review_request.outputs.reference_review == 'drawer-footer' ||
+          steps.review_request.outputs.reference_review == 'drawer-link')
         working-directory: harness
+        env:
+          PUBLIC_REFERENCE_SCENARIO: ${{ steps.review_request.outputs.reference_review }}
         shell: bash
         run: |
           target=tests/browser/reference-drawer-observation.mjs
           cp "../application/$target" ./
-          bun ./reference-drawer-observation.mjs
+          bun ./reference-drawer-observation.mjs "$PUBLIC_REFERENCE_SCENARIO"
       - name: Prepare the browser scenario and source receipt
         shell: bash
         run: |

@@ -6,6 +6,12 @@ import { chromium } from "@playwright/test";
 const reference = new URL(
   "https://bu.cnies.org/posts/graduate-entrance/english/vocabulary/english-vocabulary-memory/"
 );
+const linkScenario = process.argv[2] === "drawer-link";
+const knownPublicPaths = [
+  "/posts/graduate-entrance/english/vocabulary/english-vocabulary-error-log/",
+  "/posts/graduate-entrance/english/grammar-translation/translation-method/",
+  "/",
+];
 const drawerSelector = "#starlight__sidebar";
 const contentSelector = ".main-frame";
 const menuOptions = [
@@ -37,9 +43,85 @@ async function visibleControl(page, options) {
   return null;
 }
 
+async function findPublicDrawerLink(page) {
+  const selector = `${drawerSelector} a[href]:not([download])`;
+  const links = page.locator(selector).filter({ visible: true });
+  const candidates = await links.evaluateAll((anchors, paths) => {
+    return anchors.flatMap((anchor, index) => {
+      if (!URL.canParse(anchor.href)) return [];
+      const url = new URL(anchor.href);
+      const allowed =
+        url.origin === location.origin &&
+        !url.username &&
+        !url.password &&
+        !url.search &&
+        !url.hash &&
+        paths.includes(url.pathname);
+      return allowed ? [{ index, pathname: url.pathname }] : [];
+    });
+  }, knownPublicPaths);
+  for (const pathname of knownPublicPaths) {
+    const matches = candidates.filter(candidate => candidate.pathname === pathname);
+    if (matches.length === 1) return { link: links.nth(matches[0].index), pathname };
+  }
+  return null;
+}
+
+async function observeDrawerNewTab(page, capture, isReference, documentStatuses) {
+  const selected = await findPublicDrawerLink(page);
+  await capture("new-tab-ready");
+  if (!selected) return { status: "public_link_not_observed" };
+
+  const destination = new URL(selected.pathname, reference);
+  const sourceUrl = page.url();
+  let popup;
+  let destinationStatus = null;
+  let destinationFrame = null;
+  let errorName = null;
+  try {
+    await Promise.all([
+      page
+        .context()
+        .waitForEvent("page", { timeout: 8000 })
+        .then(tab => {
+          popup = tab;
+        }),
+      selected.link.click({ modifiers: ["ControlOrMeta"] }),
+    ]);
+    await popup.waitForURL(destination.href, { waitUntil: "domcontentloaded", timeout: 8000 });
+    destinationStatus = documentStatuses.get(destination.pathname) ?? null;
+    if (destinationStatus >= 200 && destinationStatus < 300) {
+      const heading = popup.locator("main h1, .main-frame h1").filter({ visible: true }).first();
+      await heading.waitFor({ state: "visible" });
+      destinationFrame = await captureFrame(popup);
+    }
+  } catch (error) {
+    errorName = error.name;
+  } finally {
+    if (popup) await popup.close();
+  }
+  await page.bringToFront();
+  const sourceRetained = () => isReference() && page.url() === sourceUrl;
+  if (sourceRetained()) {
+    await capture("new-tab-returned");
+    await page.keyboard.press("Escape");
+    if (sourceRetained()) await capture("new-tab-escape");
+  }
+  return {
+    status: destinationFrame ? "observed" : "destination_unverified",
+    destination: destination.pathname,
+    destinationStatus,
+    sameSourceRoute: sourceRetained(),
+    popupOpened: Boolean(popup),
+    destinationFrame,
+    errorName,
+  };
+}
+
 const viewport = { width: 320, height: 844 };
 const observations = [];
 const blockedRequests = {};
+const documentStatuses = new Map();
 async function captureFrame(page) {
   const bytes = await page.screenshot({ animations: "disabled", timeout: 8000 });
   return {
@@ -71,7 +153,17 @@ try {
     const request = route.request();
     const target = new URL(request.url());
     const kind = request.resourceType();
-    if (request.method() !== "GET" || target.origin !== reference.origin || kind === "media") {
+    const publicDocument =
+      kind !== "document" ||
+      (!target.search &&
+        (target.pathname === reference.pathname ||
+          (linkScenario && knownPublicPaths.includes(target.pathname))));
+    if (
+      request.method() !== "GET" ||
+      target.origin !== reference.origin ||
+      kind === "media" ||
+      !publicDocument
+    ) {
       blockedRequests[kind] = (blockedRequests[kind] ?? 0) + 1;
       return route.abort("blockedbyclient");
     }
@@ -87,6 +179,7 @@ try {
       blockedRequests.redirect = (blockedRequests.redirect ?? 0) + 1;
       return route.abort("blockedbyclient");
     }
+    if (kind === "document") documentStatuses.set(target.pathname, response.status());
     return route.fulfill({ response });
   });
   const page = await context.newPage();
@@ -182,6 +275,20 @@ try {
           sameRoute: isReference(),
           footerDiscovered: Boolean(selectors.footer),
         };
+        if (linkScenario && result.sameRoute) {
+          step = "new-tab";
+          await menu.focus();
+          await page.keyboard.press("Enter");
+          try {
+            await page.waitForFunction(selection => {
+              const button = document.querySelectorAll(selection.selector)[selection.index];
+              return button?.getAttribute("aria-expanded") === "true";
+            }, selectors.menu);
+            result.newTab = await observeDrawerNewTab(page, capture, isReference, documentStatuses);
+          } catch (error) {
+            result.newTab = { status: "incomplete", error: error.name };
+          }
+        }
       } else {
         result = { status: "open_state_unverified" };
       }
@@ -224,6 +331,7 @@ await writeFile(
       engine: "chromium",
       browserVersion,
       requestedViewport: viewport,
+      scenario: linkScenario ? "drawer-link" : "drawer-footer",
       captures: "ephemeral; only dimensions and hashes are exported",
       startedBy: "manual commit trailer",
       blockedRequests,
