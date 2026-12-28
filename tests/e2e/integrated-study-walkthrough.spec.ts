@@ -240,4 +240,24 @@ test("F-013 category disclosure retains article links", async ({ page }, info) =
   await main.getByRole("link", { name: "Reading samples", exact: true }).click();
   await expect(page).toHaveURL(url => url.pathname === "/categories/fixtures/reading/");
   await expect(main.getByRole("heading", { level: 1, name: "Reading samples" })).toBeVisible();
+
+  const empty = await page.goto("/categories/fixtures/empty-sample/");
+  expect(empty?.status()).toBe(200);
+  await expect(main.getByRole("heading", { level: 1, name: "Empty sample" })).toBeVisible();
+  await expect(main.locator(".folio-cat-total")).toHaveText("0 pages");
+  const emptyArticles = main.locator(".folio-cat-leaf");
+  await expect(emptyArticles.getByRole("heading", { name: "All pages" })).toBeVisible();
+  await expect(emptyArticles.getByRole("link")).toHaveCount(0);
+  await expect(branches).toHaveCount(0);
+  await expect(expand).toHaveCount(0);
+  await expect(collapse).toHaveCount(0);
+  const fitsEmptyPage = await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth);
+  expect(fitsEmptyPage).toBe(true);
+  await capture(page, info, "INTEGRATED-STUDY", "categories-empty-direct", { fullPage: false });
+
+  await main.getByRole("navigation", { name: "Breadcrumb" })
+    .getByRole("link", { name: "Synthetic samples", exact: true }).click();
+  await expect(page).toHaveURL(url => url.pathname === "/categories/fixtures/");
+  await expect(main.getByRole("heading", { level: 1, name: "Synthetic samples" })).toBeVisible();
+  await expect(main.getByRole("link", { name: "Empty sample", exact: true })).toHaveCount(0);
 });

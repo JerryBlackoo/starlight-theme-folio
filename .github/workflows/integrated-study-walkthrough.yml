@@ -138,6 +138,7 @@ jobs:
             "categories-collapsed": "/categories/fixtures/",
             "categories-expanded": "/categories/fixtures/",
             "categories-reloaded": "/categories/fixtures/",
+            "categories-empty-direct": "/categories/fixtures/empty-sample/",
           };
           const tests = path.join(out, "tests");
           const captures = new Map();
@@ -184,7 +185,8 @@ jobs:
           }
 
           const categoryPhases = [
-            "categories-initial", "categories-expanded", "categories-collapsed", "categories-reloaded"
+            "categories-initial", "categories-expanded", "categories-collapsed", "categories-reloaded",
+            "categories-empty-direct"
           ];
           for (const [project, profile] of Object.entries(profiles)) {
             const scale = Math.min(320 / profile.width, 300 / profile.height);
@@ -197,7 +199,7 @@ jobs:
               return {input, left: index % 2 * width, top: Math.floor(index / 2) * height};
             }));
             const jpeg = await sharp({
-              create: {width: width * 2, height: height * 2, channels: 3, background: "#ffffff"}
+              create: {width: width * 2, height: height * Math.ceil(categoryPhases.length / 2), channels: 3, background: "#ffffff"}
             }).composite(panels).jpeg({quality: 68}).toBuffer();
             const preview = "category-review-" + project + ".jpg";
             fs.writeFileSync(path.join(out, preview), jpeg);
