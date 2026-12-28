@@ -234,4 +234,5 @@ await writeFile(
     2
   ) + "\n"
 );
-console.log("Reference drawer observation: " + JSON.stringify({ result, observations }));
+const evidence = JSON.stringify({ result, observations });
+process.stdout.write(`Reference drawer observation: ${evidence}\n`);

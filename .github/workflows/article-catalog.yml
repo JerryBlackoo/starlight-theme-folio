@@ -121,11 +121,6 @@ jobs:
         shell: bash
         run: |
           target=tests/browser/reference-drawer-observation.mjs
-          (
-            cd ../application
-            bunx prettier "$target" > "$RUNNER_TEMP/reference-drawer-format.mjs"
-            diff -u "$target" "$RUNNER_TEMP/reference-drawer-format.mjs" || test "$?" -eq 1
-          )
           cp "../application/$target" ./
           bun ./reference-drawer-observation.mjs
       - name: Prepare the browser scenario and source receipt
