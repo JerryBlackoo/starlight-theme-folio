@@ -230,6 +230,6 @@ test("F-013 category disclosure retains article links", async ({ page }, info) =
   await page.reload();
   await verify(true, "categories-reloaded");
   await branches.locator('a[href="/fixtures/reading"]').click();
-  await expect(page).toHaveURL(url => url.pathname === "/fixtures/reading/");
+  await expect(page).toHaveURL(url => url.pathname === "/fixtures/reading");
   await expect(page.getByRole("heading", { level: 1, name: "Reading sample" })).toBeVisible();
 });
