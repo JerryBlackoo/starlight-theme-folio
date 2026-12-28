@@ -115,6 +115,7 @@ jobs:
           import {createHash} from "node:crypto";
 
           const out = process.env.INTEGRATION_REPORT;
+          const {default: sharp} = await import("sharp");
           const source = JSON.parse(fs.readFileSync(path.join(out, "source.json"), "utf8"));
           const profiles = {
             "desktop-light": {width: 1440, height: 900, theme: "gray"},
@@ -179,6 +180,29 @@ jobs:
                               captures: selected}, null, 2) + "\n");
             console.log("Verified " + selected.length + " original " + surface + " screenshots across four browser profiles.");
           }
+
+          const categoryPhases = [
+            "categories-initial", "categories-collapsed", "categories-expanded", "categories-reloaded"
+          ];
+          for (const [project, profile] of Object.entries(profiles)) {
+            const scale = Math.min(320 / profile.width, 300 / profile.height);
+            const width = Math.round(profile.width * scale);
+            const height = Math.round(profile.height * scale);
+            const panels = await Promise.all(categoryPhases.map(async (phase, index) => {
+              const capture = captures.get(project + "/" + phase);
+              const original = path.join(tests, capture.screenshot);
+              const input = await sharp(original).resize(width, height, {fit: "fill"}).png().toBuffer();
+              return {input, left: index % 2 * width, top: Math.floor(index / 2) * height};
+            }));
+            const jpeg = await sharp({
+              create: {width: width * 2, height: height * 2, channels: 3, background: "#ffffff"}
+            }).composite(panels).jpeg({quality: 68}).toBuffer();
+            const preview = "category-review-" + project + ".jpg";
+            fs.writeFileSync(path.join(out, preview), jpeg);
+            if (jpeg.length <= 48 * 1024) {
+              console.log("Synthetic category preview " + project + " " + jpeg.toString("base64"));
+            }
+          }
           NODE
       - name: Preserve compact original synthetic captures and test receipts
         if: always()
@@ -190,6 +214,7 @@ jobs:
             ${{ env.INTEGRATION_REPORT }}/results.json
             ${{ env.INTEGRATION_REPORT }}/tag-capture-matrix.json
             ${{ env.INTEGRATION_REPORT }}/category-capture-matrix.json
+            ${{ env.INTEGRATION_REPORT }}/category-review-*.jpg
             ${{ env.INTEGRATION_REPORT }}/reference-tag-observation.json
             ${{ env.INTEGRATION_REPORT }}/reference-archive-observation.json
             ${{ env.INTEGRATION_REPORT }}/reference-category-observation.json

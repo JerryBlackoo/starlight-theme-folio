@@ -212,8 +212,8 @@ test("F-013 category disclosure retains article links", async ({ page }, info) =
       }))
     );
     expect(paths).toEqual([
-      { path: "/fixtures/reading/", inClosedGroup: !open },
-      { path: "/fixtures/practice/", inClosedGroup: !open },
+      { path: "/fixtures/reading", inClosedGroup: !open },
+      { path: "/fixtures/practice", inClosedGroup: !open },
     ]);
     const fits = await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth);
     expect(fits).toBe(true);
@@ -229,4 +229,7 @@ test("F-013 category disclosure retains article links", async ({ page }, info) =
   await verify(true, "categories-expanded");
   await page.reload();
   await verify(true, "categories-reloaded");
+  await branches.locator('a[href="/fixtures/reading"]').click();
+  await expect(page).toHaveURL(url => url.pathname === "/fixtures/reading/");
+  await expect(page.getByRole("heading", { level: 1, name: "Reading sample" })).toBeVisible();
 });
