@@ -1,0 +1,1411 @@
+import { createHash } from "node:crypto";
+import { readFile, writeFile } from "node:fs/promises";
+import path from "node:path";
+import { chromium } from "@playwright/test";
+
+const index = new URL("https://bu.cnies.org/tags/");
+const home = new URL("/", index);
+const archive = new URL("/archives/", index);
+const posts = new URL("/posts/", index);
+const graduate = new URL("/categories/graduate-entrance/", index);
+const graduateAlias = new URL(graduate.href.slice(0, -1));
+const computerCategory = new URL("408/", graduate);
+const disclosedArticlePath = "/posts/graduate-entrance/408/2027-sprint/408-one-page-summary/";
+const disclosedArticle = new URL(disclosedArticlePath, index);
+const disclosedArticleAlias = new URL(disclosedArticle.href.slice(0, -1));
+const allowedDisclosedArticle = [disclosedArticle.href, disclosedArticleAlias.href];
+const mindmapCategory = new URL("mindmap/", computerCategory);
+const mindmapCategoryAlias = new URL(mindmapCategory.href.slice(0, -1));
+const allowedMindmapParents = [mindmapCategory.href, mindmapCategoryAlias.href];
+const organizationCategory = new URL("computer-organization/", mindmapCategory);
+const archiveDark = process.argv[2] === "archives-dark";
+const archiveUndated = process.argv[2] === "archives-undated";
+const observeArchives = process.argv[2] === "archives" || archiveDark || archiveUndated;
+const observePosts = process.argv[2] === "posts";
+const categoryDark = process.argv[2] === "category-dark";
+const deepDark = process.argv[2] === "category-deep-dark";
+const observeCategoryDeep = process.argv[2] === "category-deep" || deepDark;
+const categoryArticle = process.argv[2] === "category-article";
+const observeCategory = process.argv[2] === "category" || categoryDark || categoryArticle;
+const detail = new URL("线性代数/", index);
+const article = new URL(
+  "/posts/graduate-entrance/math/2027-quick-review/06-linear-algebra/",
+  index
+);
+const articleAlias = new URL(article.href.slice(0, -1));
+const allowedArticles = [article.href, articleAlias.href];
+const detailAlias = new URL(detail.href.slice(0, -1));
+const indexAlias = new URL(index.href.slice(0, -1));
+const allowedDetails = [detail.href, detailAlias.href];
+const alternate = new URL("高等数学/", index);
+const alternateAlias = new URL(alternate.href.slice(0, -1));
+const allowedAlternates = [alternate.href, alternateAlias.href];
+const knownTagDetails = [...allowedDetails, ...allowedAlternates];
+const allowedIndexes = [index.href, indexAlias.href];
+const canonicalDestinations = new Map([
+  [detailAlias.href, detail.href],
+  [alternateAlias.href, alternate.href],
+  [indexAlias.href, index.href],
+  [articleAlias.href, article.href],
+  [graduateAlias.href, graduate.href],
+  [mindmapCategoryAlias.href, mindmapCategory.href],
+  [disclosedArticleAlias.href, disclosedArticle.href],
+]);
+const tagDocumentPaths = [
+  home.pathname,
+  index.pathname,
+  indexAlias.pathname,
+  detail.pathname,
+  detailAlias.pathname,
+  alternate.pathname,
+  alternateAlias.pathname,
+  article.pathname,
+  articleAlias.pathname,
+];
+const categoryDocumentPaths = [computerCategory.pathname];
+if (categoryArticle) {
+  categoryDocumentPaths.push(disclosedArticle.pathname, disclosedArticleAlias.pathname);
+}
+const documentPaths = new Set(
+  [
+    observeCategory ? categoryDocumentPaths : null,
+    observeCategoryDeep
+      ? [mindmapCategory.pathname, mindmapCategoryAlias.pathname, organizationCategory.pathname]
+      : null,
+    observePosts ? [posts.pathname, graduate.pathname, graduateAlias.pathname] : null,
+    observeArchives ? [archive.pathname, article.pathname, articleAlias.pathname] : null,
+  ].find(Boolean) ?? tagDocumentPaths
+);
+const tagLinks = "main a[href]:not([download])";
+const viewport = { width: 390, height: 844 };
+
+async function capture(page, phase, selectedUrls = allowedDetails) {
+  const measurements = await page.evaluate(
+    ({ indexPath, detailUrls, selectedUrls }) => {
+      const main = document.querySelector("main");
+      const indexPage = location.pathname === indexPath;
+      const detailPage = detailUrls.includes(location.href);
+      const links =
+        indexPage || detailPage ? Array.from(main?.querySelectorAll("a[href]") ?? []) : [];
+      const paths = links
+        .filter(anchor => anchor.origin === location.origin)
+        .map(anchor => anchor.pathname);
+      const selected = links.find(anchor => selectedUrls.includes(anchor.href));
+      const detailHeading = detailPage ? main?.querySelector("h1") : null;
+      const label = indexPage ? selected?.textContent : detailHeading?.parentElement?.textContent;
+      const badge = indexPage ? label?.match(/(\d+)\s*(?:篇)?\s*$/) : label?.match(/(\d+)\s*篇/);
+      const theme = document.documentElement.getAttribute("data-theme");
+      const countPaths = prefix => {
+        return new Set(paths.filter(p => p.startsWith(prefix) && p !== prefix)).size;
+      };
+      return {
+        viewportWidth: window.innerWidth,
+        viewportHeight: window.innerHeight,
+        documentWidth: document.documentElement.scrollWidth,
+        clientWidth: document.documentElement.clientWidth,
+        scrollY: Math.round(window.scrollY),
+        actualTheme: ["gray", "light", "dark", "cream", "green", "system"].includes(theme)
+          ? theme
+          : null,
+        darkPreference: window.matchMedia("(prefers-color-scheme: dark)").matches,
+        tagLinks: indexPage ? countPaths(indexPath) : null,
+        articleLinks: detailPage ? countPaths("/posts/") : null,
+        declaredCount: badge ? Number(badge[1]) : null,
+        selectedTagFocused: Boolean(selected && selected === document.activeElement),
+        selectedTagFocusVisible: Boolean(
+          selected && selected === document.activeElement && selected.matches(":focus-visible")
+        ),
+      };
+    },
+    { indexPath: index.pathname, detailUrls: knownTagDetails, selectedUrls }
+  );
+  const png = await page.screenshot({ animations: "disabled", timeout: 8000 });
+  const current = new URL(page.url());
+  const route =
+    current.origin === index.origin && documentPaths.has(current.pathname)
+      ? current.pathname
+      : null;
+  return {
+    phase,
+    route,
+    ...measurements,
+    frame: {
+      width: png.readUInt32BE(16),
+      height: png.readUInt32BE(20),
+      sha256: createHash("sha256").update(png).digest("hex"),
+    },
+  };
+}
+
+async function routeReadOnly(context, documentReceipts) {
+  await context.routeWebSocket("**/*", socket => socket.close());
+  await context.route("**/*", async route => {
+    const request = route.request();
+    const url = new URL(request.url());
+    const kind = request.resourceType();
+    const allowedDocument = kind !== "document" || (!url.search && documentPaths.has(url.pathname));
+    if (
+      request.method() !== "GET" ||
+      url.origin !== index.origin ||
+      url.username ||
+      url.password ||
+      kind === "media" ||
+      !allowedDocument
+    ) {
+      return route.abort("blockedbyclient");
+    }
+
+    let response;
+    try {
+      response = await route.fetch({ maxRedirects: 0, timeout: 10000 });
+    } catch {
+      return route.abort("failed");
+    }
+    if (kind === "document") {
+      documentReceipts.push({ route: url.pathname, status: response.status() });
+    }
+    const location = response.headers().location;
+    if (response.status() >= 300 && response.status() < 400 && location) {
+      const canonical = canonicalDestinations.get(url.href);
+      const isCanonicalRedirect =
+        kind === "document" &&
+        canonical &&
+        URL.canParse(location, url) &&
+        new URL(location, url).href === canonical;
+      if (!isCanonicalRedirect) return route.abort("blockedbyclient");
+      // Chromium may skip route handlers after HTTP redirects. Start a fresh request instead.
+      return route.fulfill({
+        status: 200,
+        contentType: "text/html; charset=utf-8",
+        headers: { refresh: `0; url=${canonical}`, "cache-control": "no-store" },
+        body: "",
+      });
+    }
+    return route.fulfill({ response });
+  });
+}
+
+async function visibleDarkChoice(page) {
+  const options = { name: "深色", exact: true };
+  const candidates = [
+    page.getByRole("radio", options),
+    page.getByRole("button", options),
+    page.getByRole("option", options),
+    page.getByText("深色", { exact: true }),
+  ];
+  for (const candidate of candidates) {
+    const visible = candidate.filter({ visible: true });
+    if ((await visible.count()) === 1) return visible;
+  }
+  return null;
+}
+
+async function associatedPaletteTrigger(page) {
+  const selector = ':is(button, [role="button"])';
+  const candidates = page.locator(selector).filter({ visible: true });
+  const matches = await candidates.evaluateAll(controls => {
+    const attributes = [
+      "commandfor",
+      "aria-controls",
+      "popovertarget",
+      "data-target",
+      "data-dialog-target",
+      "data-modal-target",
+      "data-bs-target",
+      "data-open-dialog",
+    ];
+    return controls.flatMap(control => {
+      for (const attribute of attributes) {
+        const value = control.getAttribute(attribute);
+        if (!value || /\s/.test(value)) continue;
+        if (attribute === "commandfor" && control.getAttribute("command") !== "show-modal") {
+          continue;
+        }
+        const popoverAction = control.getAttribute("popovertargetaction");
+        if (attribute === "popovertarget" && popoverAction === "hide") continue;
+        const id = value.startsWith("#") ? value.slice(1) : value;
+        const target = document.getElementById(id);
+        const text = target?.textContent ?? "";
+        const isPalette = ["外观与阅读设置", "背景色", "深色"].every(label => text.includes(label));
+        if (isPalette) return [{ attribute, value: CSS.escape(value) }];
+      }
+      return [];
+    });
+  });
+  if (matches.length === 0) {
+    const disclosure = page
+      .locator("details")
+      .filter({ hasText: "外观与阅读设置" })
+      .filter({ hasText: "背景色" })
+      .locator(":scope > summary")
+      .filter({ visible: true });
+    return (await disclosure.count()) === 1 ? disclosure : null;
+  }
+  if (matches.length !== 1) return null;
+  const match = matches[0];
+  const trigger = page
+    .locator(`${selector}[${match.attribute}="${match.value}"]`)
+    .filter({ visible: true });
+  return (await trigger.count()) === 1 ? trigger : null;
+}
+
+async function selectDarkTheme(page) {
+  let choice = await visibleDarkChoice(page);
+  if (!choice) {
+    const paletteNames = [
+      "调色盘",
+      "打开调色盘",
+      "外观与阅读设置",
+      "阅读设置",
+      "打开阅读设置",
+      "外观设置",
+      "主题设置",
+      "切换主题",
+      "Theme",
+      "Theme settings",
+      "Appearance and reading settings",
+    ];
+    const name = new RegExp("^(?:" + paletteNames.join("|") + ")$", "i");
+    const currentThemeName = /^外观与阅读设置（当前主题：(灰色|绿色|米色|深色)）$/;
+    const named = page
+      .getByRole("button", { name })
+      .or(page.getByRole("button", { name: currentThemeName }))
+      .filter({ visible: true });
+    const trigger = (await named.count()) === 1 ? named : await associatedPaletteTrigger(page);
+    if (!trigger) return "palette_not_observed";
+    await trigger.click();
+    choice = await visibleDarkChoice(page);
+  }
+  if (!choice) return "dark_choice_not_observed";
+  await choice.click();
+  try {
+    await page.waitForFunction(() => document.documentElement.dataset.theme === "dark");
+  } catch {
+    return "theme_change_unverified";
+  }
+  await page.keyboard.press("Escape");
+  return "dark_selected";
+}
+
+async function publicPaletteSignals(page) {
+  return page.evaluate(() => {
+    const labelPattern = /调色|主题|外观|阅读|设置|背景|palette|appearance|theme|settings|layout/i;
+    const plainLabel = /^[\p{L}\p{N} ()（）·—/：_-]{1,36}$/u;
+    const plainId = /^[a-z][a-z0-9_-]{0,31}$/i;
+    const labels = new Set();
+    const controlIds = new Set();
+    let visibleTopControls = 0;
+    const controls = document.querySelectorAll('button, summary, [role="button"]');
+    for (const control of controls) {
+      const bounds = control.getBoundingClientRect();
+      if (
+        bounds.width <= 0 ||
+        bounds.height <= 0 ||
+        bounds.top < 0 ||
+        bounds.top > 120 ||
+        getComputedStyle(control).visibility !== "visible"
+      ) {
+        continue;
+      }
+      visibleTopControls++;
+      if (plainId.test(control.id)) controlIds.add(control.id);
+      for (const value of [control.getAttribute("aria-label"), control.getAttribute("title")]) {
+        if (value && labelPattern.test(value) && plainLabel.test(value)) labels.add(value);
+      }
+    }
+    const choices = document.querySelectorAll("button, label, [role=radio], [role=option], span");
+    const options = Array.from(choices).filter(element => element.textContent?.trim() === "深色");
+    const dialogs = new Set();
+    for (const option of options) {
+      const dialog = option.closest("dialog, [role=dialog]");
+      if (dialog?.id && plainId.test(dialog.id)) dialogs.add(dialog.id);
+    }
+    return {
+      nearTopLabels: [...labels].slice(0, 8),
+      nearTopControlIds: [...controlIds].slice(0, 12),
+      visibleTopControls,
+      associatedDialogIds: [...dialogs].slice(0, 2),
+      darkOptions: options.length,
+      visibleDarkOptions: options.filter(element => {
+        const style = getComputedStyle(element);
+        return element.getClientRects().length && style.visibility === "visible";
+      }).length,
+      darkInsidePopover: options.some(element => element.closest("[popover]")),
+      darkInsideDetails: options.some(element => element.closest("details")),
+      darkInsideDialog: options.some(element => element.closest("dialog, [role=dialog]")),
+    };
+  });
+}
+
+async function selectDarkForMobile(page) {
+  const attempts = [];
+  const missing = status => ["palette_not_observed", "dark_choice_not_observed"].includes(status);
+  const tryPalette = async surface => {
+    const width = await page.evaluate(() => window.innerWidth);
+    const status = await selectDarkTheme(page);
+    const attempt = { surface, width, status };
+    if (surface === "home" && missing(status)) attempt.signals = await publicPaletteSignals(page);
+    attempts.push(attempt);
+    return status;
+  };
+
+  let selected = await tryPalette("tag-index");
+  if (!missing(selected)) return { status: selected, attempts };
+
+  let openedHome = false;
+  try {
+    await page.keyboard.press("Escape");
+    await page.setViewportSize({ width: 1440, height: 900 });
+    selected = await tryPalette("tag-index");
+    if (missing(selected)) {
+      openedHome = true;
+      const response = await page.goto(home.href, {
+        waitUntil: "domcontentloaded",
+        timeout: 15000,
+      });
+      if (response?.ok() && page.url() === home.href) {
+        selected = await tryPalette("home");
+      } else {
+        selected = "home_unavailable";
+      }
+    }
+  } finally {
+    await page.setViewportSize(viewport);
+    if (openedHome) {
+      await page.goto(index.href, { waitUntil: "domcontentloaded", timeout: 15000 });
+    }
+  }
+  if (selected === "dark_selected") {
+    try {
+      await page.waitForFunction(() => document.documentElement.dataset.theme === "dark");
+    } catch {
+      selected = "dark_not_retained_at_mobile_index";
+    }
+  }
+  return { status: selected, attempts };
+}
+
+async function focusPredecessor(page) {
+  return page.locator(tagLinks).evaluateAll((anchors, targets) => {
+    const tabbable = anchors.filter(anchor => {
+      return (
+        anchor.tabIndex >= 0 &&
+        anchor.getClientRects().length > 0 &&
+        getComputedStyle(anchor).visibility === "visible" &&
+        !anchor.closest("[inert]")
+      );
+    });
+    const candidates = anchors.filter(anchor => targets.includes(anchor.href));
+    const matches = candidates.filter(anchor => tabbable.includes(anchor));
+    if (matches.length !== 1) {
+      return { candidates: candidates.length, matches: matches.length, positioned: false };
+    }
+    const previous = tabbable[tabbable.indexOf(matches[0]) - 1];
+    previous?.focus();
+    return {
+      candidates: candidates.length,
+      matches: matches.length,
+      positioned: Boolean(previous && previous === document.activeElement),
+    };
+  }, allowedDetails);
+}
+
+async function waitForDetail(page) {
+  await page.waitForURL(url => allowedDetails.includes(url.href), {
+    waitUntil: "domcontentloaded",
+  });
+  const heading = page.locator("main").getByRole("heading", { level: 1, name: /线性代数/ });
+  await heading.waitFor();
+}
+
+async function observeDetailReturnLink(page) {
+  const frames = [];
+  let step = "reopen_tag";
+  try {
+    const control = await focusPredecessor(page);
+    if (!control.positioned) return { status: "tag_predecessor_unavailable" };
+    await page.keyboard.press("Tab");
+    const tagFocused = await page.evaluate(hrefs => {
+      return hrefs.includes(document.activeElement?.href);
+    }, allowedDetails);
+    if (!tagFocused) return { status: "tag_not_focused" };
+    await page.keyboard.press("Enter");
+    await waitForDetail(page);
+
+    step = "find_return_link";
+    const changeTag = page
+      .locator("main")
+      .getByRole("link", { name: "换个标签", exact: true })
+      .filter({ visible: true });
+    if ((await changeTag.count()) !== 1) return { status: "return_link_not_observed" };
+    const knownIndex = await changeTag.evaluate((link, hrefs) => {
+      return hrefs.includes(link.href) && !link.hasAttribute("download");
+    }, allowedIndexes);
+    if (!knownIndex) return { status: "return_destination_unverified" };
+
+    step = "focus_return_link";
+    const prepared = await page.locator("main a[href]").evaluateAll(anchors => {
+      const first = anchors.find(link => {
+        return (
+          link.origin === location.origin &&
+          link.pathname.startsWith("/posts/") &&
+          link.tabIndex >= 0 &&
+          link.getClientRects().length > 0 &&
+          getComputedStyle(link).visibility === "visible" &&
+          !link.closest("[inert]")
+        );
+      });
+      first?.focus();
+      return Boolean(first && first === document.activeElement);
+    });
+    if (!prepared) return { status: "article_link_not_focused" };
+    await page.keyboard.press("Shift+Tab");
+    const focus = await changeTag.evaluate((link, hrefs) => {
+      return {
+        active: link === document.activeElement && hrefs.includes(link.href),
+        focusVisible: link.matches(":focus-visible"),
+      };
+    }, allowedIndexes);
+    if (!focus.active) return { status: "return_link_not_focused", focus };
+    frames.push(await capture(page, "detail_return_focused"));
+
+    step = "return_via_link";
+    await page.keyboard.press("Enter");
+    await page.waitForURL(index.href, { waitUntil: "domcontentloaded" });
+    await page.locator("main").waitFor();
+    frames.push(await capture(page, "returned_via_link"));
+
+    step = "back_to_detail";
+    await page.goBack({ waitUntil: "domcontentloaded" });
+    await waitForDetail(page);
+    frames.push(await capture(page, "detail_by_history"));
+    return { status: "observed", focus, frames };
+  } catch (error) {
+    return { status: "incomplete", step, error: error.name, frames };
+  }
+}
+
+async function observeTagArticle(page) {
+  const frames = [];
+  let step = "known_article";
+  try {
+    await waitForDetail(page);
+    const changeTag = page
+      .locator("main")
+      .getByRole("link", { name: "换个标签", exact: true })
+      .filter({ visible: true });
+    if ((await changeTag.count()) !== 1) return { status: "tag_return_link_not_observed" };
+    const knownIndex = await changeTag.evaluate((link, hrefs) => {
+      return hrefs.includes(link.href);
+    }, allowedIndexes);
+    if (!knownIndex) return { status: "tag_return_destination_unverified" };
+
+    step = "article_tab_focus";
+    await changeTag.focus();
+    await page.keyboard.press("Tab");
+    const focus = await page.evaluate(hrefs => {
+      const link = document.activeElement;
+      return {
+        active: link?.matches("main a[href]:not([download])") && hrefs.includes(link.href),
+        focusVisible: link?.matches(":focus-visible") ?? false,
+      };
+    }, allowedArticles);
+    if (!focus.active) return { status: "known_article_not_focused", focus };
+    frames.push(await capture(page, "article_focused"));
+
+    step = "open_article";
+    await page.keyboard.press("Enter");
+    await page.waitForURL(article.href, { waitUntil: "domcontentloaded" });
+    const heading = page.locator("main").getByRole("heading", {
+      level: 1,
+      name: /线性代数核心公式与解题方法/,
+    });
+    await heading.waitFor();
+    frames.push(await capture(page, "article_open"));
+
+    step = "back_to_tag";
+    await page.goBack({ waitUntil: "domcontentloaded" });
+    await waitForDetail(page);
+    frames.push(await capture(page, "tag_after_article"));
+    return { status: "observed", focus, frames };
+  } catch (error) {
+    return { status: "incomplete", step, error: error.name, frames };
+  }
+}
+
+async function observeSelectionControls(page) {
+  const main = page.locator("main");
+  const visibleCount = selector => main.locator(selector).filter({ visible: true }).count();
+  const [multiple, checkboxes, toggles, searches] = await Promise.all([
+    visibleCount("select[multiple], [aria-multiselectable=true]"),
+    visibleCount('input[type="checkbox"], [role="checkbox"]'),
+    visibleCount("button[aria-pressed], [role=button][aria-pressed]"),
+    visibleCount('input[type="search"], [role="searchbox"]'),
+  ]);
+  return { multiple, checkboxes, toggles, searches };
+}
+
+async function publicArticlePaths(page) {
+  return page.locator("main a[href]:not([download])").evaluateAll(links => {
+    const paths = links
+      .filter(link => link.origin === location.origin && link.pathname.startsWith("/posts/"))
+      .map(link => link.pathname);
+    return [...new Set(paths)].sort();
+  });
+}
+
+async function observeAlternateTag(page) {
+  const frames = [];
+  let step = "primary_membership";
+  try {
+    const primary = await publicArticlePaths(page);
+    if (!primary.length) return { status: "primary_articles_unavailable" };
+    step = "return_to_index";
+    const changeTag = page
+      .locator("main")
+      .getByRole("link", { name: "换个标签", exact: true })
+      .filter({ visible: true });
+    if ((await changeTag.count()) !== 1) return { status: "alternate_return_link_unavailable" };
+    const knownIndex = await changeTag.evaluate(
+      (link, hrefs) => hrefs.includes(link.href) && !link.hasAttribute("download"),
+      allowedIndexes
+    );
+    if (!knownIndex) return { status: "alternate_return_destination_unverified" };
+    await changeTag.press("Enter");
+    await page.waitForURL(index.href, { waitUntil: "domcontentloaded" });
+    await page.locator("main").waitFor();
+    const indexControls = await observeSelectionControls(page);
+    frames.push(await capture(page, "alternate_index", allowedAlternates));
+
+    step = "open_alternate";
+    const tag = page
+      .locator("main")
+      .getByRole("link", { name: /^高等数学\s*\d+\s*(?:篇)?$/ })
+      .filter({ visible: true });
+    if ((await tag.count()) !== 1) {
+      return { status: "alternate_tag_unavailable", indexControls, frames };
+    }
+    const knownAlternate = await tag.evaluate(
+      (link, hrefs) => hrefs.includes(link.href) && !link.hasAttribute("download"),
+      allowedAlternates
+    );
+    if (!knownAlternate) {
+      return { status: "alternate_destination_unverified", indexControls, frames };
+    }
+    await tag.press("Enter");
+    await page.waitForURL(alternate.href, { waitUntil: "domcontentloaded" });
+    await page
+      .locator("main")
+      .getByRole("heading", { level: 1, name: /高等数学/ })
+      .waitFor();
+    const alternateArticles = await publicArticlePaths(page);
+    const detailControls = await observeSelectionControls(page);
+    frames.push(await capture(page, "alternate_detail", allowedAlternates));
+
+    step = "history_to_index";
+    await page.goBack({ waitUntil: "domcontentloaded" });
+    await page.waitForURL(index.href, { waitUntil: "domcontentloaded" });
+    await page.locator("main").waitFor();
+    frames.push(await capture(page, "index_after_alternate", allowedAlternates));
+
+    step = "history_to_primary";
+    await page.goBack({ waitUntil: "domcontentloaded" });
+    await waitForDetail(page);
+    const restored = await publicArticlePaths(page);
+    frames.push(await capture(page, "primary_after_alternate"));
+
+    const alternateSet = new Set(alternateArticles);
+    const common = primary.filter(route => alternateSet.has(route)).length;
+    return {
+      status: alternateArticles.length ? "observed" : "alternate_articles_unavailable",
+      indexControls,
+      detailControls,
+      memberships: {
+        primary: primary.length,
+        alternate: alternateArticles.length,
+        common,
+        primaryRestored:
+          restored.length === primary.length && primary.every((route, i) => route === restored[i]),
+      },
+      frames,
+    };
+  } catch (error) {
+    return { status: "incomplete", step, error: error.name, frames };
+  }
+}
+
+async function observeTag(browser, colorScheme) {
+  const context = await browser.newContext({
+    viewport,
+    deviceScaleFactor: 1,
+    isMobile: true,
+    hasTouch: true,
+    locale: "zh-CN",
+    colorScheme,
+    reducedMotion: "reduce",
+    serviceWorkers: "block",
+    acceptDownloads: false,
+  });
+  const frames = [];
+  const documentReceipts = [];
+  let step = "open_index";
+  let themeSelection = "default";
+  let paletteAttempts = [];
+  try {
+    await routeReadOnly(context, documentReceipts);
+    const page = await context.newPage();
+    page.setDefaultTimeout(8000);
+    const response = await page.goto(index.href, { waitUntil: "domcontentloaded", timeout: 15000 });
+    if (!response?.ok() || page.url() !== index.href) {
+      return { colorScheme, status: "index_unavailable", httpStatus: response?.status() ?? null };
+    }
+    if (colorScheme === "dark") {
+      try {
+        const selected = await selectDarkForMobile(page);
+        themeSelection = selected.status;
+        paletteAttempts = selected.attempts;
+      } catch (error) {
+        themeSelection = error.name;
+      }
+    }
+    frames.push(await capture(page, "index"));
+
+    step = "tab_to_tag";
+    const control = await focusPredecessor(page);
+    if (!control.positioned) {
+      return {
+        colorScheme,
+        themeSelection,
+        status: "tag_predecessor_unavailable",
+        control,
+        frames,
+      };
+    }
+    await page.keyboard.press("Tab");
+    const focused = await capture(page, "tag_focused");
+    frames.push(focused);
+    if (!focused.selectedTagFocused) {
+      return { colorScheme, themeSelection, status: "tag_not_focused", frames };
+    }
+
+    step = "open_detail";
+    await page.keyboard.press("Enter");
+    await waitForDetail(page);
+    frames.push(await capture(page, "detail"));
+
+    step = "reload_detail";
+    const reloaded = await page.reload({ waitUntil: "domcontentloaded" });
+    await waitForDetail(page);
+    if (!reloaded?.ok()) {
+      return { colorScheme, themeSelection, status: "reload_unverified", frames };
+    }
+    frames.push(await capture(page, "detail_reloaded"));
+
+    step = "return_to_index";
+    await page.goBack({ waitUntil: "domcontentloaded" });
+    await page.waitForURL(index.href, { waitUntil: "domcontentloaded" });
+    await page.locator("main").waitFor();
+    frames.push(await capture(page, "returned"));
+    const returnLink = await observeDetailReturnLink(page);
+    const articlePath = returnLink.status === "observed" ? await observeTagArticle(page) : null;
+    const alternateTag =
+      articlePath?.status === "observed" ? await observeAlternateTag(page) : null;
+    return {
+      colorScheme,
+      themeSelection,
+      status: "observed",
+      paletteAttempts,
+      frames,
+      documentReceipts,
+      returnLink,
+      articlePath,
+      alternateTag,
+    };
+  } catch (error) {
+    return { colorScheme, themeSelection, status: "incomplete", step, error: error.name, frames };
+  } finally {
+    await context.close();
+  }
+}
+
+async function captureArchive(page, phase, expectedArticle) {
+  const observation = await capture(page, phase, allowedArticles);
+  const archiveMetrics = await page.evaluate(
+    ({ archivePath, articleUrls }) => {
+      if (location.pathname !== archivePath) return null;
+      const main = document.querySelector("main");
+      const links = Array.from(main?.querySelectorAll("a[href]:not([download])") ?? []);
+      const articlePaths = new Set(
+        links
+          .filter(link => link.origin === location.origin && link.pathname.startsWith("/posts/"))
+          .map(link => link.pathname)
+      );
+      const selected = links.filter(link => articleUrls.includes(link.href));
+      const groups = [];
+      let currentGroup = null;
+      for (const element of main?.querySelectorAll("h2, a[href]:not([download])") ?? []) {
+        if (element.matches("h2")) {
+          const label = element.textContent.trim();
+          const match = label.match(/^(20\d{2}|未标注(?:日期)?|未注明日期)\s*(\d+)\s*篇$/);
+          currentGroup = match
+            ? {
+                year: /^\d{4}$/.test(match[1]) ? Number(match[1]) : null,
+                count: Number(match[2]),
+                paths: new Set(),
+              }
+            : null;
+          if (currentGroup) groups.push(currentGroup);
+        } else if (
+          currentGroup &&
+          element.origin === location.origin &&
+          element.pathname.startsWith("/posts/")
+        ) {
+          currentGroup.paths.add(element.pathname);
+        }
+      }
+      const measuredGroups = groups.map(({ year, count, paths }) => ({
+        year,
+        count,
+        linkedArticlePaths: paths.size,
+      }));
+      const declaration = Array.from(main?.querySelectorAll("p") ?? [], p => p.textContent.trim())
+        .map(text => text.match(/^(\d+)\s*篇[，,]/))
+        .find(Boolean);
+      return {
+        yearGroups: measuredGroups.filter(group => group.year !== null),
+        undatedGroups: measuredGroups.filter(group => group.year === null),
+        articlePaths: articlePaths.size,
+        declaredTotal: declaration ? Number(declaration[1]) : null,
+        selectedCount: selected.length,
+        selectedFocused: selected.some(link => link === document.activeElement),
+        selectedFocusVisible: selected.some(
+          link => link === document.activeElement && link.matches(":focus-visible")
+        ),
+      };
+    },
+    { archivePath: archive.pathname, articleUrls: allowedArticles }
+  );
+  return { ...observation, archiveMetrics, expectedArticle };
+}
+
+function newViewportContext(browser, dimensions) {
+  const mobile = dimensions.width <= 390;
+  return browser.newContext({
+    viewport: dimensions,
+    deviceScaleFactor: 1,
+    isMobile: mobile,
+    hasTouch: mobile,
+    locale: "zh-CN",
+    colorScheme: "light",
+    reducedMotion: "reduce",
+    serviceWorkers: "block",
+    acceptDownloads: false,
+  });
+}
+
+async function captureUndatedArchive(page, heading, phase) {
+  await heading.scrollIntoViewIfNeeded();
+  const frame = await capture(page, phase);
+  const list = await heading.evaluate(element => {
+    const main = element.closest("main");
+    const follow = (a, b) =>
+      Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+    const next = Array.from(main.querySelectorAll("h2")).find(candidate =>
+      follow(element, candidate)
+    );
+    const itemSelector = 'li, [role="listitem"]';
+    const anchorSelector = "a[href]:not([download])";
+    const roleLinkSelector = '[role="link"]';
+    const linkSelector = `${anchorSelector}, ${roleLinkSelector}`;
+    const rows = Array.from(main.querySelectorAll(itemSelector)).filter(
+      row =>
+        follow(element, row) && (!next || follow(row, next)) && !row.querySelector(itemSelector)
+    );
+    const rowsWith = selector =>
+      rows.filter(row => row.closest(selector) || row.querySelector(selector)).length;
+    const hasArticleHref = row => {
+      const anchors = Array.from(row.querySelectorAll(anchorSelector));
+      const wrappingLink = row.closest(anchorSelector);
+      if (wrappingLink) anchors.push(wrappingLink);
+      return anchors.some(
+        link => link.origin === location.origin && link.pathname.startsWith("/posts/")
+      );
+    };
+    const declaration = element.textContent.match(/(\d+)\s*篇/);
+    return {
+      declared: declaration ? Number(declaration[1]) : null,
+      leafRows: rows.length,
+      linkedRows: rowsWith(linkSelector),
+      rowsWithAnchor: rowsWith(anchorSelector),
+      rowsWithLinkRole: rowsWith(roleLinkSelector),
+      rowsWithArticleHref: rows.filter(hasArticleHref).length,
+      rowsWithButtons: rows.filter(row => row.querySelector("button")).length,
+    };
+  });
+  return { ...frame, undatedList: list };
+}
+
+async function observeArchive(browser, dimensions) {
+  const context = await newViewportContext(browser, dimensions);
+  const frames = [];
+  const documentReceipts = [];
+  let step = "open_archive";
+  let paletteSelection;
+  try {
+    await routeReadOnly(context, documentReceipts);
+    const page = await context.newPage();
+    page.setDefaultTimeout(8000);
+    const response = await page.goto(archive.href, {
+      waitUntil: "domcontentloaded",
+      timeout: 15000,
+    });
+    if (!response?.ok() || page.url() !== archive.href) {
+      return { status: "archive_unavailable", dimensions, httpStatus: response?.status() ?? null };
+    }
+    const main = page.locator("main");
+    const heading = main.getByRole("heading", { level: 1, name: "归档", exact: true });
+    await heading.waitFor();
+    if (archiveUndated) {
+      const undated = main.getByRole("heading", {
+        level: 2,
+        name: /^(未标注(?:日期)?|未注明日期)\s*\d+\s*篇$/,
+      });
+      step = "open_undated_archive";
+      await undated.waitFor();
+      frames.push(await captureUndatedArchive(page, undated, "archive_undated"));
+      step = "reload_undated_archive";
+      const reloaded = await page.reload({ waitUntil: "domcontentloaded" });
+      await undated.waitFor();
+      frames.push(await captureUndatedArchive(page, undated, "archive_undated_reloaded"));
+      return {
+        status: reloaded?.ok() ? "observed" : "reload_unverified",
+        dimensions,
+        frames,
+        documentReceipts,
+      };
+    }
+    if (archiveDark) {
+      step = "select_archive_dark_palette";
+      paletteSelection = await selectDarkTheme(page);
+      if (paletteSelection !== "dark_selected") {
+        return {
+          status: "dark_palette_unverified",
+          dimensions,
+          paletteSelection,
+          documentReceipts,
+        };
+      }
+    }
+    frames.push(await captureArchive(page, "archive_initial", false));
+
+    step = "open_archived_article";
+    const link = main
+      .getByRole("link", { name: /线性代数核心公式与解题方法/ })
+      .filter({ visible: true });
+    if ((await link.count()) !== 1) {
+      return { status: "archive_link_not_observed", dimensions, frames };
+    }
+    const verified = await link.evaluate(
+      (element, hrefs) => hrefs.includes(element.href) && !element.hasAttribute("download"),
+      allowedArticles
+    );
+    if (!verified) return { status: "archive_link_unverified", dimensions, frames };
+    await link.focus();
+    frames.push(await captureArchive(page, "archive_article_focused", false));
+    await link.press("Enter");
+    await page.waitForURL(article.href, { waitUntil: "domcontentloaded" });
+    await main.getByRole("heading", { level: 1, name: /线性代数核心公式与解题方法/ }).waitFor();
+    frames.push(await captureArchive(page, "archive_article_open", true));
+
+    step = "return_to_archive";
+    await page.goBack({ waitUntil: "domcontentloaded" });
+    await page.waitForURL(archive.href, { waitUntil: "domcontentloaded" });
+    await heading.waitFor();
+    frames.push(await captureArchive(page, "archive_returned", false));
+
+    step = "reload_archive";
+    const reloaded = await page.reload({ waitUntil: "domcontentloaded" });
+    await heading.waitFor();
+    frames.push(await captureArchive(page, "archive_reloaded", false));
+    let status = reloaded?.ok() ? "observed" : "reload_unverified";
+    if (archiveDark && frames.some(frame => frame.actualTheme !== "dark")) {
+      status = "dark_palette_not_preserved";
+    }
+    return { status, dimensions, paletteSelection, frames, documentReceipts };
+  } catch (error) {
+    return {
+      status: "incomplete",
+      dimensions,
+      step,
+      error: error.name,
+      paletteSelection,
+      frames,
+      documentReceipts,
+    };
+  } finally {
+    await context.close();
+  }
+}
+
+async function capturePosts(page, phase) {
+  const frame = await capture(page, phase);
+  const metrics = await page.evaluate(
+    ({ hub, category }) => {
+      const main = document.querySelector("main");
+      const links = Array.from(main?.querySelectorAll("a[href]:not([download])") ?? []);
+      const localPaths = links.filter(link => link.origin === location.origin);
+      const pathsWithPrefix = prefix =>
+        new Set(localPaths.map(link => link.pathname).filter(path => path.startsWith(prefix))).size;
+      const selected = localPaths.find(link => category.includes(link.href));
+      const controls = main?.querySelectorAll('a[href], button, [role="button"]') ?? [];
+      const paginationSignals = Array.from(controls).filter(control => {
+        const label = (control.getAttribute("aria-label") || control.textContent).trim();
+        const rel = (control.getAttribute("rel") || "").split(/\s+/);
+        const paginationName = /^(上一页|下一页|上一页面|下一页面|previous page|next page)$/i;
+        return (
+          control.getClientRects().length > 0 &&
+          getComputedStyle(control).visibility === "visible" &&
+          (paginationName.test(label) || rel.includes("next") || rel.includes("prev"))
+        );
+      }).length;
+      const hubText =
+        location.pathname === hub
+          ? Array.from(main?.querySelectorAll("p") ?? [], p => p.textContent.trim())
+              .map(text => text.match(/^(\d+)\s*篇按分类/))
+              .find(Boolean)
+          : null;
+      const graduateBadge = selected?.textContent.match(/(\d+)\s*篇/);
+      return {
+        categoryPaths: pathsWithPrefix("/categories/"),
+        articlePaths: pathsWithPrefix("/posts/"),
+        paginationSignals,
+        declaredHubArticles: hubText ? Number(hubText[1]) : null,
+        declaredGraduateArticles: graduateBadge ? Number(graduateBadge[1]) : null,
+        graduateFocused: Boolean(selected && selected === document.activeElement),
+        graduateFocusVisible: Boolean(
+          selected && selected === document.activeElement && selected.matches(":focus-visible")
+        ),
+      };
+    },
+    { hub: posts.pathname, category: [graduate.href, graduateAlias.href] }
+  );
+  return { ...frame, metrics };
+}
+
+async function observePostsHub(browser, dimensions) {
+  const context = await newViewportContext(browser, dimensions);
+  const frames = [];
+  const documentReceipts = [];
+  let step = "open_posts";
+  try {
+    await routeReadOnly(context, documentReceipts);
+    const page = await context.newPage();
+    page.setDefaultTimeout(8000);
+    const response = await page.goto(posts.href, {
+      waitUntil: "domcontentloaded",
+      timeout: 15000,
+    });
+    if (!response?.ok() || page.url() !== posts.href) {
+      return { status: "posts_unavailable", dimensions, httpStatus: response?.status() ?? null };
+    }
+    const main = page.locator("main");
+    const categories = main.getByRole("heading", { name: "全部学科与专栏分类", exact: true });
+    await categories.waitFor();
+    frames.push(await capturePosts(page, "posts_initial"));
+
+    step = "open_graduate_category";
+    const link = main.getByRole("link", { name: /硕士研究生招生考试/ }).filter({ visible: true });
+    if ((await link.count()) !== 1) {
+      return { status: "category_link_not_observed", dimensions, frames };
+    }
+    const verified = await link.evaluate(
+      (element, hrefs) => hrefs.includes(element.href) && !element.hasAttribute("download"),
+      [graduate.href, graduateAlias.href]
+    );
+    if (!verified) return { status: "category_link_unverified", dimensions, frames };
+    await link.focus();
+    frames.push(await capturePosts(page, "posts_category_focused"));
+    await link.press("Enter");
+    await page.waitForURL(graduate.href, { waitUntil: "domcontentloaded" });
+    const heading = main.getByRole("heading", { level: 1, name: /硕士研究生招生考试/ });
+    await heading.waitFor();
+    frames.push(await capturePosts(page, "posts_category_open"));
+
+    step = "return_to_posts";
+    await page.goBack({ waitUntil: "domcontentloaded" });
+    await page.waitForURL(posts.href, { waitUntil: "domcontentloaded" });
+    await categories.waitFor();
+    frames.push(await capturePosts(page, "posts_returned"));
+
+    step = "reload_posts";
+    const reloaded = await page.reload({ waitUntil: "domcontentloaded" });
+    await categories.waitFor();
+    frames.push(await capturePosts(page, "posts_reloaded"));
+    return {
+      status: reloaded?.ok() ? "observed" : "reload_unverified",
+      dimensions,
+      frames,
+      documentReceipts,
+    };
+  } catch (error) {
+    return { status: "incomplete", dimensions, step, error: error.name, frames, documentReceipts };
+  } finally {
+    await context.close();
+  }
+}
+
+async function captureCategory(page, phase) {
+  const frame = await capture(page, phase);
+  const categoryMetrics = await page.evaluate(() => {
+    const main = document.querySelector("main");
+    const links = Array.from(main.querySelectorAll("a[href]:not([download])")).filter(
+      link => link.origin === location.origin && link.pathname.startsWith("/posts/")
+    );
+    const paths = new Set(links.map(link => link.pathname));
+    const visible = links.filter(
+      link => link.getClientRects().length && getComputedStyle(link).visibility === "visible"
+    );
+    const isInClosedDetails = link => {
+      let details = link.closest("details");
+      while (details) {
+        const summary = Array.from(details.children).find(child => child.tagName === "SUMMARY");
+        if (!details.open && !summary?.contains(link)) return true;
+        details = details.parentElement?.closest("details");
+      }
+      return false;
+    };
+    const closedLinks = links.filter(isInClosedDetails);
+    const openLinks = links.filter(link => !isInClosedDetails(link));
+    const visibilityOptions = { visibilityProperty: true };
+    const visibleLinks = openLinks.filter(link => link.checkVisibility(visibilityOptions));
+    const pathsInClosedDetails = new Set(closedLinks.map(link => link.pathname));
+    const browserVisiblePaths = new Set(visibleLinks.map(link => link.pathname));
+    const declared = document.title.match(/(\d+)\s*篇/);
+    return {
+      declaredArticles: declared ? Number(declared[1]) : null,
+      articlePaths: paths.size,
+      repeatedArticlePathOccurrences: links.length - paths.size,
+      renderedArticlePaths: new Set(visible.map(link => link.pathname)).size,
+      articlePathsInClosedDetails: pathsInClosedDetails.size,
+      browserVisibleArticlePathsOutsideClosedDetails: browserVisiblePaths.size,
+      openDetails: main.querySelectorAll("details[open]").length,
+    };
+  });
+  return { ...frame, categoryMetrics };
+}
+
+async function inspectDisclosedArticle(target) {
+  return target.evaluateAll((links, allowed) => {
+    const matching = links.filter(link => allowed.includes(link.href));
+    return matching.map(link => {
+      const details = link.closest("details");
+      const closed = link.closest("details:not([open])");
+      const summary = closed?.querySelector(":scope > summary");
+      return {
+        inDisclosure: Boolean(details),
+        inClosedContent: Boolean(closed && !summary?.contains(link)),
+        visible: link.checkVisibility({ visibilityProperty: true }),
+        focused: document.activeElement === link,
+        focusVisible: link.matches(":focus-visible"),
+      };
+    });
+  }, allowedDisclosedArticle);
+}
+
+async function openDisclosedArticle(page, target, frames) {
+  const visible = target.filter({ visible: true });
+  const open = await inspectDisclosedArticle(target);
+  if (open.length !== 1 || open[0].inClosedContent || !open[0].visible) {
+    return { status: "disclosed_article_unverified", open };
+  }
+  await visible.focus();
+  const focused = await inspectDisclosedArticle(target);
+  if (!focused[0]?.focused) return { status: "article_focus_unverified", open, focused };
+  frames.push(await captureCategory(page, "category_article_focused"));
+
+  await page.keyboard.press("Enter");
+  await page.waitForURL(disclosedArticle.href, { waitUntil: "domcontentloaded" });
+  await page.locator("main h1").first().waitFor();
+  frames.push(await capture(page, "category_article_opened"));
+
+  await page.goBack({ waitUntil: "domcontentloaded" });
+  await page.waitForURL(computerCategory.href, { waitUntil: "domcontentloaded" });
+  await page.locator("main h1").first().waitFor();
+  frames.push(await captureCategory(page, "category_article_back"));
+  const back = await inspectDisclosedArticle(target);
+  return { status: "observed", open, focused, back };
+}
+
+async function observeCategoryDisclosure(browser, dimensions) {
+  const context = await newViewportContext(browser, dimensions);
+  const frames = [];
+  const documentReceipts = [];
+  let step = "open_category";
+  let paletteSelection;
+  try {
+    await routeReadOnly(context, documentReceipts);
+    const page = await context.newPage();
+    page.setDefaultTimeout(8000);
+    const response = await page.goto(computerCategory.href, {
+      waitUntil: "domcontentloaded",
+      timeout: 15000,
+    });
+    if (!response?.ok() || page.url() !== computerCategory.href) {
+      return {
+        status: "category_unavailable",
+        dimensions,
+        httpStatus: response?.status() ?? null,
+        documentReceipts,
+      };
+    }
+    const main = page.locator("main");
+    const heading = main.getByRole("heading", { level: 1, name: "计算机408", exact: true });
+    await heading.waitFor();
+    if (categoryDark) {
+      step = "select_category_dark_palette";
+      paletteSelection = await selectDarkTheme(page);
+      if (paletteSelection !== "dark_selected") {
+        return {
+          status: "dark_palette_unverified",
+          dimensions,
+          paletteSelection,
+          documentReceipts,
+        };
+      }
+    }
+    const expand = main.getByRole("button", { name: "展开全部分类", exact: true });
+    const collapse = main.getByRole("button", { name: /^(收起|折叠)全部分类$/ });
+    await expand.waitFor();
+    frames.push(await captureCategory(page, "category_initial"));
+    const target = main.locator('details a[href*="/408-one-page-summary"]');
+    let initial;
+    if (categoryArticle) {
+      initial = await inspectDisclosedArticle(target);
+      if (initial.length !== 1 || !initial[0].inClosedContent) {
+        return { status: "initial_disclosure_unverified", dimensions, initial, frames };
+      }
+    }
+
+    step = "expand_category";
+    await expand.focus();
+    await expand.press("Enter");
+    await collapse.waitFor();
+    frames.push(await captureCategory(page, "category_expanded"));
+
+    if (categoryArticle) {
+      step = "follow_disclosed_article";
+      const result = await openDisclosedArticle(page, target, frames);
+      const articleLoaded = documentReceipts.some(
+        receipt => receipt.route === disclosedArticle.pathname && receipt.status === 200
+      );
+      let status = result.status;
+      if (status === "observed" && !articleLoaded) status = "article_response_unverified";
+      return { ...result, status, dimensions, initial, frames, documentReceipts };
+    }
+
+    step = "collapse_category";
+    await collapse.click();
+    await expand.waitFor();
+    frames.push(await captureCategory(page, "category_collapsed"));
+
+    step = "reload_category";
+    const reloaded = await page.reload({ waitUntil: "domcontentloaded" });
+    await heading.waitFor();
+    await expand.waitFor();
+    frames.push(await captureCategory(page, "category_reloaded"));
+    let status = reloaded?.ok() ? "observed" : "reload_unverified";
+    if (categoryDark && frames.some(frame => frame.actualTheme !== "dark")) {
+      status = "dark_palette_not_preserved";
+    }
+    return { status, dimensions, paletteSelection, frames, documentReceipts };
+  } catch (error) {
+    return { status: "incomplete", dimensions, step, error: error.name, frames, documentReceipts };
+  } finally {
+    await context.close();
+  }
+}
+
+async function observeDeepCategory(browser, dimensions) {
+  const context = await newViewportContext(browser, dimensions);
+  const frames = [];
+  const documentReceipts = [];
+  let step = "open_deep_category";
+  let parentSignals;
+  let paletteSelection = "default_palette";
+  try {
+    await routeReadOnly(context, documentReceipts);
+    const page = await context.newPage();
+    page.setDefaultTimeout(8000);
+    const direct = await page.goto(organizationCategory.href, {
+      waitUntil: "domcontentloaded",
+      timeout: 15000,
+    });
+    if (!direct?.ok() || page.url() !== organizationCategory.href) {
+      return { status: "deep_category_unavailable", dimensions, documentReceipts };
+    }
+
+    const main = page.locator("main");
+    const leafHeading = main.getByRole("heading", {
+      level: 1,
+      name: "计算机组成原理",
+      exact: true,
+    });
+    const parentHeading = main.getByRole("heading", { level: 1, name: "思维导图", exact: true });
+    await leafHeading.waitFor();
+    if (deepDark) {
+      step = "select_deep_category_dark_palette";
+      paletteSelection = await selectDarkTheme(page);
+      if (paletteSelection !== "dark_selected") {
+        return {
+          status: "dark_palette_unverified",
+          dimensions,
+          paletteSelection,
+          documentReceipts,
+        };
+      }
+    }
+    frames.push(await captureCategory(page, "deep_direct"));
+
+    step = "reload_deep_category";
+    const reloaded = await page.reload({ waitUntil: "domcontentloaded" });
+    await leafHeading.waitFor();
+    frames.push(await captureCategory(page, "deep_reloaded"));
+    if (!reloaded?.ok()) {
+      return { status: "reload_unverified", dimensions, frames, documentReceipts };
+    }
+
+    step = "follow_parent_breadcrumb";
+    const parentLinks = page.getByRole("link", { name: "思维导图", exact: true }).filter({
+      visible: true,
+    });
+    const candidates = await parentLinks.evaluateAll(
+      (links, allowed) =>
+        links.map(link => ({
+          allowed: allowed.includes(link.href),
+          navigation: Boolean(link.closest('nav, [role="navigation"]')),
+        })),
+      allowedMindmapParents
+    );
+    const matches = candidates
+      .map((candidate, index) => ({ ...candidate, index }))
+      .filter(candidate => candidate.allowed);
+    const navigationMatches = matches.filter(candidate => candidate.navigation);
+    const target = navigationMatches.length === 1 ? navigationMatches : matches;
+    parentSignals = {
+      visibleNameMatches: candidates.length,
+      allowedTargetMatches: matches.length,
+      navigationTargetMatches: navigationMatches.length,
+    };
+    if (target.length !== 1) {
+      return {
+        status: "parent_link_unverified",
+        dimensions,
+        parentSignals,
+        frames,
+        documentReceipts,
+      };
+    }
+    await parentLinks.nth(target[0].index).click();
+    await page.waitForURL(url => allowedMindmapParents.includes(url.href), {
+      waitUntil: "domcontentloaded",
+    });
+    await parentHeading.waitFor();
+    frames.push(await captureCategory(page, "deep_parent"));
+
+    step = "return_to_deep_category";
+    await page.goBack({ waitUntil: "domcontentloaded" });
+    await page.waitForURL(organizationCategory.href, { waitUntil: "domcontentloaded" });
+    await leafHeading.waitFor();
+    frames.push(await captureCategory(page, "deep_back"));
+
+    const darkRetained = !deepDark || frames.every(frame => frame.actualTheme === "dark");
+    return {
+      status: darkRetained ? "observed" : "dark_palette_not_preserved",
+      dimensions,
+      paletteSelection,
+      parentSignals,
+      frames,
+      documentReceipts,
+    };
+  } catch (error) {
+    return {
+      status: "incomplete",
+      dimensions,
+      step,
+      error: error.name,
+      parentSignals,
+      frames,
+      documentReceipts,
+    };
+  } finally {
+    await context.close();
+  }
+}
+
+const browser = await chromium.launch();
+const browserVersion = browser.version();
+const evidence = [];
+try {
+  if (observeArchives || observePosts || observeCategory || observeCategoryDeep) {
+    const observe = observeCategoryDeep
+      ? observeDeepCategory
+      : observeCategory
+        ? observeCategoryDisclosure
+        : observePosts
+          ? observePostsHub
+          : observeArchive;
+    for (const dimensions of [viewport, { width: 1440, height: 900 }]) {
+      evidence.push(await observe(browser, dimensions));
+    }
+  } else {
+    for (const colorScheme of ["light", "dark"]) {
+      evidence.push(await observeTag(browser, colorScheme));
+    }
+  }
+} finally {
+  await browser.close();
+}
+
+const sourceHash = createHash("sha256")
+  .update(await readFile(new URL(import.meta.url)))
+  .digest("hex");
+const surfaces = [
+  { enabled: categoryArticle, name: "category-article", source: computerCategory },
+  { enabled: observeCategory, name: "category", source: computerCategory },
+  { enabled: observeCategoryDeep, name: "category-deep", source: organizationCategory },
+  { enabled: observePosts, name: "posts", source: posts },
+  { enabled: observeArchives, name: "archive", source: archive },
+];
+const { name: surface, source } = surfaces.find(candidate => candidate.enabled) ?? {
+  name: "tag",
+  source: index,
+};
+const filename = `reference-${surface}-observation.json`;
+await writeFile(
+  path.join(process.env.INTEGRATION_REPORT, filename),
+  JSON.stringify(
+    {
+      source: source.href,
+      tagRoute: detail.pathname,
+      alternateTagRoute: alternate.pathname,
+      publicPaletteFallback: home.href,
+      tagLinkAlias: detailAlias.pathname,
+      tagIndexAlias: indexAlias.pathname,
+      articleRoute: categoryArticle ? disclosedArticle.pathname : article.pathname,
+      canonicalRedirect: "only verified alias; fresh browser navigation",
+      candidateCommit: process.env.FOLIO_REFERENCE_TAG_COMMIT,
+      probeSha256: sourceHash,
+      browser: "chromium",
+      browserVersion,
+      requestedViewport: viewport,
+      requestedPalette: archiveDark || categoryDark || deepDark ? "dark" : undefined,
+      archiveScenario: archiveUndated ? "undated" : undefined,
+      captures: "ephemeral; only dimensions and hashes are exported",
+      evidence,
+    },
+    null,
+    2
+  ) + "\n"
+);
+const label = `Reference ${surface} observation: `;
+process.stdout.write(label + JSON.stringify(evidence) + "\n");

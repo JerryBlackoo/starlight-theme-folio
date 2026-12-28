@@ -10,9 +10,13 @@ import {
 
 import { learningReaderAppearance } from "./src/config/learning-reader-appearance.mjs";
 
-// The hosted browser variant exercises empty indices without changing the original fixture documents.
+const applicationOnlyPaths = ["posts", "mistakes"];
+const includeAssignmentFixtures = process.env.FOLIO_CATEGORY_ASSIGNMENT_FIXTURE === "1";
+const assignmentFixturePaths = includeAssignmentFixtures ? ["others", "unassigned-fixture"] : [];
 const catalog =
-  process.env.FOLIO_ARTICLE_FIXTURE === "empty" ? { contentPrefix: "empty-catalog-fixture" } : true;
+  process.env.FOLIO_ARTICLE_FIXTURE === "empty"
+    ? { contentPrefix: "empty-catalog-fixture" }
+    : { skipTopLevel: [...applicationOnlyPaths, "depth-fixture", ...assignmentFixturePaths] };
 
 export default defineConfig({
   site: "https://learning.example.invalid",
@@ -37,10 +41,59 @@ export default defineConfig({
           tags: catalog,
           mindmap: true,
           categories: {
-            tree: [{ path: "fixtures", name: "Synthetic samples" }],
+            defaultOpen: false,
+            tree: [
+              {
+                path: "fixtures",
+                name: "Synthetic samples",
+                children: [
+                  { path: "reading", name: "Reading samples" },
+                  { path: "practice", name: "Practice samples" },
+                  { path: "empty-sample", name: "Empty sample" },
+                ],
+              },
+              {
+                path: "depth-fixture",
+                name: "Nested samples",
+                children: [
+                  {
+                    path: "level-two",
+                    name: "Research collection",
+                    children: [
+                      {
+                        path: "level-three",
+                        name: "Notes collection",
+                        children: [{ path: "level-four", name: "Leaf collection" }],
+                      },
+                    ],
+                  },
+                ],
+              },
+              ...(includeAssignmentFixtures
+                ? [
+                    { path: "others", name: "Other study notes" },
+                    {
+                      path: "topic-review",
+                      name: "Topic review",
+                      children: [
+                        {
+                          path: "first",
+                          name: "First topic",
+                          additionalDocs: ["fixtures/reading"],
+                        },
+                        {
+                          path: "second",
+                          name: "Second topic",
+                          additionalDocs: ["fixtures/reading"],
+                        },
+                      ],
+                    },
+                  ]
+                : []),
+            ],
             // Keep application-owned article and mistake views outside document categories.
-            skipTopLevel: ["posts", "mistakes"],
-            onUncategorized: "error",
+            skipTopLevel: applicationOnlyPaths,
+            onUncategorized: includeAssignmentFixtures ? "off" : "error",
           },
           nav: learningHeaderLinks,
           footer: {

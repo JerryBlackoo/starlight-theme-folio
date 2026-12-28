@@ -14,7 +14,7 @@ import {
   collectDuplicateTransitionNames,
   getTopLevelCategories,
   isAncestorOrSelf,
-  resolveCategoryFromId,
+  resolveCategoryPathsFromId,
   resolveCategoryName,
   slugifySegment,
 } from "../lib/categories.js";
@@ -25,11 +25,8 @@ const localeCtx = resolveLocaleFromAstro(Astro.locals, Astro.url, folioConfig.si
 const lang = localeCtx.lang;
 const labels = getFolioLabels(lang);
 
-const rawBasePath = catConfig ? catConfig.basePath : "/categories";
-const basePath = localizePath(rawBasePath, localeCtx, folioConfig.site, baseUrl).replace(
-  /\/+$/,
-  ""
-);
+const basePath = (catConfig ? catConfig.basePath : "/categories").replace(/\/+$/, "");
+const siteHref = (path: string) => localizePath(path, localeCtx, folioConfig.site, baseUrl);
 const contentPrefix = catConfig ? catConfig.contentPrefix : "";
 const skip = new Set(catConfig ? catConfig.skipTopLevel : []);
 const tree = catConfig ? catConfig.tree : [];
@@ -51,65 +48,57 @@ const pubTime = (raw?: Date | string): number => {
   return Number.isFinite(t) ? t : 0;
 };
 
-const allDocs = ((await getCollection("docs")) as CategoryDoc[])
-  .filter(entry => {
+const categorizedDocs = ((await getCollection("docs")) as CategoryDoc[])
+  .flatMap(entry => {
     const data = entry.data;
-    if (data.draft === true || data.unlisted === true || data.template === "splash") return false;
+    if (data.draft === true || data.unlisted === true || data.template === "splash") return [];
     const { locale, strippedId } = resolveLocaleFromDocId(entry.id, folioConfig.site);
-    if (locale.code !== localeCtx.code) return false;
-    if (!strippedId || strippedId === "index") return false;
-    if (contentPrefix && !strippedId.startsWith(`${contentPrefix}/`)) return false;
+    if (locale.code !== localeCtx.code) return [];
+    if (!strippedId || strippedId === "index") return [];
+    if (contentPrefix && !strippedId.startsWith(`${contentPrefix}/`)) return [];
     const first = strippedId.split("/")[0] ?? "";
-    if (skip.has(first)) return false;
-    return true;
+    if (skip.has(first)) return [];
+    const categoryPaths = resolveCategoryPathsFromId(tree, strippedId, contentPrefix);
+    return categoryPaths.length > 0 ? [{ entry, categoryPaths }] : [];
   })
-  .sort((a, b) => pubTime(b.data.pubDatetime) - pubTime(a.data.pubDatetime));
+  .sort((a, b) => pubTime(b.entry.data.pubDatetime) - pubTime(a.entry.data.pubDatetime));
 
 const topCats = getTopLevelCategories(tree);
+const countInCategory = (path: string) =>
+  categorizedDocs.filter(({ categoryPaths }) =>
+    categoryPaths.some(categoryPath => isAncestorOrSelf(path, categoryPath))
+  );
+
 const cards = topCats
   .map(cat => {
-    const matching = allDocs.filter(doc => {
-      const { strippedId } = resolveLocaleFromDocId(doc.id, folioConfig.site);
-      return isAncestorOrSelf(
-        cat.path,
-        resolveCategoryFromId(tree, strippedId, contentPrefix).path
-      );
-    });
+    const matching = countInCategory(cat.path);
     const subcats = cat.children
       .map(child => {
         const subPath = `${cat.path}/${slugifySegment(child.path)}`;
-        const count = allDocs.filter(doc => {
-          const { strippedId } = resolveLocaleFromDocId(doc.id, folioConfig.site);
-          return isAncestorOrSelf(
-            subPath,
-            resolveCategoryFromId(tree, strippedId, contentPrefix).path
-          );
-        }).length;
+        const count = countInCategory(subPath).length;
         return {
           name: resolveCategoryName(child, lang),
-          href: `${basePath}/${subPath}`,
+          href: siteHref(`${basePath}/${subPath}`),
           count,
         };
       })
       .filter(s => s.count > 0);
 
+    const subcatsCountKey =
+      subcats.length === 1 ? "folio.categories.subcatsCountOne" : "folio.categories.subcatsCount";
+    const pagesCountKey =
+      matching.length === 1 ? "folio.categories.pagesCountOne" : "folio.categories.pagesCount";
     return {
       name: resolveCategoryName(cat, lang),
-      href: `${basePath}/${cat.path}`,
+      href: siteHref(`${basePath}/${cat.path}`),
       totalCount: matching.length,
       subcats,
-      posts: matching.map(doc => ({
-        href: `${baseUrl}/${doc.id.replace(/\/index$/, "")}`,
-        title: doc.data.title,
+      posts: matching.map(({ entry }) => ({
+        href: siteHref(`/${entry.id.replace(/\/index$/, "")}`),
+        title: entry.data.title,
       })),
-      subcatsCountLabel: labels["folio.categories.subcatsCount"].replace(
-        "{count}",
-        String(subcats.length)
-      ),
-      pagesCountLabel: labels["folio.categories.pagesCount"].replace(
-        "{count}",
-        String(matching.length)
-      ),
+      subcatsCountLabel: labels[subcatsCountKey].replace("{count}", String(subcats.length)),
+      pagesCountLabel: labels[pagesCountKey].replace("{count}", String(matching.length)),
     };
   })
   .filter(card => card.totalCount > 0);

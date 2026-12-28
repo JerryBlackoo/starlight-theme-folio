@@ -3,9 +3,24 @@ name: Integrated study walkthrough
 on:
   pull_request:
     paths:
+      - "astro.config.mjs"
+      - "packages/starlight-theme-folio/options.ts"
+      - "packages/starlight-theme-folio/index.ts"
+      - "packages/starlight-theme-folio/lib/categories.ts"
+      - "tests/category-index.test.ts"
+      - "tests/fixtures/category-route-collision.config.mjs"
+      - "packages/starlight-theme-folio/routes/categories-branch.astro"
+      - "packages/starlight-theme-folio/routes/categories-index.astro"
+      - "packages/starlight-theme-folio/i18n/en.ts"
+      - "packages/starlight-theme-folio/i18n/zh-cn.ts"
+      - "packages/starlight-theme-folio/components/CategorySubTree.astro"
+      - "packages/starlight-theme-folio/components/CategoryCard.astro"
       - "src/components/HomePage.astro"
       - "src/content/docs/fixtures/study-tools.md"
+      - "src/content/docs/depth-fixture/level-two/level-three/level-four/deep-note.md"
+      - "tests/fixtures/category-assignment/*.txt"
       - "tests/e2e/integrated-study-walkthrough.spec.ts"
+      - "tests/browser/reference-tag-observation.mjs"
       - ".github/workflows/integrated-study-walkthrough.yml"
 
 permissions:
@@ -19,10 +34,13 @@ jobs:
   walkthrough:
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    outputs:
+      review_artifact: ${{ steps.review_request.outputs.artifact }}
     defaults:
       run:
         working-directory: application
     env:
+      FOLIO_CATEGORY_ASSIGNMENT_FIXTURE: "1"
       INTEGRATION_REPORT: /tmp/folio-integrated-study-${{ github.run_id }}-${{ github.run_attempt }}
     steps:
       - uses: actions/checkout@v4
@@ -36,12 +54,29 @@ jobs:
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: "1.4.4"
+      - name: Read the original PNG review request
+        id: review_request
+        shell: bash
+        run: |
+          review="$(git show -s --format='%(trailers:key=Folio-Review-Category-PNG,valueonly)' HEAD)"
+          if [[ "$review" == disclosed-article ]]; then
+            echo "artifact=folio-integrated-study-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
+          fi
       - name: Build the exact original synthetic application
         shell: bash
         run: |
           mkdir "$INTEGRATION_REPORT"
           bun install --frozen-lockfile
           bun run format:check
+          bun test tests/category-index.test.ts
+          rejection="$INTEGRATION_REPORT/category-route-rejection.txt"
+          if bunx astro build --config tests/fixtures/category-route-collision.config.mjs >"$rejection" 2>&1; then
+            cat "$rejection"
+            exit 1
+          fi
+          grep -F 'Duplicate category route "exam-notes" from "Exam Notes" and "exam_notes".' "$rejection"
+          install -D -m 644 tests/fixtures/category-assignment/assigned-note.txt src/content/docs/others/assigned-note.md
+          install -D -m 644 tests/fixtures/category-assignment/unassigned-note.txt src/content/docs/unassigned-fixture/unassigned-note.md
           bun run lint
           bun run check
           bun run check:docs
@@ -57,6 +92,28 @@ jobs:
         run: |
           bun install --frozen-lockfile
           bunx playwright install --with-deps chromium
+      - name: Observe public keyboard navigation without publishing source captures
+        working-directory: harness
+        shell: bash
+        run: |
+          requested="$(git -C ../application show -s --format='%(trailers:key=Folio-Reference-Observation,valueonly)' HEAD)"
+          case "$requested" in
+            keyboard-tags) scenario=() ;;
+            keyboard-archives) scenario=(archives) ;;
+            keyboard-archives-dark) scenario=(archives-dark) ;;
+            keyboard-archives-undated) scenario=(archives-undated) ;;
+            keyboard-posts) scenario=(posts) ;;
+            keyboard-category) scenario=(category) ;;
+            keyboard-category-dark) scenario=(category-dark) ;;
+            keyboard-category-article) scenario=(category-article) ;;
+            keyboard-category-deep) scenario=(category-deep) ;;
+            keyboard-category-deep-dark) scenario=(category-deep-dark) ;;
+            *) exit 0 ;;
+          esac
+          FOLIO_REFERENCE_TAG_COMMIT="$(git -C ../application rev-parse HEAD)"
+          export FOLIO_REFERENCE_TAG_COMMIT
+          cp "../application/tests/browser/reference-tag-observation.mjs" ./
+          bun ./reference-tag-observation.mjs "${scenario[@]}"
       - name: Bind exact original scenario and source identities
         shell: bash
         run: |
@@ -75,16 +132,16 @@ jobs:
           const test="tests/e2e/integrated-study-walkthrough.spec.ts";
           const scenario=fs.readFileSync(path.join(app,test));
           fs.writeFileSync(path.join(harness,test),scenario);
-          const sourcePaths=["astro.config.mjs","src/components/HomePage.astro","src/content/docs/fixtures/study-tools.md","src/config/learning-reader-appearance.mjs","src/config/learning-navigation.mjs","src/components/PracticeSession.astro","src/content/docs/fixtures/reading.mdx","src/components/QuestionSearch.astro","src/components/QuestionNote.astro","src/lib/learning/storage.ts","src/content/docs/fixtures/catalog-dated.md","src/content/docs/fixtures/catalog-undated.md","packages/starlight-theme-folio/routes/tags-index.astro","packages/starlight-theme-folio/components/TagDetailView.astro","packages/starlight-theme-folio/components/PostRows.astro","packages/starlight-theme-folio/lib/tags.ts",test];
+          const sourcePaths=["tests/browser/reference-tag-observation.mjs","astro.config.mjs","packages/starlight-theme-folio/options.ts","packages/starlight-theme-folio/index.ts","packages/starlight-theme-folio/lib/categories.ts","tests/category-index.test.ts","tests/fixtures/category-route-collision.config.mjs","src/components/HomePage.astro","src/content/docs/fixtures/study-tools.md","src/config/learning-reader-appearance.mjs","src/config/learning-navigation.mjs","src/components/PracticeSession.astro","src/content/docs/fixtures/reading.mdx","src/components/QuestionSearch.astro","src/components/QuestionNote.astro","src/lib/learning/storage.ts","src/content/docs/fixtures/catalog-dated.md","src/content/docs/fixtures/catalog-undated.md","packages/starlight-theme-folio/routes/tags-index.astro","packages/starlight-theme-folio/components/TagDetailView.astro","packages/starlight-theme-folio/components/PostRows.astro","packages/starlight-theme-folio/lib/tags.ts","packages/starlight-theme-folio/routes/categories-branch.astro","packages/starlight-theme-folio/routes/categories-index.astro","packages/starlight-theme-folio/i18n/en.ts","packages/starlight-theme-folio/i18n/zh-cn.ts","packages/starlight-theme-folio/components/CategorySubTree.astro","packages/starlight-theme-folio/components/CategoryCard.astro","src/content/docs/fixtures/practice.mdx","src/content/docs/depth-fixture/level-two/level-three/level-four/deep-note.md","tests/fixtures/category-assignment/assigned-note.txt","tests/fixtures/category-assignment/unassigned-note.txt",test];
           const sourceHashes=Object.fromEntries(sourcePaths.map(p=>[p,sha(fs.readFileSync(path.join(app,p)))]));
           const tagProjects=["desktop-light","desktop-dark","mobile-light","mobile-dark"];
-          const config=`import base from ${JSON.stringify(pathToFileURL(path.join(harness,"playwright.config.ts")).href)};\nconst names=${JSON.stringify(tagProjects)};\nconst projects=base.projects.filter(p=>names.includes(p.name)).map(p=>p.name==="desktop-light"?p:{...p,grep:/F-014 tag index/});\nif(projects.length!==names.length) throw Error("Missing tag browser project");\nexport default {...base,projects,testDir:${JSON.stringify(path.join(harness,"tests/e2e"))},testMatch:"integrated-study-walkthrough.spec.ts",outputDir:${JSON.stringify(path.join(out,"tests"))},reporter:[["list"],["json",{outputFile:${JSON.stringify(path.join(out,"results.json"))}}]],webServer:{...base.webServer,cwd:${JSON.stringify(app)}}};\n`;
+          const config=`import base from ${JSON.stringify(pathToFileURL(path.join(harness,"playwright.config.ts")).href)};\nconst names=${JSON.stringify(tagProjects)};\nconst projects=base.projects.filter(p=>names.includes(p.name)).map(p=>p.name==="desktop-light"?p:{...p,grep:/F-014 tag index|F-013 category disclosure/});\nif(projects.length!==names.length) throw Error("Missing tag browser project");\nexport default {...base,projects,testDir:${JSON.stringify(path.join(harness,"tests/e2e"))},testMatch:"integrated-study-walkthrough.spec.ts",outputDir:${JSON.stringify(path.join(out,"tests"))},reporter:[["list"],["json",{outputFile:${JSON.stringify(path.join(out,"results.json"))}}]],webServer:{...base.webServer,cwd:${JSON.stringify(app)}}};\n`;
           fs.writeFileSync(path.join(out,"integration.config.mts"),config);
           fs.writeFileSync(path.join(out,"source.json"),JSON.stringify({sourceCommit:git(app,"rev-parse","HEAD"),sourceTree:git(app,"rev-parse","HEAD^{tree}"),featureIds:["INTEGRATED-STUDY"],sourceHashes,scenarioSha256:sha(scenario),harnessCommit:git(harness,"rev-parse","HEAD"),configSha256:sha(config),fixtureClass:"original-public-synthetic",project:"desktop-light",tagProjects,runId:process.env.GITHUB_RUN_ID,runAttempt:process.env.GITHUB_RUN_ATTEMPT},null,2)+"\n");
           NODE
-      - name: Run the existing study walkthrough and four tag profiles
+      - name: Run the study walkthrough and four tag and category profiles
         run: ../harness/node_modules/.bin/playwright test --config "$INTEGRATION_REPORT/integration.config.mts"
-      - name: Verify the tag screenshot matrix
+      - name: Verify the tag and category screenshot matrices
         shell: bash
         run: |
           node --input-type=module <<'NODE'
@@ -93,6 +150,7 @@ jobs:
           import {createHash} from "node:crypto";
 
           const out = process.env.INTEGRATION_REPORT;
+          const {default: sharp} = await import("sharp");
           const source = JSON.parse(fs.readFileSync(path.join(out, "source.json"), "utf8"));
           const profiles = {
             "desktop-light": {width: 1440, height: 900, theme: "gray"},
@@ -109,6 +167,29 @@ jobs:
             "tags-back": "/tags/",
             "tags-synthetic": "/tags/synthetic/",
             "tags-arithmetic": "/tags/arithmetic/",
+            "categories-initial": "/categories/fixtures/",
+            "categories-collapsed": "/categories/fixtures/",
+            "categories-expanded": "/categories/fixtures/",
+            "categories-reloaded": "/categories/fixtures/",
+            "categories-disclosed-focused": "/categories/fixtures/",
+            "categories-disclosed-opened": "/fixtures/reading/",
+            "categories-disclosed-back": "/categories/fixtures/",
+            "categories-empty-direct": "/categories/fixtures/empty-sample/",
+            "categories-deep-collapsed": "/categories/depth-fixture/",
+            "categories-deep-expanded": "/categories/depth-fixture/",
+            "categories-deep-leaf": "/categories/depth-fixture/level-two/level-three/level-four/",
+            "categories-deep-direct": "/categories/depth-fixture/level-two/level-three/level-four/",
+            "categories-deep-reloaded": "/categories/depth-fixture/level-two/level-three/level-four/",
+            "categories-deep-parent": "/categories/depth-fixture/level-two/level-three/",
+            "categories-deep-back": "/categories/depth-fixture/level-two/level-three/level-four/",
+            "categories-index-singular": "/categories/",
+            "categories-assigned-card": "/categories/",
+            "categories-assigned-leaf": "/categories/others/",
+            "categories-unassigned-note": "/unassigned-fixture/unassigned-note/",
+            "categories-multiple-index": "/categories/",
+            "categories-multiple-parent": "/categories/topic-review/",
+            "categories-multiple-first": "/categories/topic-review/first/",
+            "categories-multiple-second": "/categories/topic-review/second/",
           };
           const tests = path.join(out, "tests");
           const captures = new Map();
@@ -116,7 +197,7 @@ jobs:
           for (const directory of fs.readdirSync(tests, {withFileTypes: true})) {
             if (!directory.isDirectory()) continue;
             for (const filename of fs.readdirSync(path.join(tests, directory.name))) {
-              const match = /^INTEGRATED-STUDY-(tags-[a-z-]+)\.json$/.exec(filename);
+              const match = /^INTEGRATED-STUDY-((?:tags|categories)-[a-z-]+)\.json$/.exec(filename);
               if (!match) continue;
               const metadata = JSON.parse(fs.readFileSync(path.join(tests, directory.name, filename), "utf8"));
               const profile = profiles[metadata.project];
@@ -134,7 +215,7 @@ jobs:
                   metadata.screenshot.sha256 !== sha256 ||
                   bytes.length < 24 || bytes.subarray(0, 8).toString("hex") !== "89504e470d0a1a0a" ||
                   bytes.readUInt32BE(16) !== profile.width || bytes.readUInt32BE(20) !== profile.height) {
-                throw Error("Tag capture does not match its profile, route or bytes: " + key);
+                throw Error("Capture does not match its profile, route or bytes: " + key);
               }
               captures.set(key, {project: metadata.project, phase, screenshot: directory.name + "/" + png,
                                  viewport: metadata.viewport, theme: metadata.theme, route, sha256});
@@ -143,13 +224,120 @@ jobs:
 
           for (const project of Object.keys(profiles)) {
             for (const phase of Object.keys(routesByPhase)) {
-              if (!captures.has(project + "/" + phase)) throw Error("Missing tag capture: " + project + "/" + phase);
+              if (!captures.has(project + "/" + phase)) throw Error("Missing capture: " + project + "/" + phase);
             }
           }
-          fs.writeFileSync(path.join(out, "tag-capture-matrix.json"),
-            JSON.stringify({sourceCommit: source.sourceCommit, sourceTree: source.sourceTree,
-                            captures: [...captures.values()]}, null, 2) + "\n");
-          console.log("Verified " + captures.size + " original tag screenshots across four browser profiles.");
+          for (const [surface, prefix] of [["tag", "tags-"], ["category", "categories-"]]) {
+            const selected = [...captures.values()].filter(capture => capture.phase.startsWith(prefix));
+            fs.writeFileSync(path.join(out, surface + "-capture-matrix.json"),
+              JSON.stringify({sourceCommit: source.sourceCommit, sourceTree: source.sourceTree,
+                              captures: selected}, null, 2) + "\n");
+            console.log("Verified " + selected.length + " original " + surface + " screenshots across four browser profiles.");
+          }
+
+          const referencePath = path.join(out, "reference-category-observation.json");
+          if (fs.existsSync(referencePath)) {
+            const reference = JSON.parse(fs.readFileSync(referencePath, "utf8"));
+            if (reference.candidateCommit !== source.sourceCommit ||
+                reference.probeSha256 !== source.sourceHashes["tests/browser/reference-tag-observation.mjs"]) {
+              throw Error("Category reference receipt does not match this checkout");
+            }
+            const palette = reference.requestedPalette ?? "gray";
+            const phases = ["initial", "expanded", "collapsed", "reloaded"];
+            const reports = ["mobile", "desktop"].map(device => {
+              const project = device + "-" + (palette === "dark" ? "dark" : "light");
+              const profile = profiles[project];
+              const observation = reference.evidence.find(item =>
+                item.dimensions.width === profile.width && item.dimensions.height === profile.height);
+              if (observation?.status !== "observed") {
+                return {project, status: "reference_unverified", referenceStatus: observation?.status ?? null};
+              }
+              const pairs = phases.map(phase => {
+                const original = captures.get(project + "/categories-" + phase);
+                const frame = observation.frames.find(item => item.phase === "category_" + phase);
+                if (!frame) throw Error("Missing reference category frame: " + phase);
+                const metrics = JSON.parse(fs.readFileSync(path.join(tests, path.dirname(original.screenshot),
+                  "category-disclosure-categories-" + phase + ".json"), "utf8"));
+                const frameMatches = frame.route === "/categories/graduate-entrance/408/" &&
+                  frame.actualTheme === profile.theme && frame.viewportWidth === profile.width &&
+                  frame.viewportHeight === profile.height && frame.frame.width === profile.width &&
+                  frame.frame.height === profile.height && /^[a-f0-9]{64}$/.test(frame.frame.sha256);
+                return {
+                  phase, frameMatches,
+                  original: {route: original.route, screenshot: original.screenshot, sha256: original.sha256, ...metrics},
+                  reference: {
+                    route: frame.route, sha256: frame.frame.sha256,
+                    fitsViewport: frame.documentWidth <= frame.viewportWidth,
+                    openDetails: frame.categoryMetrics.openDetails,
+                    articlePaths: frame.categoryMetrics.articlePaths,
+                    browserVisibleArticlePathsOutsideClosedDetails:
+                      frame.categoryMetrics.browserVisibleArticlePathsOutsideClosedDetails
+                  }
+                };
+              });
+              const matchesSequence = surface => {
+                const states = pairs.map(pair => pair[surface]);
+                const [first, expanded, collapsed, reloaded] = states;
+                const visible = frame => frame.browserVisibleArticlePathsOutsideClosedDetails;
+                return states.every(frame => frame.fitsViewport && frame.articlePaths === first.articlePaths) &&
+                  first.openDetails === 0 && expanded.openDetails > 0 &&
+                  collapsed.openDetails === 0 && reloaded.openDetails === 0 &&
+                  visible(expanded) > visible(first) && visible(collapsed) === visible(first) &&
+                  visible(reloaded) === visible(first);
+              };
+              const matched = pairs.every(pair => pair.frameMatches) &&
+                matchesSequence("original") && matchesSequence("reference");
+              return {project, viewport: {width: profile.width, height: profile.height},
+                      status: matched ? "matching_disclosure" : "different_or_unverified", pairs};
+            });
+            const comparison = {sourceCommit: source.sourceCommit, reference: reference.source, palette,
+                                comparison: "disclosure and fit; different content",
+                                referenceImages: "ephemeral in hosted browser", reports};
+            fs.writeFileSync(path.join(out, "category-disclosure-comparison.json"),
+              JSON.stringify(comparison, null, 2) + "\n");
+            console.log("Category disclosure comparison: " + JSON.stringify(comparison));
+          }
+
+          const categoryPhases = [
+            "categories-initial", "categories-expanded", "categories-collapsed", "categories-reloaded",
+            "categories-empty-direct", "categories-deep-collapsed", "categories-deep-expanded",
+            "categories-deep-leaf", "categories-index-singular"
+          ];
+          const deepPhases = [
+            "categories-deep-direct", "categories-deep-reloaded", "categories-deep-parent", "categories-deep-back"
+          ];
+          const disclosedArticlePhases = [
+            "categories-disclosed-focused", "categories-disclosed-opened", "categories-disclosed-back"
+          ];
+          const assignmentPhases = [
+            "categories-assigned-card", "categories-assigned-leaf", "categories-unassigned-note"
+          ];
+          const membershipPhases = [
+            "categories-multiple-index", "categories-multiple-parent",
+            "categories-multiple-first", "categories-multiple-second"
+          ];
+          for (const [project, profile] of Object.entries(profiles)) {
+            const scale = Math.min(320 / profile.width, 260 / profile.height);
+            const width = Math.round(profile.width * scale);
+            const height = Math.round(profile.height * scale);
+            for (const [surface, phases] of [["category", categoryPhases], ["assignment", assignmentPhases], ["membership", membershipPhases], ["deep", deepPhases], ["disclosed", disclosedArticlePhases]]) {
+              const panels = await Promise.all(phases.map(async (phase, index) => {
+                const capture = captures.get(project + "/" + phase);
+                const original = path.join(tests, capture.screenshot);
+                const input = await sharp(original).resize(width, height, {fit: "fill"}).png().toBuffer();
+                return {input, left: index % 2 * width, top: Math.floor(index / 2) * height};
+              }));
+              const jpeg = await sharp({
+                create: {width: width * 2, height: height * Math.ceil(phases.length / 2), channels: 3, background: "#ffffff"}
+              }).composite(panels).jpeg({quality: 68}).toBuffer();
+              const preview = surface + "-review-" + project + ".jpg";
+              fs.writeFileSync(path.join(out, preview), jpeg);
+              if (jpeg.length <= 48 * 1024) {
+                const label = surface === "category" ? "category" : "category " + surface;
+                console.log("Synthetic " + label + " preview " + project + " " + jpeg.toString("base64"));
+              }
+            }
+          }
           NODE
       - name: Preserve compact original synthetic captures and test receipts
         if: always()
@@ -160,8 +348,115 @@ jobs:
             ${{ env.INTEGRATION_REPORT }}/source.json
             ${{ env.INTEGRATION_REPORT }}/results.json
             ${{ env.INTEGRATION_REPORT }}/tag-capture-matrix.json
+            ${{ env.INTEGRATION_REPORT }}/category-capture-matrix.json
+            ${{ env.INTEGRATION_REPORT }}/category-disclosure-comparison.json
+            ${{ env.INTEGRATION_REPORT }}/tests/*/category-disclosure-categories-*.json
+            ${{ env.INTEGRATION_REPORT }}/category-route-rejection.txt
+            ${{ env.INTEGRATION_REPORT }}/category-review-*.jpg
+            ${{ env.INTEGRATION_REPORT }}/assignment-review-*.jpg
+            ${{ env.INTEGRATION_REPORT }}/membership-review-*.jpg
+            ${{ env.INTEGRATION_REPORT }}/deep-review-*.jpg
+            ${{ env.INTEGRATION_REPORT }}/disclosed-review-*.jpg
+            ${{ env.INTEGRATION_REPORT }}/reference-tag-observation.json
+            ${{ env.INTEGRATION_REPORT }}/reference-archive-observation.json
+            ${{ env.INTEGRATION_REPORT }}/reference-category-observation.json
+            ${{ env.INTEGRATION_REPORT }}/reference-category-deep-observation.json
+            ${{ env.INTEGRATION_REPORT }}/reference-category-article-observation.json
+            ${{ env.INTEGRATION_REPORT }}/reference-posts-observation.json
             ${{ env.INTEGRATION_REPORT }}/tests/*/INTEGRATED-STUDY-*.png
             ${{ env.INTEGRATION_REPORT }}/tests/*/INTEGRATED-STUDY-*.json
             ${{ env.INTEGRATION_REPORT }}/tests/*/capture-attempts/INTEGRATED-STUDY-*/**
           if-no-files-found: error
           retention-days: 14
+
+  review-disclosed-article:
+    needs: walkthrough
+    if: needs.walkthrough.outputs.review_artifact != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    strategy:
+      fail-fast: false
+      matrix:
+        profile: [desktop-light, desktop-dark, mobile-light, mobile-dark]
+    env:
+      FOLIO_REVIEW_PROFILE: ${{ matrix.profile }}
+      FOLIO_REVIEW_COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
+      FOLIO_REVIEW_ARTIFACT: ${{ needs.walkthrough.outputs.review_artifact }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: ${{ env.FOLIO_REVIEW_ARTIFACT }}
+          path: ${{ runner.temp }}/category-viewport-review
+      - name: Export the original synthetic category viewports
+        shell: bash
+        run: |
+          node --input-type=module <<'NODE'
+          import fs from "node:fs";
+          import path from "node:path";
+          import { createHash } from "node:crypto";
+
+          const root = path.join(process.env.RUNNER_TEMP, "category-viewport-review");
+          const tests = path.join(root, "tests");
+          const sourceBytes = fs.readFileSync(path.join(root, "source.json"));
+          const source = JSON.parse(sourceBytes);
+          const matrix = JSON.parse(fs.readFileSync(path.join(root, "category-capture-matrix.json")));
+          const candidateCommit = process.env.FOLIO_REVIEW_COMMIT;
+          const profile = process.env.FOLIO_REVIEW_PROFILE;
+          const hash = bytes => createHash("sha256").update(bytes).digest("hex");
+
+          if (source.fixtureClass !== "original-public-synthetic" ||
+              source.sourceCommit !== candidateCommit ||
+              source.runId !== process.env.GITHUB_RUN_ID ||
+              process.env.FOLIO_REVIEW_ARTIFACT !==
+                ("folio-integrated-study-" + source.runId + "-" + source.runAttempt) ||
+              source.harnessCommit !== "5ddcf75ae142aec851d478121a8789b47d8fe6da" ||
+              matrix.sourceCommit !== candidateCommit || matrix.sourceTree !== source.sourceTree) {
+            throw Error("Unexpected source receipt for the original category viewports.");
+          }
+
+          const routes = {
+            "categories-disclosed-focused": "/categories/fixtures/",
+            "categories-disclosed-opened": "/fixtures/reading/",
+            "categories-disclosed-back": "/categories/fixtures/",
+          };
+          const frames = matrix.captures.filter(
+            frame => frame.project === profile && Object.hasOwn(routes, frame.phase)
+          );
+          if (frames.length !== 3 || new Set(frames.map(frame => frame.phase)).size !== 3) {
+            throw Error("Missing or repeated original category viewport for " + profile);
+          }
+
+          const sourceReceiptSha256 = hash(sourceBytes);
+          const [width, height] = profile.startsWith("desktop-") ? [1440, 900] : [390, 844];
+          const theme = profile.endsWith("-dark") ? "dark" : "gray";
+          let totalBytes = 0;
+          for (const frame of frames) {
+            const location = path.resolve(tests, frame.screenshot);
+            if (!location.startsWith(tests + path.sep) ||
+                path.basename(location) !== "INTEGRATED-STUDY-" + frame.phase + ".png" ||
+                frame.theme !== theme || frame.route !== routes[frame.phase] ||
+                frame.viewport.width !== width || frame.viewport.height !== height) {
+              throw Error("Unexpected original category viewport receipt: " + frame.phase);
+            }
+            const bytes = fs.readFileSync(location);
+            totalBytes += bytes.length;
+            if (totalBytes > 512 * 1024 || bytes.length < 24 ||
+                bytes.subarray(0, 8).toString("hex") !== "89504e470d0a1a0a" ||
+                bytes.readUInt32BE(16) !== width || bytes.readUInt32BE(20) !== height ||
+                hash(bytes) !== frame.sha256) {
+              throw Error("Invalid original category viewport bytes: " + frame.phase);
+            }
+            const encoded = bytes.toString("base64");
+            const chunkSize = 4096;
+            const parts = Math.ceil(encoded.length / chunkSize);
+            for (let part = 0; part < parts; part++) {
+              console.log("FOLIO_CATEGORY_VIEWPORT_PNG " + JSON.stringify({
+                ...frame, width, height, candidateCommit, sourceTree: source.sourceTree,
+                harnessCommit: source.harnessCommit, sourceReceiptSha256,
+                bytes: bytes.length, part, parts,
+                data: encoded.slice(part * chunkSize, (part + 1) * chunkSize),
+              }));
+            }
+          }
+          console.log("Exported three verified original category viewports for " + profile);
+          NODE

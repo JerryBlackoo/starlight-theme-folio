@@ -23,7 +23,7 @@ import {
   optimizeDistSvg,
 } from "./build/index.js";
 import { folioTranslations } from "./i18n/index.js";
-import { resolveCategoryFromId } from "./lib/categories.js";
+import { buildCategoryIndex, resolveCategoryPathsFromId } from "./lib/categories.js";
 import { buildFolioExpressiveCodeDefaults } from "./lib/expressive-code-folio.js";
 import { buildFontsCss } from "./lib/fonts.js";
 import { resolveLocaleFromDocId } from "./lib/locale.js";
@@ -444,6 +444,7 @@ function createFolioAstroIntegration(
 
         // Multi-level category index & branch routes
         if (options.categories) {
+          buildCategoryIndex(options.categories.tree);
           const basePath = options.categories.basePath || "/categories";
           assertNoRouteConflict(config.srcDir, basePath);
           injectRoute({
@@ -632,14 +633,13 @@ function createFolioAstroIntegration(
               continue;
             }
 
-            const resolved = resolveCategoryFromId(
+            const categoryPaths = resolveCategoryPathsFromId(
               options.categories.tree,
               cleanPath,
               options.categories.contentPrefix,
-              undefined,
               options.site
             );
-            if (!resolved.matched) {
+            if (categoryPaths.length === 0) {
               uncategorized.push(`/${cleanPath}/`);
             }
           }

@@ -26,6 +26,7 @@ interface Props {
   countUnitTemplate?: string;
   undatedLabel?: string;
   defaultOpen?: boolean;
+  skipMorph?: string[];
 }
 
 const {
@@ -34,7 +35,13 @@ const {
   countUnitTemplate = "{count}",
   undatedLabel = "",
   defaultOpen = true,
+  skipMorph = [],
 } = Astro.props;
+const skippedNames = new Set(skipMorph);
+const morphFor = (href: string): string | undefined => {
+  const name = toTransitionName(href);
+  return skippedNames.has(name) ? undefined : name;
+};
 
 /** Pick column count in [1..3] minimizing empty trailing cells (prefer 3 on tie). */
 const bestCols = (n: number): number => {
@@ -71,7 +78,7 @@ const countText = countUnitTemplate.replace("{count}", String(branch.totalCount)
     <a
       class="folio-cat-name"
       href={branch.href}
-      transition:name={toTransitionName(branch.href)}
+      transition:name={morphFor(branch.href)}
       transition:animate="initial"
     >
       {branch.name}
@@ -89,24 +96,28 @@ const countText = countUnitTemplate.replace("{count}", String(branch.totalCount)
             data-cols={cols}
             style={`--cols: ${cols}; --last-span: ${lastSpan}`}
           >
-            {branch.directPosts.map(post => (
-              <li>
-                <a href={post.href}>
-                  <span
-                    class="folio-table-post-title"
-                    transition:name={toTransitionName(post.href)}
-                    transition:animate="initial"
-                  >
-                    {post.title}
-                  </span>
-                  {post.date ? (
-                    <time datetime={post.date}>{post.date}</time>
-                  ) : undatedLabel ? (
-                    <span class="folio-table-undated">{undatedLabel}</span>
-                  ) : null}
-                </a>
-              </li>
-            ))}
+            {branch.directPosts.map(post => {
+              const titleMorph = morphFor(post.href);
+              return (
+                <li>
+                  <a href={post.href}>
+                    <span
+                      class="folio-table-post-title"
+                      style={titleMorph ? undefined : "view-transition-name: none"}
+                      transition:name={titleMorph}
+                      transition:animate={titleMorph ? "initial" : undefined}
+                    >
+                      {post.title}
+                    </span>
+                    {post.date ? (
+                      <time datetime={post.date}>{post.date}</time>
+                    ) : undatedLabel ? (
+                      <span class="folio-table-undated">{undatedLabel}</span>
+                    ) : null}
+                  </a>
+                </li>
+              );
+            })}
           </ul>
         </>
       )
@@ -118,7 +129,8 @@ const countText = countUnitTemplate.replace("{count}", String(branch.totalCount)
           otherLabel={otherLabel}
           countUnitTemplate={countUnitTemplate}
           undatedLabel={undatedLabel}
-          defaultOpen={true}
+          defaultOpen={defaultOpen}
+          skipMorph={skipMorph}
         />
       ))
     }
