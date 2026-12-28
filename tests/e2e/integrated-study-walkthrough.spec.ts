@@ -309,6 +309,17 @@ test("F-013 category disclosure retains article links", async ({ page }, info) =
   await expect(page.locator("html")).toHaveAttribute("data-theme", palette(info));
   await capture(page, info, "INTEGRATED-STUDY", "categories-masthead-home", { fullPage: false });
 
+  const studyTools = page.getByRole("link", { name: "Open study tools", exact: true });
+  const studyIntro = page.locator(".folio-home-features > p").filter({ has: studyTools });
+  await expect(studyIntro).toHaveText(
+    "Use the existing reading, category, search and archive pages. Open study tools."
+  );
+  await expect(studyTools).toHaveAttribute("href", "/fixtures/study-tools/");
+  await studyIntro.screenshot({
+    path: info.outputPath("INTEGRATED-STUDY-home-tools-caption.png"),
+    animations: "disabled",
+  });
+
   await page.goBack();
   await expect(page).toHaveURL(url => url.pathname === "/fixtures/reading/");
   await expect(page.getByRole("heading", { level: 1, name: "Reading sample" })).toBeVisible();
