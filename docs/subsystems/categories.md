@@ -12,6 +12,7 @@
 export type CategoryNode = {
   name?: string;
   path: string;
+  additionalDocs?: string[];
   children?: CategoryNode[];
 };
 ```
@@ -27,7 +28,7 @@ export type CategoryNode = {
 
 ## 生成规则
 
-- 文章归属由文档 id 的目录段做**最长前缀匹配**得到，与 front matter 无关。
+- 文档 ID 的目录段按**最长前缀匹配**得到主要分类。节点的 `additionalDocs` 还可列出文档 ID，使文章进入额外分类。同一文档的各入口共用原链接，父类汇总按不同文档计数。
 - `/categories` 总览页按瀑布流渲染互斥卡片（`CategoryCard`：存在子分类时展示最多 8 枚子分类药丸，否则展示最新 4 篇文章，卡片底部显示双行统计）。
 - 分类分支页统一语义 `<h1>` 标题并按发布日期降序排列；子分类树（`CategorySubTree`）区分 L2 折叠块、L3 1/2/3 列等宽圆角分格卡与 L4+ 嵌套折叠，所有分支标题均支持点击直达；直属文章与叶子列表共用紧凑日期分组组件 `PostRows`（首篇自动标注 `ink` 「最新」徽章，无日期文章平滑回退）。
 - `categories.defaultOpen` 控制分类分支页初次打开和刷新时的折叠状态，并应用到嵌套分组。默认展开，设为 `false` 时默认收起。页面上的全部展开与收起控件仍可使用。
@@ -48,5 +49,5 @@ export type CategoryNode = {
 ## 验收
 
 - 三级分类各建一页，面包屑与高亮正确。
-- 同篇文章只出现在一个分类下。
+- 一篇文章可以从多个配置分类进入，每个分类内只列一次，公共父类也只计一次。
 - 分类页 HTML 里无 `data-pagefind-body`。

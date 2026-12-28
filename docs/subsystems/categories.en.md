@@ -12,6 +12,7 @@ The site owns a tree of at most three levels; `path` matches the content directo
 export type CategoryNode = {
   name?: string;
   path: string;
+  additionalDocs?: string[];
   children?: CategoryNode[];
 };
 ```
@@ -27,7 +28,7 @@ export type CategoryNode = {
 
 ## Generation rules
 
-- Article membership comes from **longest-prefix matching** over the document id's directory segments; front matter is irrelevant.
+- The document ID's directory segments determine the primary category by **longest-prefix matching**. A node can list document IDs in `additionalDocs` to include them as additional members. All entries link to the original route. An ancestor counts each distinct document once.
 - The `/categories` index renders a masonry grid of mutually exclusive `CategoryCard` panels (showing up to 8 subcategory pills when children exist, otherwise up to 4 latest articles, with two-line counts).
 - Branch pages render a semantic `<h1>`, sort posts newest-first, and compose `CategorySubTree` (L2 collapsible groups, L3 1/2/3-column bordered grids, L4+ nested details with clickable branch headings) alongside `PostRows` (compact date-grouped rows with an `ink` "Latest" badge and graceful handling for undated docs).
 - `categories.defaultOpen` controls the initial state of subcategory groups, including nested groups, on page load and reload. The default is expanded. Set it to `false` to start collapsed. Expand all and Collapse all remain available.
@@ -48,5 +49,5 @@ export type CategoryNode = {
 ## Acceptance
 
 - Build one page per level; breadcrumbs and highlighting are correct.
-- An article appears under exactly one category.
+- A document can appear in several configured categories. Each category lists it once, and a shared ancestor counts it once.
 - Category page HTML contains no `data-pagefind-body`.

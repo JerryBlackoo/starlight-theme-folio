@@ -288,16 +288,17 @@ test("F-013 category disclosure lists one document in two branches without doubl
   const topicCard = page.locator(".folio-cat-card").filter({
     has: page.getByRole("heading", { level: 2, name: "Topic review" }),
   });
-  await expect(topicCard).toContainText("1 page");
-  await expect(topicCard).toContainText("2 subcategories");
+  await expect(topicCard.locator(".folio-cat-card__count-line")).toHaveText([
+    /2\s*subcategories/,
+    /1\s*page/,
+  ]);
+  const linkToTopic = topicCard.getByRole("heading", { level: 2 }).getByRole("link");
+  await linkToTopic.scrollIntoViewIfNeeded();
   await capture(page, info, "INTEGRATED-STUDY", "categories-multiple-index", {
     fullPage: false,
   });
 
-  await topicCard
-    .getByRole("heading", { level: 2, name: "Topic review" })
-    .getByRole("link")
-    .click();
+  await linkToTopic.click();
   await expect(page).toHaveURL(url => url.pathname === "/categories/topic-review/");
   const main = page.locator("[data-folio-cat-root]");
   await expect(main.locator(".folio-cat-total")).toHaveText("1 page");
@@ -324,14 +325,14 @@ test("F-013 category disclosure lists one document in two branches without doubl
   await first.click();
   await expect(page).toHaveURL(url => url.pathname === "/categories/topic-review/first/");
   await expect(main.locator(".folio-cat-total")).toHaveText("1 page");
-  await expect(main.getByRole("link", { name: "Reading sample", exact: true })).toHaveCount(1);
+  await expect(main.locator('.folio-day-link[href="/fixtures/reading/"]')).toHaveCount(1);
   await capture(page, info, "INTEGRATED-STUDY", "categories-multiple-first", { fullPage: false });
 
   await main.getByRole("link", { name: "Topic review", exact: true }).click();
   await main.getByRole("link", { name: "Second topic", exact: true }).click();
   await expect(page).toHaveURL(url => url.pathname === "/categories/topic-review/second/");
   await expect(main.locator(".folio-cat-total")).toHaveText("1 page");
-  const article = main.getByRole("link", { name: "Reading sample", exact: true });
+  const article = main.locator('.folio-day-link[href="/fixtures/reading/"]');
   await expect(article).toHaveCount(1);
   await expect(article).toHaveAttribute("href", "/fixtures/reading/");
   await capture(page, info, "INTEGRATED-STUDY", "categories-multiple-second", {
