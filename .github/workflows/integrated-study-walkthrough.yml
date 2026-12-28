@@ -556,6 +556,19 @@ jobs:
           const sourceReceiptSha256 = hash(sourceBytes);
           const [width, height] = profile.startsWith("desktop-") ? [1440, 900] : [390, 844];
           const theme = profile.endsWith("-dark") ? "dark" : "gray";
+          function writePngChunks(label, bytes, metadata) {
+            const encoded = bytes.toString("base64");
+            const chunkSize = 4096;
+            const parts = Math.ceil(encoded.length / chunkSize);
+            for (let part = 0; part < parts; part++) {
+              console.log(label + " " + JSON.stringify({
+                ...metadata, candidateCommit, sourceTree: source.sourceTree,
+                harnessCommit: source.harnessCommit, sourceReceiptSha256,
+                bytes: bytes.length, part, parts,
+                data: encoded.slice(part * chunkSize, (part + 1) * chunkSize),
+              }));
+            }
+          }
           let totalBytes = 0;
           for (const frame of frames) {
             const location = path.resolve(tests, frame.screenshot);
@@ -573,17 +586,23 @@ jobs:
                 hash(bytes) !== frame.sha256) {
               throw Error("Invalid original category viewport bytes: " + frame.phase);
             }
-            const encoded = bytes.toString("base64");
-            const chunkSize = 4096;
-            const parts = Math.ceil(encoded.length / chunkSize);
-            for (let part = 0; part < parts; part++) {
-              console.log("FOLIO_CATEGORY_VIEWPORT_PNG " + JSON.stringify({
-                ...frame, width, height, candidateCommit, sourceTree: source.sourceTree,
-                harnessCommit: source.harnessCommit, sourceReceiptSha256,
-                bytes: bytes.length, part, parts,
-                data: encoded.slice(part * chunkSize, (part + 1) * chunkSize),
-              }));
+            writePngChunks("FOLIO_CATEGORY_VIEWPORT_PNG", bytes, {...frame, width, height});
+          }
+          if (mode === "category-masthead") {
+            const caption = fs.readFileSync(pathToReceipt("INTEGRATED-STUDY-home-tools-caption.png"));
+            if (caption.length < 24 || caption.length > 96 * 1024 ||
+                caption.subarray(0, 8).toString("hex") !== "89504e470d0a1a0a") {
+              throw Error("Invalid original Study Tools caption PNG for " + profile);
             }
+            const cropWidth = caption.readUInt32BE(16);
+            const cropHeight = caption.readUInt32BE(20);
+            if (cropWidth < 1 || cropHeight < 1 || cropWidth > width || cropHeight > height) {
+              throw Error("Study Tools caption exceeds its viewport for " + profile);
+            }
+            writePngChunks("FOLIO_HOME_CAPTION_PNG", caption, {
+              project: profile, theme, route: "/", phase: "study-tools-caption",
+              width: cropWidth, height: cropHeight, sha256: hash(caption),
+            });
           }
           console.log("Exported " + size + " verified original category viewports for " + profile);
           NODE
