@@ -708,19 +708,41 @@ async function captureArchive(page, phase, expectedArticle) {
           .map(link => link.pathname)
       );
       const selected = links.filter(link => articleUrls.includes(link.href));
-      const headings = Array.from(main?.querySelectorAll("h2") ?? [], h => h.textContent.trim());
-      const yearGroups = headings.flatMap(heading => {
-        const match = heading.match(/^(20\d{2})\s*(\d+)\s*篇$/);
-        return match ? [{ year: Number(match[1]), count: Number(match[2]) }] : [];
-      });
+      const groups = [];
+      let currentGroup = null;
+      for (const element of main?.querySelectorAll("h2, a[href]:not([download])") ?? []) {
+        if (element.matches("h2")) {
+          const label = element.textContent.trim();
+          const match = label.match(/^(20\d{2}|未标注(?:日期)?|未注明日期)\s*(\d+)\s*篇$/);
+          currentGroup = match
+            ? {
+                year: /^\d{4}$/.test(match[1]) ? Number(match[1]) : null,
+                count: Number(match[2]),
+                paths: new Set(),
+              }
+            : null;
+          if (currentGroup) groups.push(currentGroup);
+        } else if (
+          currentGroup &&
+          element.origin === location.origin &&
+          element.pathname.startsWith("/posts/")
+        ) {
+          currentGroup.paths.add(element.pathname);
+        }
+      }
+      const measuredGroups = groups.map(({ year, count, paths }) => ({
+        year,
+        count,
+        linkedArticlePaths: paths.size,
+      }));
       const declaration = Array.from(main?.querySelectorAll("p") ?? [], p => p.textContent.trim())
         .map(text => text.match(/^(\d+)\s*篇[，,]/))
         .find(Boolean);
       return {
-        yearGroups,
+        yearGroups: measuredGroups.filter(group => group.year !== null),
+        undatedGroups: measuredGroups.filter(group => group.year === null),
         articlePaths: articlePaths.size,
         declaredTotal: declaration ? Number(declaration[1]) : null,
-        undatedHeading: headings.some(heading => /^未.{0,6}日期/.test(heading)),
         selectedCount: selected.length,
         selectedFocused: selected.some(link => link === document.activeElement),
         selectedFocusVisible: selected.some(
