@@ -134,7 +134,7 @@ GitHub 托管 Chromium 在 390 × 844 模拟手机视口中实测参考站[标�
 
 从参考标签详情的「换个标签」入口按 Tab，焦点移到[线性代数核心公式与解题方法](https://bu.cnies.org/posts/graduate-entrance/math/2027-quick-review/06-linear-algebra/)。按 Enter 打开文章并核对可见标题，浏览器后退恢复标签详情及 33 条不同文章链接。两组采样均为 390 × 844，实际显示灰色。 [候选提交](https://github.com/JerryBlackoo/starlight-theme-folio/pull/104/commits/aba9ef774d984ed7355f2046f39c9cfd1904c5ab) [托管文章检查](https://github.com/JerryBlackoo/starlight-theme-folio/actions/runs/52250762442) [参考测量及摘要](https://github.com/JerryBlackoo/starlight-theme-folio/actions/runs/52250762442/artifacts/18032560499)
 
-托管 Chromium 在 390 × 844 模拟手机视口使用显示当前灰色的「外观与阅读设置」按钮，选择深色并关闭弹层。索引、标签详情、刷新、站内返回、打开文章及浏览器后退的采样均保持深色。对照组沿用灰色，两组索引均有 554 条标签路径、标签详情均有 33 条不同文章链接。公开工件保存 22 个阶段的测量值和截图哈希。 [候选提交](https://github.com/JerryBlackoo/starlight-theme-folio/pull/104/commits/872553ee545eb6ce6c28594666e8cf801fe10c90) [参考深色检查](https://github.com/JerryBlackoo/starlight-theme-folio/actions/runs/52252653755) [参考测量及摘要](https://github.com/JerryBlackoo/starlight-theme-folio/actions/runs/52252653755/artifacts/18031599008)
+托管 Chromium 在 390 × 844 模拟手机视口通过可见的「外观与阅读设置」控件选择深色，然后按 Escape。索引、标签详情、刷新、站内返回、打开文章及浏览器后退的采样均保持深色。对照组沿用灰色，两组索引均有 554 条标签路径、标签详情均有 33 条不同文章链接。公开工件保存 22 个阶段的测量值和截图哈希。 [候选提交](https://github.com/JerryBlackoo/starlight-theme-folio/pull/104/commits/872553ee545eb6ce6c28594666e8cf801fe10c90) [参考深色检查](https://github.com/JerryBlackoo/starlight-theme-folio/actions/runs/52252653755) [参考测量及摘要](https://github.com/JerryBlackoo/starlight-theme-folio/actions/runs/52252653755/artifacts/18031599008)
 
 ## 首页、导航与检索
 
