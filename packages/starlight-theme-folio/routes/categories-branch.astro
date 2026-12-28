@@ -152,7 +152,11 @@ const leafRowItems: PostRowItem[] = categorizedDocs
   .filter(({ categoryPaths }) => categoryPaths.some(path => isAncestorOrSelf(cata, path)))
   .map(({ entry }) => toPostRow(entry));
 function branchTargets(branch: CategoryTreeBranch): string[] {
-  return [branch.href, ...branch.directPosts.map(post => post.href), ...branch.children.flatMap(branchTargets)];
+  return [
+    branch.href,
+    ...branch.directPosts.map(post => post.href),
+    ...branch.children.flatMap(branchTargets),
+  ];
 }
 
 const duplicateMorphs = collectDuplicateTransitionNames([

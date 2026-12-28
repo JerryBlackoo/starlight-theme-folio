@@ -57,11 +57,7 @@ jobs:
         run: |
           mkdir "$INTEGRATION_REPORT"
           bun install --frozen-lockfile
-          bun run format:check || {
-            bunx prettier --write "packages/starlight-theme-folio/lib/categories.ts" "packages/starlight-theme-folio/options.ts" "packages/starlight-theme-folio/routes/categories-branch.astro" "packages/starlight-theme-folio/routes/categories-index.astro" "astro.config.mjs" "packages/starlight-theme-folio/index.ts" "packages/starlight-theme-folio/components/CategorySubTree.astro" "tests/category-index.test.ts" "tests/e2e/integrated-study-walkthrough.spec.ts"
-            git diff -- "packages/starlight-theme-folio/lib/categories.ts" "packages/starlight-theme-folio/options.ts" "packages/starlight-theme-folio/routes/categories-branch.astro" "packages/starlight-theme-folio/routes/categories-index.astro" "astro.config.mjs" "packages/starlight-theme-folio/index.ts" "packages/starlight-theme-folio/components/CategorySubTree.astro" "tests/category-index.test.ts" "tests/e2e/integrated-study-walkthrough.spec.ts"
-            exit 1
-          }
+          bun run format:check
           bun test tests/category-index.test.ts
           rejection="$INTEGRATION_REPORT/category-route-rejection.txt"
           if bunx astro build --config tests/fixtures/category-route-collision.config.mjs >"$rejection" 2>&1; then

@@ -294,7 +294,10 @@ test("F-013 category disclosure lists one document in two branches without doubl
     fullPage: false,
   });
 
-  await topicCard.getByRole("heading", { level: 2, name: "Topic review" }).getByRole("link").click();
+  await topicCard
+    .getByRole("heading", { level: 2, name: "Topic review" })
+    .getByRole("link")
+    .click();
   await expect(page).toHaveURL(url => url.pathname === "/categories/topic-review/");
   const main = page.locator("[data-folio-cat-root]");
   await expect(main.locator(".folio-cat-total")).toHaveText("1 page");
@@ -309,9 +312,9 @@ test("F-013 category disclosure lists one document in two branches without doubl
   for (const link of await excerptLinks.all()) {
     await expect(link).toBeVisible();
   }
-  const titleNames = await excerptLinks.locator(".folio-table-post-title").evaluateAll(titles =>
-    titles.map(title => getComputedStyle(title).viewTransitionName)
-  );
+  const titleNames = await excerptLinks
+    .locator(".folio-table-post-title")
+    .evaluateAll(titles => titles.map(title => getComputedStyle(title).viewTransitionName));
   expect(titleNames).toEqual(["none", "none"]);
   await capture(page, info, "INTEGRATED-STUDY", "categories-multiple-parent", {
     fullPage: false,

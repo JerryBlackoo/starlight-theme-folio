@@ -76,8 +76,16 @@ export default defineConfig({
                       path: "topic-review",
                       name: "Topic review",
                       children: [
-                        { path: "first", name: "First topic", additionalDocs: ["fixtures/reading"] },
-                        { path: "second", name: "Second topic", additionalDocs: ["fixtures/reading"] },
+                        {
+                          path: "first",
+                          name: "First topic",
+                          additionalDocs: ["fixtures/reading"],
+                        },
+                        {
+                          path: "second",
+                          name: "Second topic",
+                          additionalDocs: ["fixtures/reading"],
+                        },
                       ],
                     },
                   ]

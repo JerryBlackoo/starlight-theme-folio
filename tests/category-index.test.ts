@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+  buildCategoryIndex,
   getAllCategoryPaths,
   getTopLevelCategories,
   resolveCategoryFromId,
@@ -61,18 +62,19 @@ test("additional categories reuse the original document route and deduplicate co
     },
   ];
 
-  expect(resolveCategoryPathsFromId(tree, "fixtures/reading")).toEqual([
+  assert.deepEqual(resolveCategoryPathsFromId(tree, "fixtures/reading"), [
     "fixtures/reading",
     "topics/first",
     "topics/second",
   ]);
-  expect(resolveCategoryPathsFromId(tree, "outside/note")).toEqual(["topics/second"]);
-  expect(resolveCategoryPathsFromId(tree, "outside/another-note")).toEqual([]);
+  assert.deepEqual(resolveCategoryPathsFromId(tree, "outside/note"), ["topics/second"]);
+  assert.deepEqual(resolveCategoryPathsFromId(tree, "outside/another-note"), []);
 });
 
 test("additional category document IDs cannot be URL fragments or traversal paths", () => {
   for (const id of ["fixtures/reading#part", "../fixtures/reading", "/"]) {
-    expect(() => buildCategoryIndex([{ path: "topics", additionalDocs: [id] }])).toThrow(
+    assert.throws(
+      () => buildCategoryIndex([{ path: "topics", additionalDocs: [id] }]),
       /Invalid additional document ID/
     );
   }

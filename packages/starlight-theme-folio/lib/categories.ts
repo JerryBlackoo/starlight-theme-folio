@@ -105,7 +105,11 @@ const indexCache = new WeakMap<CategoryNode[], Map<string, ResolvedCategory>>();
 const explicitMemberships = new WeakMap<CategoryNode[], Map<string, string[]>>();
 
 function categoryDocKey(id: string): string {
-  return id.trim().replace(/^\/+|\/+$/g, "").replace(/\.(mdx?|markdown)$/i, "").replace(/\/index$/, "");
+  return id
+    .trim()
+    .replace(/^\/+|\/+$/g, "")
+    .replace(/\.(mdx?|markdown)$/i, "")
+    .replace(/\/index$/, "");
 }
 
 export function buildCategoryIndex(tree: CategoryNode[]): Map<string, ResolvedCategory> {
@@ -137,7 +141,9 @@ export function buildCategoryIndex(tree: CategoryNode[]): Map<string, ResolvedCa
       });
       for (const doc of new Set((node.additionalDocs ?? []).map(categoryDocKey))) {
         if (!doc || doc === "index" || /[?#\\]|(?:^|\/)\.{1,2}(?:\/|$)/.test(doc)) {
-          throw new Error(`[starlight-theme-folio] Invalid additional document ID ${JSON.stringify(doc)} for ${JSON.stringify(fullPath)}.`);
+          throw new Error(
+            `[starlight-theme-folio] Invalid additional document ID ${JSON.stringify(doc)} for ${JSON.stringify(fullPath)}.`
+          );
         }
         const paths = memberships.get(doc) ?? [];
         paths.push(fullPath);
