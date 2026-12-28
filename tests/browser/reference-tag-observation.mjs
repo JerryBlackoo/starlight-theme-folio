@@ -798,7 +798,12 @@ async function observeArchive(browser, dimensions) {
       step = "select_archive_dark_palette";
       paletteSelection = await selectDarkTheme(page);
       if (paletteSelection !== "dark_selected") {
-        return { status: "dark_palette_unverified", dimensions, paletteSelection, documentReceipts };
+        return {
+          status: "dark_palette_unverified",
+          dimensions,
+          paletteSelection,
+          documentReceipts,
+        };
       }
     }
     frames.push(await captureArchive(page, "archive_initial", false));
