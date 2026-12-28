@@ -74,7 +74,7 @@ jobs:
           requested="$(git -C "$FOLIO_ARTICLE_SCENARIO_CHECKOUT" show -s --format='%(trailers:key=Folio-Review-Viewport-PNG,valueonly)' HEAD)"
           reference="$(git -C "$FOLIO_ARTICLE_SCENARIO_CHECKOUT" show -s --format='%(trailers:key=Folio-Reference-Observation,valueonly)' HEAD)"
           case "$reference" in
-            drawer-footer|drawer-link|drawer-touch|drawer-touch-dark|drawer-touch-history|header-title|header-home|header-home-history|header-focus)
+            drawer-footer|drawer-link|drawer-touch|drawer-touch-dark|drawer-touch-history|header-title|header-home|header-home-history|header-focus|header-focus-reverse)
               echo "reference_review=$reference" >> "$GITHUB_OUTPUT" ;;
           esac
           case "$requested" in
@@ -130,7 +130,8 @@ jobs:
           steps.review_request.outputs.reference_review == 'header-title' ||
           steps.review_request.outputs.reference_review == 'header-home' ||
           steps.review_request.outputs.reference_review == 'header-home-history' ||
-          steps.review_request.outputs.reference_review == 'header-focus')
+          steps.review_request.outputs.reference_review == 'header-focus' ||
+          steps.review_request.outputs.reference_review == 'header-focus-reverse')
         working-directory: harness
         env:
           PUBLIC_REFERENCE_SCENARIO: ${{ steps.review_request.outputs.reference_review }}
@@ -305,6 +306,8 @@ jobs:
             "masthead-home-refocused": /^\/fixtures\/catalog-undated\/$/,
             "masthead-tab-before": /^\/fixtures\/catalog-undated\/$/,
             "masthead-tab-focused": /^\/fixtures\/catalog-undated\/$/,
+            "masthead-tab-past": /^\/fixtures\/catalog-undated\/$/,
+            "masthead-tab-returned": /^\/fixtures\/catalog-undated\/$/,
           };
           const drawerHistoryRoutes = {
             "drawer-history-link": /^\/fixtures\/catalog-undated\/$/,
@@ -545,6 +548,8 @@ jobs:
       needs.browser.outputs.viewport_review == 'drawer-footer'
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    permissions:
+      actions: read
     strategy:
       fail-fast: false
       matrix:
@@ -555,35 +560,88 @@ jobs:
       FOLIO_REVIEW_FIXTURE: ${{ needs.browser.outputs.viewport_review == 'empty' && 'empty' || 'populated' }}
       FOLIO_ARTICLE_CANDIDATE: ${{ github.event.pull_request.head.sha || github.sha }}
     steps:
+      - name: Resolve fixture artifacts from this workflow run
+        id: fixture_artifacts
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          node --input-type=module <<'NODE'
+          import fs from "node:fs";
+
+          const runId = process.env.GITHUB_RUN_ID;
+          const currentAttempt = Number(process.env.GITHUB_RUN_ATTEMPT);
+          const variants = {
+            current: process.env.FOLIO_REVIEW_FIXTURE,
+            masthead: "masthead-before",
+            drawer_link: "drawer-link-before",
+            drawer_webkit: "drawer-touch-webkit",
+            drawer_footer: "drawer-footer-before",
+          };
+          const prefixes = new Map(Object.entries(variants).map(([key, variant]) =>
+            ["folio-article-catalog-" + variant + "-" + runId + "-", key]
+          ));
+          const latest = new Map();
+          if (currentAttempt > 1) {
+            // GitHub can reuse a successful matrix leg without republishing its artifact.
+            const endpoint = process.env.GITHUB_API_URL + "/repos/" + process.env.GITHUB_REPOSITORY +
+              "/actions/runs/" + runId + "/artifacts";
+            for (let page = 1; ; page += 1) {
+              const response = await fetch(endpoint + "?per_page=100&page=" + page, {
+                headers: {
+                  "Accept": "application/vnd.github+json",
+                  "Authorization": "Bearer " + process.env.GH_TOKEN,
+                },
+              });
+              if (!response.ok) throw Error("Unable to list fixture artifacts: " + response.status);
+              const { artifacts } = await response.json();
+              for (const { name, expired } of artifacts) {
+                if (expired) continue;
+                const suffixStart = name.lastIndexOf("-") + 1;
+                const key = prefixes.get(name.slice(0, suffixStart));
+                const attempt = Number(name.slice(suffixStart));
+                if (key && Number.isSafeInteger(attempt) && attempt > (latest.get(key) ?? 0)
+                    && attempt <= currentAttempt) {
+                  latest.set(key, attempt);
+                }
+              }
+              if (artifacts.length < 100) break;
+            }
+          }
+          const outputs = [...prefixes].map(([prefix, key]) =>
+            key + "=" + prefix + (latest.get(key) ?? currentAttempt) + "\n"
+          ).join("");
+          fs.appendFileSync(process.env.GITHUB_OUTPUT, outputs);
+          NODE
       - uses: actions/download-artifact@v4
         if: >-
           (env.FOLIO_REVIEW_SCENARIO != 'drawer' && env.FOLIO_REVIEW_SCENARIO != 'drawer-link' &&
           !startsWith(env.FOLIO_REVIEW_SCENARIO, 'drawer-touch') &&
           env.FOLIO_REVIEW_SCENARIO != 'drawer-footer') || startsWith(matrix.profile, 'mobile-')
         with:
-          name: folio-article-catalog-${{ env.FOLIO_REVIEW_FIXTURE }}-${{ github.run_id }}-${{ github.run_attempt }}
+          name: ${{ steps.fixture_artifacts.outputs.current }}
           path: ${{ runner.temp }}/article-viewport-review
       - uses: actions/download-artifact@v4
         if: >-
           (needs.browser.outputs.viewport_review == 'archive' ||
           needs.browser.outputs.viewport_review == 'drawer') && startsWith(matrix.profile, 'mobile-')
         with:
-          name: folio-article-catalog-masthead-before-${{ github.run_id }}-${{ github.run_attempt }}
+          name: ${{ steps.fixture_artifacts.outputs.masthead }}
           path: ${{ runner.temp }}/article-masthead-before
       - uses: actions/download-artifact@v4
         if: needs.browser.outputs.viewport_review == 'drawer-link' && startsWith(matrix.profile, 'mobile-')
         with:
-          name: folio-article-catalog-drawer-link-before-${{ github.run_id }}-${{ github.run_attempt }}
+          name: ${{ steps.fixture_artifacts.outputs.drawer_link }}
           path: ${{ runner.temp }}/article-drawer-link-before
       - uses: actions/download-artifact@v4
         if: startsWith(needs.browser.outputs.viewport_review, 'drawer-touch') && startsWith(matrix.profile, 'mobile-')
         with:
-          name: folio-article-catalog-drawer-touch-webkit-${{ github.run_id }}-${{ github.run_attempt }}
+          name: ${{ steps.fixture_artifacts.outputs.drawer_webkit }}
           path: ${{ runner.temp }}/article-drawer-touch-webkit
       - uses: actions/download-artifact@v4
         if: needs.browser.outputs.viewport_review == 'drawer-footer' && startsWith(matrix.profile, 'mobile-')
         with:
-          name: folio-article-catalog-drawer-footer-before-${{ github.run_id }}-${{ github.run_attempt }}
+          name: ${{ steps.fixture_artifacts.outputs.drawer_footer }}
           path: ${{ runner.temp }}/article-drawer-footer-before
       - name: Export verified original fixture viewports
         if: >-
@@ -629,7 +687,9 @@ jobs:
             "header-home": [
               "masthead-home-title", "masthead-home-open", "masthead-home-back", "masthead-home-refocused",
             ],
-            "header-focus": ["masthead-tab-before", "masthead-tab-focused"],
+            "header-focus": [
+              "masthead-tab-before", "masthead-tab-focused", "masthead-tab-past", "masthead-tab-returned",
+            ],
             drawer: [],
             "drawer-link": [],
             "drawer-footer": [],

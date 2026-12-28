@@ -17,6 +17,7 @@ const referenceScenarios = [
   "header-home",
   "header-home-history",
   "header-focus",
+  "header-focus-reverse",
 ];
 const scenario = referenceScenarios.includes(requestedScenario)
   ? requestedScenario
@@ -25,7 +26,8 @@ const linkScenario = scenario === "drawer-link";
 const headerScenario = scenario === "header-title";
 const homeHistory = scenario === "header-home-history";
 const homeScenario = scenario === "header-home" || homeHistory;
-const focusScenario = scenario === "header-focus";
+const reverseFocusScenario = scenario === "header-focus-reverse";
+const focusScenario = scenario === "header-focus" || reverseFocusScenario;
 const darkTouchScenario = scenario === "drawer-touch-dark";
 const historyTouchScenario = scenario === "drawer-touch-history";
 const touchScenario = scenario === "drawer-touch" || darkTouchScenario || historyTouchScenario;
@@ -408,12 +410,13 @@ async function observeHeaderHome(page, observations, palettes = ["gray", "dark"]
   return { status: paletteRetained ? "observed" : "palette_not_preserved" };
 }
 
-async function observeHeaderFocus(page, observations) {
+async function observeHeaderFocus(page, observations, palettes = ["gray", "dark"]) {
   const title = page.locator("a.site-title").filter({ visible: true });
   const phase = async (state, width, palette, tabs) => {
     const style = await title.evaluate(link => {
       const css = getComputedStyle(link);
       return {
+        active: document.activeElement === link,
         focusVisible: link.matches(":focus-visible"),
         theme: document.documentElement.dataset.theme,
         outlineStyle: css.outlineStyle,
@@ -425,7 +428,7 @@ async function observeHeaderFocus(page, observations) {
     observations.push({ state, width, palette, tabs, style, frame: await captureFrame(page) });
   };
 
-  for (const palette of ["gray", "dark"]) {
+  for (const palette of palettes) {
     if (palette === "dark") {
       const selected = await selectDarkForDrawerTouch(page);
       if (selected !== "dark_selected") return { status: "dark_palette_unverified", selected };
@@ -447,12 +450,48 @@ async function observeHeaderFocus(page, observations) {
         return { status: "tab_target_unverified", width, palette };
       }
       await phase("focused", width, palette, tabs);
+      if (reverseFocusScenario) {
+        step = palette + "-" + width + "-tab-past-title";
+        await page.keyboard.press("Tab");
+        const leftTitle = await title.evaluate(link => {
+          const active = document.activeElement;
+          return active !== link && active !== document.body && active?.matches(":focus-visible");
+        });
+        await phase("tabbed-past", width, palette, tabs + 1);
+        if (!leftTitle) return { status: "next_tab_target_unverified", width, palette };
+
+        step = palette + "-" + width + "-shift-tab-to-title";
+        await page.keyboard.press("Shift+Tab");
+        await phase("reverse-focused", width, palette, tabs);
+      }
     }
   }
-  const verified = observations.every(
-    row => row.style.theme === row.palette && row.style.focusVisible === (row.state === "focused")
-  );
+  const verified = observations.every(row => {
+    const focused = ["focused", "reverse-focused"].includes(row.state);
+    return (
+      row.style.theme === row.palette &&
+      row.style.active === focused &&
+      row.style.focusVisible === focused
+    );
+  });
   return { status: verified ? "observed" : "focus_state_unverified" };
+}
+
+async function observeSeparatePalettes(context, page, observe) {
+  const gray = await observe(page, observations, ["gray"]);
+  if (gray.status !== "observed") return gray;
+
+  step = "dark-open-fresh-reading-page";
+  const darkPage = await context.newPage();
+  darkPage.setDefaultTimeout(8000);
+  const loaded = await darkPage.goto(reference.href, {
+    waitUntil: "domcontentloaded",
+    timeout: 15000,
+  });
+  if (!loaded?.ok() || darkPage.url() !== reference.href) {
+    return { status: "dark_reading_unverified", httpStatus: loaded?.status() ?? null };
+  }
+  return observe(darkPage, observations, ["dark"]);
 }
 
 let step = "launch";
@@ -530,24 +569,14 @@ try {
     paletteSelection = result.palette ?? null;
   } else if (response?.ok() && atReference && homeScenario) {
     step = "activate-reading-title-home";
-    result = await observeHeaderHome(page, observations, homeHistory ? ["gray"] : undefined);
-    if (homeHistory && result.status === "observed") {
-      step = "dark-open-fresh-reading-page";
-      const darkPage = await context.newPage();
-      darkPage.setDefaultTimeout(8000);
-      const loaded = await darkPage.goto(reference.href, {
-        waitUntil: "domcontentloaded",
-        timeout: 15000,
-      });
-      if (loaded?.ok() && darkPage.url() === reference.href) {
-        result = await observeHeaderHome(darkPage, observations, ["dark"]);
-      } else {
-        result = { status: "dark_reading_unverified", httpStatus: loaded?.status() ?? null };
-      }
-    }
+    result = homeHistory
+      ? await observeSeparatePalettes(context, page, observeHeaderHome)
+      : await observeHeaderHome(page, observations);
   } else if (response?.ok() && atReference && focusScenario) {
     step = "focus-title-with-tab";
-    result = await observeHeaderFocus(page, observations);
+    result = reverseFocusScenario
+      ? await observeSeparatePalettes(context, page, observeHeaderFocus)
+      : await observeHeaderFocus(page, observations);
   } else if (response?.ok() && atReference) {
     if (darkTouchScenario) {
       step = "dark-palette";
