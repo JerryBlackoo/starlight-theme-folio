@@ -70,19 +70,20 @@ const pubTime = (raw?: Date | string): number => {
   return Number.isFinite(t) ? t : 0;
 };
 
-const allDocs = ((await getCollection("docs")) as CategoryDoc[])
-  .filter(entry => {
+const categorizedDocs = ((await getCollection("docs")) as CategoryDoc[])
+  .flatMap(entry => {
     const data = entry.data;
-    if (data.draft === true || data.unlisted === true || data.template === "splash") return false;
+    if (data.draft === true || data.unlisted === true || data.template === "splash") return [];
     const { locale, strippedId } = resolveLocaleFromDocId(entry.id, folioConfig.site);
-    if (locale.code !== localeCtx.code) return false;
-    if (!strippedId || strippedId === "index") return false;
-    if (contentPrefix && !strippedId.startsWith(`${contentPrefix}/`)) return false;
+    if (locale.code !== localeCtx.code) return [];
+    if (!strippedId || strippedId === "index") return [];
+    if (contentPrefix && !strippedId.startsWith(`${contentPrefix}/`)) return [];
     const first = strippedId.split("/")[0] ?? "";
-    if (skip.has(first)) return false;
-    return true;
+    if (skip.has(first)) return [];
+    const category = resolveCategoryFromId(tree, strippedId, contentPrefix);
+    return category.matched ? [{ entry, categoryPath: category.path }] : [];
   })
-  .sort((a, b) => pubTime(b.data.pubDatetime) - pubTime(a.data.pubDatetime));
+  .sort((a, b) => pubTime(b.entry.data.pubDatetime) - pubTime(a.entry.data.pubDatetime));
 
 function formatDate(entry: CategoryDoc): string | undefined {
   const raw = entry.data.pubDatetime;
@@ -109,15 +110,12 @@ function buildBranch(node: CategoryNode, fullPath: string, level: number): Categ
   const children = (node.children ?? [])
     .map(child => buildBranch(child, `${fullPath}/${slugifySegment(child.path)}`, level + 1))
     .filter(b => b.totalCount > 0);
-  const directPosts = allDocs
-    .filter(doc => {
-      const { strippedId } = resolveLocaleFromDocId(doc.id, folioConfig.site);
-      return resolveCategoryFromId(tree, strippedId, contentPrefix).path === fullPath;
-    })
-    .map(doc => ({
-      href: docHref(doc),
-      title: doc.data.title,
-      date: formatDate(doc),
+  const directPosts = categorizedDocs
+    .filter(({ categoryPath }) => categoryPath === fullPath)
+    .map(({ entry }) => ({
+      href: docHref(entry),
+      title: entry.data.title,
+      date: formatDate(entry),
     }));
   const totalCount =
     directPosts.length + children.reduce((sum, child) => sum + child.totalCount, 0);
@@ -145,18 +143,12 @@ for (let i = 0; i < segs.length; i += 1) {
 }
 
 const branch = current ? buildBranch(current.node, current.path, 1) : null;
-const directRowItems: PostRowItem[] = allDocs
-  .filter(doc => {
-    const { strippedId } = resolveLocaleFromDocId(doc.id, folioConfig.site);
-    return resolveCategoryFromId(tree, strippedId, contentPrefix).path === cata;
-  })
-  .map(toPostRow);
-const leafRowItems: PostRowItem[] = allDocs
-  .filter(doc => {
-    const { strippedId } = resolveLocaleFromDocId(doc.id, folioConfig.site);
-    return isAncestorOrSelf(cata, resolveCategoryFromId(tree, strippedId, contentPrefix).path);
-  })
-  .map(toPostRow);
+const directRowItems: PostRowItem[] = categorizedDocs
+  .filter(({ categoryPath }) => categoryPath === cata)
+  .map(({ entry }) => toPostRow(entry));
+const leafRowItems: PostRowItem[] = categorizedDocs
+  .filter(({ categoryPath }) => isAncestorOrSelf(cata, categoryPath))
+  .map(({ entry }) => toPostRow(entry));
 const pagesCountKey =
   leafRowItems.length === 1 ? "folio.categories.pagesCountOne" : "folio.categories.pagesCount";
 const totalPagesLabel = labels[pagesCountKey].replace("{count}", String(leafRowItems.length));

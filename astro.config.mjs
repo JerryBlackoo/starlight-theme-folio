@@ -11,10 +11,12 @@ import {
 import { learningReaderAppearance } from "./src/config/learning-reader-appearance.mjs";
 
 const applicationOnlyPaths = ["posts", "mistakes"];
+const includeAssignmentFixtures = process.env.FOLIO_CATEGORY_ASSIGNMENT_FIXTURE === "1";
+const assignmentFixturePaths = includeAssignmentFixtures ? ["others", "unassigned-fixture"] : [];
 const catalog =
   process.env.FOLIO_ARTICLE_FIXTURE === "empty"
     ? { contentPrefix: "empty-catalog-fixture" }
-    : { skipTopLevel: [...applicationOnlyPaths, "depth-fixture"] };
+    : { skipTopLevel: [...applicationOnlyPaths, "depth-fixture", ...assignmentFixturePaths] };
 
 export default defineConfig({
   site: "https://learning.example.invalid",
@@ -67,10 +69,11 @@ export default defineConfig({
                   },
                 ],
               },
+              ...(includeAssignmentFixtures ? [{ path: "others", name: "Other study notes" }] : []),
             ],
             // Keep application-owned article and mistake views outside document categories.
             skipTopLevel: applicationOnlyPaths,
-            onUncategorized: "error",
+            onUncategorized: includeAssignmentFixtures ? "ignore" : "error",
           },
           nav: learningHeaderLinks,
           footer: {

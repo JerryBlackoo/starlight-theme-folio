@@ -315,3 +315,35 @@ test("F-013 category disclosure reaches a fourth-level article", async ({ page }
   await expect(page).toHaveURL(url => url.pathname === article);
   await expect(page.getByRole("heading", { level: 1, name: "Nested study note" })).toBeVisible();
 });
+
+test("F-013 category disclosure excludes unassigned notes", async ({ page }, info) => {
+  test.skip(process.env.FOLIO_CATEGORY_ASSIGNMENT_FIXTURE !== "1", "Requires assignment fixtures");
+  const assigned = "/others/assigned-note/";
+  const unassigned = "/unassigned-fixture/unassigned-note/";
+  await page.goto("/categories/");
+  await choosePalette(page, palette(info));
+  const otherCategory = page.getByRole("link", { name: "Other study notes", exact: true });
+  const card = page.getByRole("article").filter({ has: otherCategory });
+  const entries = card.locator(".folio-cat-card__entries a");
+  await expect(entries).toHaveCount(1);
+  await expect(entries).toHaveAttribute("href", assigned);
+  await expect(card.locator(".folio-cat-card__count-line").last()).toHaveText(/^1\s*page$/);
+  await otherCategory.scrollIntoViewIfNeeded();
+  await expect(otherCategory).toBeInViewport();
+  await capture(page, info, "INTEGRATED-STUDY", "categories-assigned-card", { fullPage: false });
+
+  await otherCategory.click();
+  await expect(page).toHaveURL(url => url.pathname === "/categories/others/");
+  const branch = page.locator("[data-folio-cat-root]");
+  await expect(branch.getByRole("heading", { level: 1, name: "Other study notes" })).toBeVisible();
+  await expect(branch.locator(".folio-cat-total")).toHaveText("1 page");
+  await expect(branch.locator(`a[href="${assigned}"]`)).toBeVisible();
+  await expect(branch.locator(`a[href="${unassigned}"]`)).toHaveCount(0);
+  await capture(page, info, "INTEGRATED-STUDY", "categories-assigned-leaf", { fullPage: false });
+
+  const response = await page.goto(unassigned);
+  expect(response?.status()).toBe(200);
+  const heading = page.getByRole("heading", { level: 1, name: "Unassigned notebook note" });
+  await expect(heading).toBeVisible();
+  await capture(page, info, "INTEGRATED-STUDY", "categories-unassigned-note", { fullPage: false });
+});
