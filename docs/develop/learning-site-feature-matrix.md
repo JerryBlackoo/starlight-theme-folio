@@ -202,6 +202,8 @@ GitHub 托管 Chromium 在 390 × 844 模拟手机视口中实测参考站[标�
 
 [PR #109](https://github.com/JerryBlackoo/starlight-theme-folio/pull/109) 在 390 × 844 和 1440 × 900 的浏览器视口中，以灰色主题完成同一路径的公开参考对照。两种视口都从阅读正文再按两次 Tab 聚焦站名。按 Tab 移出站名，再用 Shift+Tab 返回。站名符合 `:focus-visible`，计算样式的焦点轮廓宽度为 1 px。按 Enter 到达 `/`，主内容区域 `<main>` 可见。每种视口均观测到一次同源 GET `fetch` 返回 200。第一次后退返回原文章，焦点落在页面 body。第二次后退回到原分类，灰色主题保留，分组收起，文章链接隐藏且未聚焦。四种合成站点配置的 20 张原创 PNG 与 #108 逐字节一致。公开参考保留交互指标和截图元数据。真机验证与公开参考像素对比仍待验。 [托管证据](https://github.com/JerryBlackoo/starlight-theme-folio/actions/runs/52392361391/artifacts/18090991091)
 
+[PR #110](https://github.com/JerryBlackoo/starlight-theme-folio/pull/110) 从公开参考站的可见外观控件选择深色，刷新原分类后复测同一路径。390 × 844 和 1440 × 900 的两个浏览器视口各有九个阶段保持深色，涵盖站名聚焦、首页和两次后退。首次后退回到正文时焦点落在页面 body。第二次后退回到收起的分类，文章链接保持隐藏且未聚焦。四种合成配置的 20 张原创 PNG 与 #109 逐字节一致。公开参考保留交互指标和截图摘要，真机与公开参考像素对照仍待验。 [托管证据](https://github.com/JerryBlackoo/starlight-theme-folio/actions/runs/52401558045/artifacts/18095425398)
+
 ## 首页、导航与检索
 
 | 功能与任务 | 路由或拟议测试环境 | 参考状态 | 证据 | 观察或待执行检查 | 后备方案 |
