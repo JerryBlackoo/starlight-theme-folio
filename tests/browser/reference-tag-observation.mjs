@@ -9,9 +9,11 @@ const archive = new URL("/archives/", index);
 const posts = new URL("/posts/", index);
 const graduate = new URL("/categories/graduate-entrance/", index);
 const graduateAlias = new URL(graduate.href.slice(0, -1));
+const computerCategory = new URL("408/", graduate);
 const archiveDark = process.argv[2] === "archives-dark";
 const observeArchives = process.argv[2] === "archives" || archiveDark;
 const observePosts = process.argv[2] === "posts";
+const observeCategory = process.argv[2] === "category";
 const detail = new URL("线性代数/", index);
 const article = new URL(
   "/posts/graduate-entrance/math/2027-quick-review/06-linear-algebra/",
@@ -34,22 +36,23 @@ const canonicalDestinations = new Map([
   [articleAlias.href, article.href],
   [graduateAlias.href, graduate.href],
 ]);
+const tagDocumentPaths = [
+  home.pathname,
+  index.pathname,
+  indexAlias.pathname,
+  detail.pathname,
+  detailAlias.pathname,
+  alternate.pathname,
+  alternateAlias.pathname,
+  article.pathname,
+  articleAlias.pathname,
+];
 const documentPaths = new Set(
-  observePosts
-    ? [posts.pathname, graduate.pathname, graduateAlias.pathname]
-    : observeArchives
-      ? [archive.pathname, article.pathname, articleAlias.pathname]
-      : [
-          home.pathname,
-          index.pathname,
-          indexAlias.pathname,
-          detail.pathname,
-          detailAlias.pathname,
-          alternate.pathname,
-          alternateAlias.pathname,
-          article.pathname,
-          articleAlias.pathname,
-        ]
+  [
+    observeCategory ? [computerCategory.pathname] : null,
+    observePosts ? [posts.pathname, graduate.pathname, graduateAlias.pathname] : null,
+    observeArchives ? [archive.pathname, article.pathname, articleAlias.pathname] : null,
+  ].find(Boolean) ?? tagDocumentPaths
 );
 const tagLinks = "main a[href]:not([download])";
 const viewport = { width: 390, height: 844 };
@@ -763,9 +766,9 @@ async function captureArchive(page, phase, expectedArticle) {
   return { ...observation, archiveMetrics, expectedArticle };
 }
 
-async function observeArchive(browser, dimensions) {
+function newViewportContext(browser, dimensions) {
   const mobile = dimensions.width <= 390;
-  const context = await browser.newContext({
+  return browser.newContext({
     viewport: dimensions,
     deviceScaleFactor: 1,
     isMobile: mobile,
@@ -776,6 +779,10 @@ async function observeArchive(browser, dimensions) {
     serviceWorkers: "block",
     acceptDownloads: false,
   });
+}
+
+async function observeArchive(browser, dimensions) {
+  const context = await newViewportContext(browser, dimensions);
   const frames = [];
   const documentReceipts = [];
   let step = "open_archive";
@@ -903,18 +910,7 @@ async function capturePosts(page, phase) {
 }
 
 async function observePostsHub(browser, dimensions) {
-  const mobile = dimensions.width <= 390;
-  const context = await browser.newContext({
-    viewport: dimensions,
-    deviceScaleFactor: 1,
-    isMobile: mobile,
-    hasTouch: mobile,
-    locale: "zh-CN",
-    colorScheme: "light",
-    reducedMotion: "reduce",
-    serviceWorkers: "block",
-    acceptDownloads: false,
-  });
+  const context = await newViewportContext(browser, dimensions);
   const frames = [];
   const documentReceipts = [];
   let step = "open_posts";
@@ -975,12 +971,97 @@ async function observePostsHub(browser, dimensions) {
   }
 }
 
+async function captureCategory(page, phase) {
+  const frame = await capture(page, phase);
+  const categoryMetrics = await page.evaluate(() => {
+    const main = document.querySelector("main");
+    const links = Array.from(main.querySelectorAll("a[href]:not([download])")).filter(
+      link => link.origin === location.origin && link.pathname.startsWith("/posts/")
+    );
+    const paths = new Set(links.map(link => link.pathname));
+    const visible = links.filter(
+      link => link.getClientRects().length && getComputedStyle(link).visibility === "visible"
+    );
+    const declared = document.title.match(/(\d+)\s*篇/);
+    return {
+      declaredArticles: declared ? Number(declared[1]) : null,
+      articlePaths: paths.size,
+      repeatedArticlePathOccurrences: links.length - paths.size,
+      renderedArticlePaths: new Set(visible.map(link => link.pathname)).size,
+      openDetails: main.querySelectorAll("details[open]").length,
+    };
+  });
+  return { ...frame, categoryMetrics };
+}
+
+async function observeCategoryDisclosure(browser, dimensions) {
+  const context = await newViewportContext(browser, dimensions);
+  const frames = [];
+  const documentReceipts = [];
+  let step = "open_category";
+  try {
+    await routeReadOnly(context, documentReceipts);
+    const page = await context.newPage();
+    page.setDefaultTimeout(8000);
+    const response = await page.goto(computerCategory.href, {
+      waitUntil: "domcontentloaded",
+      timeout: 15000,
+    });
+    if (!response?.ok() || page.url() !== computerCategory.href) {
+      return {
+        status: "category_unavailable",
+        dimensions,
+        httpStatus: response?.status() ?? null,
+        documentReceipts,
+      };
+    }
+    const main = page.locator("main");
+    const heading = main.getByRole("heading", { level: 1, name: "计算机408", exact: true });
+    await heading.waitFor();
+    const expand = main.getByRole("button", { name: "展开全部分类", exact: true });
+    const collapse = main.getByRole("button", { name: /^(收起|折叠)全部分类$/ });
+    await expand.waitFor();
+    frames.push(await captureCategory(page, "category_initial"));
+
+    step = "expand_category";
+    await expand.focus();
+    await expand.press("Enter");
+    await collapse.waitFor();
+    frames.push(await captureCategory(page, "category_expanded"));
+
+    step = "collapse_category";
+    await collapse.click();
+    await expand.waitFor();
+    frames.push(await captureCategory(page, "category_collapsed"));
+
+    step = "reload_category";
+    const reloaded = await page.reload({ waitUntil: "domcontentloaded" });
+    await heading.waitFor();
+    await expand.waitFor();
+    frames.push(await captureCategory(page, "category_reloaded"));
+    return {
+      status: reloaded?.ok() ? "observed" : "reload_unverified",
+      dimensions,
+      frames,
+      documentReceipts,
+    };
+  } catch (error) {
+    return { status: "incomplete", dimensions, step, error: error.name, frames, documentReceipts };
+  } finally {
+    await context.close();
+  }
+}
+
 const browser = await chromium.launch();
 const browserVersion = browser.version();
 const evidence = [];
 try {
-  if (observeArchives || observePosts) {
-    const observe = observePosts ? observePostsHub : observeArchive;
+  if (observeArchives || observePosts || observeCategory) {
+    const observe = observeCategory
+      ? observeCategoryDisclosure
+      : observePosts
+        ? observePostsHub
+        : observeArchive;
     for (const dimensions of [viewport, { width: 1440, height: 900 }]) {
       evidence.push(await observe(browser, dimensions));
     }
@@ -996,13 +1077,21 @@ try {
 const sourceHash = createHash("sha256")
   .update(await readFile(new URL(import.meta.url)))
   .digest("hex");
-const surface = observePosts ? "posts" : observeArchives ? "archive" : "tag";
+const surfaces = [
+  { enabled: observeCategory, name: "category", source: computerCategory },
+  { enabled: observePosts, name: "posts", source: posts },
+  { enabled: observeArchives, name: "archive", source: archive },
+];
+const { name: surface, source } = surfaces.find(candidate => candidate.enabled) ?? {
+  name: "tag",
+  source: index,
+};
 const filename = `reference-${surface}-observation.json`;
 await writeFile(
   path.join(process.env.INTEGRATION_REPORT, filename),
   JSON.stringify(
     {
-      source: observePosts ? posts.href : observeArchives ? archive.href : index.href,
+      source: source.href,
       tagRoute: detail.pathname,
       alternateTagRoute: alternate.pathname,
       publicPaletteFallback: home.href,
