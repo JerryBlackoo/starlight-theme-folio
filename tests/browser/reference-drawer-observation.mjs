@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { writeFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { chromium } from "@playwright/test";
 
@@ -12,11 +12,13 @@ const referenceScenarios = [
   "drawer-touch",
   "drawer-touch-dark",
   "drawer-touch-history",
+  "header-title",
 ];
 const scenario = referenceScenarios.includes(requestedScenario)
   ? requestedScenario
   : "drawer-footer";
 const linkScenario = scenario === "drawer-link";
+const headerScenario = scenario === "header-title";
 const darkTouchScenario = scenario === "drawer-touch-dark";
 const historyTouchScenario = scenario === "drawer-touch-history";
 const touchScenario = scenario === "drawer-touch" || darkTouchScenario || historyTouchScenario;
@@ -225,6 +227,78 @@ async function captureFrame(page) {
   };
 }
 
+async function observeCompactTitle(page) {
+  await page.evaluate(() => document.fonts.ready.then(() => undefined));
+  const title = page.locator("a.site-title").filter({ visible: true });
+  const matches = await title.count();
+  if (matches !== 1) return { status: "title_link_unverified", matches };
+  return title.evaluate(link => {
+    const label = link.querySelector("span:not(.sr-only)");
+    const wrapper = link.closest(".title-wrapper");
+    const header = link.closest("header, [data-folio-header-root]");
+    if (!label || !wrapper || !header || !label.textContent?.trim()) {
+      return { status: "title_label_unverified" };
+    }
+    const labelBox = label.getBoundingClientRect();
+    const wrapperBox = wrapper.getBoundingClientRect();
+    const range = document.createRange();
+    range.selectNodeContents(label);
+    const lines = [...range.getClientRects()].filter(rect => rect.width > 0 && rect.height > 0);
+    const clipped = lines.some(
+      line =>
+        line.left < Math.max(labelBox.left, wrapperBox.left, 0) - 1 ||
+        line.right > Math.min(labelBox.right, wrapperBox.right, innerWidth) + 1 ||
+        line.top < Math.max(labelBox.top, wrapperBox.top, 0) - 1 ||
+        line.bottom > Math.min(labelBox.bottom, wrapperBox.bottom, innerHeight) + 1
+    );
+    const controls = [...header.querySelectorAll("button")].filter(button =>
+      button.checkVisibility({ visibilityProperty: true })
+    );
+    const overlappingControls = controls.filter(button => {
+      const box = button.getBoundingClientRect();
+      return lines.some(
+        line =>
+          Math.min(line.right, box.right) > Math.max(line.left, box.left) + 1 &&
+          Math.min(line.bottom, box.bottom) > Math.max(line.top, box.top) + 1
+      );
+    }).length;
+    const home = new URL(link.href);
+    const homeLink =
+      home.origin === location.origin && home.pathname === "/" && !home.search && !home.hash;
+    const theme = document.documentElement.dataset.theme;
+    return {
+      status: lines.length === 0 ? "unpainted" : clipped ? "clipped" : "fits",
+      homeLink,
+      titleCharacters: Array.from(label.textContent.trim()).length,
+      textRows: new Set(lines.map(line => Math.round(line.top))).size,
+      viewportWidth: innerWidth,
+      viewportHeight: innerHeight,
+      scrollWidth: document.documentElement.scrollWidth,
+      buttonCount: controls.length,
+      overlappingControls,
+      theme: ["gray", "dark", "light", "system"].includes(theme) ? theme : null,
+    };
+  });
+}
+
+async function observeHeaderTitle(page, observations) {
+  const captureTitle = async (phase, width) => {
+    await page.setViewportSize({ width, height: 844 });
+    const geometry = await observeCompactTitle(page);
+    observations.push({ phase, geometry, frame: await captureFrame(page) });
+  };
+  await captureTitle("title-gray-320", 320);
+  await captureTitle("title-gray-390", 390);
+  const palette = await selectDarkForDrawerTouch(page);
+  if (palette !== "dark_selected") return { status: "dark_palette_unverified", palette };
+  await captureTitle("title-dark-390", 390);
+  await captureTitle("title-dark-320", 320);
+  const measured = observations.every(({ geometry }) =>
+    ["fits", "clipped"].includes(geometry.status)
+  );
+  return { status: measured ? "observed" : "title_unverified", palette };
+}
+
 let step = "launch";
 let result = { status: "incomplete" };
 let paletteSelection = null;
@@ -293,7 +367,11 @@ try {
     return active.origin === reference.origin && active.pathname === reference.pathname;
   };
   const atReference = isReference();
-  if (response?.ok() && atReference) {
+  if (response?.ok() && atReference && headerScenario) {
+    step = "read-compact-title";
+    result = await observeHeaderTitle(page, observations);
+    paletteSelection = result.palette ?? null;
+  } else if (response?.ok() && atReference) {
     if (darkTouchScenario) {
       step = "dark-palette";
       paletteSelection = await selectDarkForDrawerTouch(page);
@@ -447,6 +525,9 @@ try {
   await browser.close();
 }
 
+const probeSha256 = createHash("sha256")
+  .update(await readFile(new URL(import.meta.url)))
+  .digest("hex");
 await writeFile(
   path.join(process.env.RUNNER_TEMP, "article-catalog/reference-drawer-observation.json"),
   JSON.stringify(
@@ -454,6 +535,7 @@ await writeFile(
       source: "public-brushup",
       path: reference.pathname,
       candidateCommit: process.env.FOLIO_ARTICLE_CANDIDATE,
+      probeSha256,
       engine: "chromium",
       browserVersion,
       requestedViewport: viewport,
@@ -469,5 +551,11 @@ await writeFile(
     2
   ) + "\n"
 );
-const evidence = JSON.stringify({ scenario, paletteSelection, result, observations });
+const evidence = JSON.stringify({
+  scenario,
+  paletteSelection,
+  probeSha256,
+  result,
+  observations,
+});
 process.stdout.write(`Reference drawer observation: ${evidence}\n`);
