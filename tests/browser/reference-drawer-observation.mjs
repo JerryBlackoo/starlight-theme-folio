@@ -7,6 +7,7 @@ const reference = new URL(
   "https://bu.cnies.org/posts/graduate-entrance/english/vocabulary/english-vocabulary-memory/"
 );
 const linkScenario = process.argv[2] === "drawer-link";
+const touchScenario = process.argv[2] === "drawer-touch";
 const destination = new URL(
   "/posts/graduate-entrance/english/vocabulary/english-vocabulary-error-log/",
   reference
@@ -42,15 +43,21 @@ async function visibleControl(page, options) {
   return null;
 }
 
-async function observeDrawerNewTab(page, capture, isReference, documentStatuses) {
-  await capture("new-tab-ready");
+async function drawerDestinationLink(page) {
   const href = `:is([href="${destination.pathname}"], [href="${destination.href}"])`;
   const link = page.locator(`${drawerSelector} a${href}:not([download])`).filter({ visible: true });
-  if ((await link.count()) !== 1) return { status: "public_link_not_observed" };
-  const sameDestination = await link.evaluate((anchor, expected) => {
-    return anchor.href === expected;
-  }, destination.href);
-  if (!sameDestination) return { status: "public_link_not_observed" };
+  if ((await link.count()) !== 1) return null;
+  const matches = await link.evaluate(
+    (anchor, expected) => anchor.href === expected,
+    destination.href
+  );
+  return matches ? link : null;
+}
+
+async function observeDrawerNewTab(page, capture, isReference, documentStatuses) {
+  await capture("new-tab-ready");
+  const link = await drawerDestinationLink(page);
+  if (!link) return { status: "public_link_not_observed" };
 
   const sourceUrl = page.url();
   let popup;
@@ -97,6 +104,42 @@ async function observeDrawerNewTab(page, capture, isReference, documentStatuses)
   };
 }
 
+async function observeDrawerTouch(page, menu, selection, capture, documentStatuses) {
+  await capture("touch-initial");
+  for (const [phase, expected] of [
+    ["touch-open", "true"],
+    ["touch-closed", "false"],
+    ["touch-reopened", "true"],
+  ]) {
+    await menu.tap();
+    await page.waitForFunction(
+      ({ selection, expected }) => {
+        const button = document.querySelectorAll(selection.selector)[selection.index];
+        return button?.getAttribute("aria-expanded") === expected;
+      },
+      { selection, expected }
+    );
+    await capture(phase);
+  }
+
+  const link = await drawerDestinationLink(page);
+  if (!link) return { status: "public_link_not_observed" };
+  const pageCount = page.context().pages().length;
+  await Promise.all([
+    page.waitForURL(destination.href, { waitUntil: "domcontentloaded" }),
+    link.tap(),
+  ]);
+  const httpStatus = documentStatuses.get(destination.pathname) ?? null;
+  const sameTab = page.context().pages().length === pageCount && page.url() === destination.href;
+  if (!sameTab || httpStatus === null || httpStatus < 200 || httpStatus >= 300) {
+    return { status: "destination_unverified", sameTab, httpStatus };
+  }
+  const heading = page.locator("main h1, .main-frame h1").filter({ visible: true }).first();
+  await heading.waitFor({ state: "visible" });
+  await capture("touch-arrived");
+  return { status: "observed", sameTab, httpStatus, destination: destination.pathname };
+}
+
 const viewport = { width: 320, height: 844 };
 const observations = [];
 const blockedRequests = {};
@@ -138,7 +181,7 @@ try {
       kind !== "document" ||
       (!target.search &&
         (target.pathname === reference.pathname ||
-          (linkScenario && target.pathname === destination.pathname)));
+          ((linkScenario || touchScenario) && target.pathname === destination.pathname)));
     if (
       request.method() !== "GET" ||
       target.origin !== reference.origin ||
@@ -224,54 +267,64 @@ try {
         observations.push({ phase, geometry, frame: await captureFrame(page) });
       };
       const menu = page.locator(selectors.menu.selector).nth(selectors.menu.index);
-      step = "initial";
-      await capture("initial");
-      step = "open";
-      await menu.focus();
-      await page.keyboard.press("Enter");
-      await page.waitForFunction(selection => {
-        const button = document.querySelectorAll(selection.selector)[selection.index];
-        return button?.getAttribute("aria-expanded") === "true";
-      }, selectors.menu);
-      selectors.footer = await visibleControl(page, footerOptions);
-      if (selectors.footer) {
-        await page.locator(selectors.footer.selector).nth(selectors.footer.index).focus();
-        await page.keyboard.press("Shift+Tab");
-        await page.keyboard.press("Tab");
-      }
-      await capture("open");
-      const open = observations.at(-1).geometry;
-      const footerObservable = Boolean(selectors.footer && open.footerHasFocus);
-      if (open.drawerDisplayed && open.menuExpanded === "true") {
-        step = "close";
-        if (!footerObservable) await menu.focus();
+      if (touchScenario) {
+        step = "touch";
+        result = await observeDrawerTouch(page, menu, selectors.menu, capture, documentStatuses);
+      } else {
+        step = "initial";
+        await capture("initial");
+        step = "open";
+        await menu.focus();
         await page.keyboard.press("Enter");
         await page.waitForFunction(selection => {
           const button = document.querySelectorAll(selection.selector)[selection.index];
-          return button?.getAttribute("aria-expanded") === "false";
+          return button?.getAttribute("aria-expanded") === "true";
         }, selectors.menu);
-        await capture("closed");
-        result = {
-          status: footerObservable ? "observed" : "menu_only_observed",
-          sameRoute: isReference(),
-          footerDiscovered: Boolean(selectors.footer),
-        };
-        if (linkScenario && result.sameRoute) {
-          step = "new-tab";
-          await menu.focus();
-          await page.keyboard.press("Enter");
-          try {
-            await page.waitForFunction(selection => {
-              const button = document.querySelectorAll(selection.selector)[selection.index];
-              return button?.getAttribute("aria-expanded") === "true";
-            }, selectors.menu);
-            result.newTab = await observeDrawerNewTab(page, capture, isReference, documentStatuses);
-          } catch (error) {
-            result.newTab = { status: "incomplete", error: error.name };
-          }
+        selectors.footer = await visibleControl(page, footerOptions);
+        if (selectors.footer) {
+          await page.locator(selectors.footer.selector).nth(selectors.footer.index).focus();
+          await page.keyboard.press("Shift+Tab");
+          await page.keyboard.press("Tab");
         }
-      } else {
-        result = { status: "open_state_unverified" };
+        await capture("open");
+        const open = observations.at(-1).geometry;
+        const footerObservable = Boolean(selectors.footer && open.footerHasFocus);
+        if (open.drawerDisplayed && open.menuExpanded === "true") {
+          step = "close";
+          if (!footerObservable) await menu.focus();
+          await page.keyboard.press("Enter");
+          await page.waitForFunction(selection => {
+            const button = document.querySelectorAll(selection.selector)[selection.index];
+            return button?.getAttribute("aria-expanded") === "false";
+          }, selectors.menu);
+          await capture("closed");
+          result = {
+            status: footerObservable ? "observed" : "menu_only_observed",
+            sameRoute: isReference(),
+            footerDiscovered: Boolean(selectors.footer),
+          };
+          if (linkScenario && result.sameRoute) {
+            step = "new-tab";
+            await menu.focus();
+            await page.keyboard.press("Enter");
+            try {
+              await page.waitForFunction(selection => {
+                const button = document.querySelectorAll(selection.selector)[selection.index];
+                return button?.getAttribute("aria-expanded") === "true";
+              }, selectors.menu);
+              result.newTab = await observeDrawerNewTab(
+                page,
+                capture,
+                isReference,
+                documentStatuses
+              );
+            } catch (error) {
+              result.newTab = { status: "incomplete", error: error.name };
+            }
+          }
+        } else {
+          result = { status: "open_state_unverified" };
+        }
       }
     } else {
       step = "initial_control_diagnostics";
@@ -312,7 +365,7 @@ await writeFile(
       engine: "chromium",
       browserVersion,
       requestedViewport: viewport,
-      scenario: linkScenario ? "drawer-link" : "drawer-footer",
+      scenario: touchScenario ? "drawer-touch" : linkScenario ? "drawer-link" : "drawer-footer",
       captures: "ephemeral; only dimensions and hashes are exported",
       startedBy: "manual commit trailer",
       blockedRequests,
