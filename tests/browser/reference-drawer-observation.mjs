@@ -15,6 +15,7 @@ const referenceScenarios = [
   "drawer-touch-history",
   "header-title",
   "header-home",
+  "header-home-history",
   "header-focus",
 ];
 const scenario = referenceScenarios.includes(requestedScenario)
@@ -22,7 +23,8 @@ const scenario = referenceScenarios.includes(requestedScenario)
   : "drawer-footer";
 const linkScenario = scenario === "drawer-link";
 const headerScenario = scenario === "header-title";
-const homeScenario = scenario === "header-home";
+const homeHistory = scenario === "header-home-history";
+const homeScenario = scenario === "header-home" || homeHistory;
 const focusScenario = scenario === "header-focus";
 const darkTouchScenario = scenario === "drawer-touch-dark";
 const historyTouchScenario = scenario === "drawer-touch-history";
@@ -312,7 +314,17 @@ async function observeHeaderHome(page, observations) {
       (link, expected) => link.href === expected && !link.hasAttribute("download"),
       home.href
     );
-  const capture = async (phase, width, palette) => {
+  const reachTitle = async () => {
+    for (let tabs = 0; tabs <= 8; tabs += 1) {
+      const focused = await title.evaluate(
+        link => link === document.activeElement && link.matches(":focus-visible")
+      );
+      if (focused) return tabs;
+      if (tabs < 8) await page.keyboard.press("Tab");
+    }
+    return null;
+  };
+  const capture = async (phase, width, palette, keyboard) => {
     const theme = await html.getAttribute("data-theme");
     observations.push({
       phase,
@@ -320,6 +332,7 @@ async function observeHeaderHome(page, observations) {
       palette,
       theme: ["gray", "dark", "light", "system"].includes(theme) ? theme : null,
       route: new URL(page.url()).pathname,
+      ...(keyboard ? { keyboard } : {}),
       frame: await captureFrame(page),
     });
   };
@@ -334,12 +347,25 @@ async function observeHeaderHome(page, observations) {
       if ((await title.count()) !== 1 || !(await matchesHome())) {
         return { status: "home_title_unverified", width, palette };
       }
-      await title.focus();
-      if (!(await title.evaluate(link => link === document.activeElement))) {
-        return { status: "home_title_focus_unverified", width, palette };
+      let tabs;
+      if (homeHistory) {
+        const reloaded = await page.reload({ waitUntil: "domcontentloaded" });
+        if (!reloaded?.ok() || page.url() !== reference.href) {
+          return { status: "reading_reload_unverified", width, palette };
+        }
+        await title.waitFor();
+        tabs = await reachTitle();
+        if (tabs === null || tabs === 0) {
+          return { status: "home_title_tab_unverified", width, palette, tabs };
+        }
+      } else {
+        await title.focus();
+        if (!(await title.evaluate(link => link === document.activeElement))) {
+          return { status: "home_title_focus_unverified", width, palette };
+        }
       }
-      await capture("reading-focused", width, palette);
-      await title.press("Enter");
+      await capture("reading-focused", width, palette, homeHistory ? { tabs } : undefined);
+      await page.keyboard.press("Enter");
       await page.waitForURL(home.href, { waitUntil: "domcontentloaded" });
       await page.locator("main").waitFor();
       await capture("home-open", width, palette);
@@ -350,7 +376,20 @@ async function observeHeaderHome(page, observations) {
       if ((await title.count()) !== 1 || !(await matchesHome())) {
         return { status: "restored_title_unverified", width, palette };
       }
-      await capture("reading-back", width, palette);
+      if (homeHistory) {
+        const returnedFocus = await title.evaluate(link => {
+          if (link === document.activeElement) return "title";
+          return document.activeElement === document.body ? "body" : "other";
+        });
+        await capture("reading-back", width, palette, { returnedFocus });
+        const returnTabs = await reachTitle();
+        if (returnTabs === null) {
+          return { status: "restored_title_tab_unverified", width, palette, returnedFocus };
+        }
+        await capture("reading-refocused", width, palette, { tabs: returnTabs });
+      } else {
+        await capture("reading-back", width, palette);
+      }
     }
   }
 

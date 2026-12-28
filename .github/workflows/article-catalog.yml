@@ -74,7 +74,7 @@ jobs:
           requested="$(git -C "$FOLIO_ARTICLE_SCENARIO_CHECKOUT" show -s --format='%(trailers:key=Folio-Review-Viewport-PNG,valueonly)' HEAD)"
           reference="$(git -C "$FOLIO_ARTICLE_SCENARIO_CHECKOUT" show -s --format='%(trailers:key=Folio-Reference-Observation,valueonly)' HEAD)"
           case "$reference" in
-            drawer-footer|drawer-link|drawer-touch|drawer-touch-dark|drawer-touch-history|header-title|header-home|header-focus)
+            drawer-footer|drawer-link|drawer-touch|drawer-touch-dark|drawer-touch-history|header-title|header-home|header-home-history|header-focus)
               echo "reference_review=$reference" >> "$GITHUB_OUTPUT" ;;
           esac
           case "$requested" in
@@ -129,6 +129,7 @@ jobs:
           steps.review_request.outputs.reference_review == 'drawer-touch-history' ||
           steps.review_request.outputs.reference_review == 'header-title' ||
           steps.review_request.outputs.reference_review == 'header-home' ||
+          steps.review_request.outputs.reference_review == 'header-home-history' ||
           steps.review_request.outputs.reference_review == 'header-focus')
         working-directory: harness
         env:
@@ -301,6 +302,7 @@ jobs:
             "masthead-home-title": /^\/fixtures\/catalog-undated\/$/,
             "masthead-home-open": /^\/$/,
             "masthead-home-back": /^\/fixtures\/catalog-undated\/$/,
+            "masthead-home-refocused": /^\/fixtures\/catalog-undated\/$/,
             "masthead-tab-before": /^\/fixtures\/catalog-undated\/$/,
             "masthead-tab-focused": /^\/fixtures\/catalog-undated\/$/,
           };
@@ -419,6 +421,20 @@ jobs:
                   }
                 }
               }
+              let mastheadHistory;
+              if (phase === "masthead-home-refocused") {
+                mastheadHistory = JSON.parse(
+                  fs.readFileSync(path.join(folder, "masthead-home-history.json"), "utf8")
+                );
+                const { outboundTabs, returnedFocus, returnTabs } = mastheadHistory;
+                if (mastheadHistory.profile !== data.project ||
+                    !Number.isInteger(outboundTabs) || outboundTabs < 1 || outboundTabs > 8 ||
+                    !Number.isInteger(returnTabs) || returnTabs < 0 || returnTabs > 8 ||
+                    !["title", "body", "other"].includes(returnedFocus) ||
+                    (returnTabs === 0 && returnedFocus !== "title")) {
+                  throw Error("Invalid masthead Home history receipt for " + data.project);
+                }
+              }
               let touchInput;
               if (Object.hasOwn(drawerTouchRoutes, phase)) {
                 touchInput = JSON.parse(fs.readFileSync(path.join(folder, "drawer-touch-input.json"), "utf8"));
@@ -439,6 +455,7 @@ jobs:
               receipts.set(key, {
                 phase, profile: data.project, url: data.url, browser,
                 ...(mastheadFocus ? { mastheadFocus } : {}),
+                ...(mastheadHistory ? { mastheadHistory } : {}),
                 ...(touchInput ? { touchInput } : {}),
                 ...(footerFocus ? { footerFocus } : {}),
                 file: dir.name + "/" + png, viewport: data.viewport, theme: data.theme, sha256,
@@ -506,6 +523,7 @@ jobs:
             ${{ runner.temp }}/article-catalog/tests/*/drawer-touch-input.json
             ${{ runner.temp }}/article-catalog/tests/*/drawer-footer-focus.json
             ${{ runner.temp }}/article-catalog/tests/*/masthead-tab-state.json
+            ${{ runner.temp }}/article-catalog/tests/*/masthead-home-history.json
             ${{ runner.temp }}/article-catalog/tests/*/masthead-focus/*.png
           if-no-files-found: error
           retention-days: 14
@@ -607,7 +625,9 @@ jobs:
             ],
             empty: ["empty-articles", "empty-archives", "empty-tags", "empty-restored"],
             archive: ["archive", "archive-undated", "archive-undated-open", "archive-undated-restored"],
-            "header-home": ["masthead-home-title", "masthead-home-open", "masthead-home-back"],
+            "header-home": [
+              "masthead-home-title", "masthead-home-open", "masthead-home-back", "masthead-home-refocused",
+            ],
             "header-focus": ["masthead-tab-before", "masthead-tab-focused"],
             drawer: [],
             "drawer-link": [],

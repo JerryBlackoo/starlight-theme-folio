@@ -119,11 +119,22 @@ test("reading site title opens Home and returns to the same note", async ({ page
   await choosePalette(page, theme);
   await expect(page.getByRole("heading", { name: heading, exact: true })).toBeVisible();
   await expect(siteTitle).toHaveAttribute("href", "/");
-  await siteTitle.focus();
-  await expect(siteTitle).toBeFocused();
+  await page.reload();
+  const reachTitle = async () => {
+    for (let tabs = 0; tabs <= 8; tabs += 1) {
+      const focused = await siteTitle.evaluate(
+        link => link === document.activeElement && link.matches(":focus-visible")
+      );
+      if (focused) return tabs;
+      if (tabs < 8) await page.keyboard.press("Tab");
+    }
+    return null;
+  };
+  const outboundTabs = await reachTitle();
+  expect(outboundTabs).toBeGreaterThan(0);
   await frame("masthead-home-title");
 
-  await siteTitle.press("Enter");
+  await page.keyboard.press("Enter");
   await expect(page).toHaveURL(url => url.pathname === "/" && !url.search && !url.hash);
   await expect(page.locator("#folio-home-heading")).toBeVisible();
   await frame("masthead-home-open");
@@ -133,7 +144,18 @@ test("reading site title opens Home and returns to the same note", async ({ page
   await expect(page.getByRole("heading", { name: heading, exact: true })).toBeVisible();
   await expect(siteTitle).toBeVisible();
   await expect(siteTitle).toHaveAttribute("href", "/");
+  const returnedFocus = await siteTitle.evaluate(link => {
+    if (link === document.activeElement) return "title";
+    return document.activeElement === document.body ? "body" : "other";
+  });
   await frame("masthead-home-back");
+  const returnTabs = await reachTitle();
+  expect(returnTabs).not.toBeNull();
+  await frame("masthead-home-refocused");
+  await writeFile(
+    info.outputPath("masthead-home-history.json"),
+    JSON.stringify({ profile: info.project.name, outboundTabs, returnedFocus, returnTabs }) + "\n"
+  );
 });
 
 test("articles, pagination, tags and archive navigation", async ({ page }, info) => {
