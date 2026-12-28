@@ -14,7 +14,7 @@ import {
   collectDuplicateTransitionNames,
   getTopLevelCategories,
   isAncestorOrSelf,
-  resolveCategoryFromId,
+  resolveCategoryPathsFromId,
   resolveCategoryName,
   slugifySegment,
 } from "../lib/categories.js";
@@ -58,23 +58,24 @@ const categorizedDocs = ((await getCollection("docs")) as CategoryDoc[])
     if (contentPrefix && !strippedId.startsWith(`${contentPrefix}/`)) return [];
     const first = strippedId.split("/")[0] ?? "";
     if (skip.has(first)) return [];
-    const category = resolveCategoryFromId(tree, strippedId, contentPrefix);
-    return category.matched ? [{ entry, categoryPath: category.path }] : [];
+    const categoryPaths = resolveCategoryPathsFromId(tree, strippedId, contentPrefix);
+    return categoryPaths.length > 0 ? [{ entry, categoryPaths }] : [];
   })
   .sort((a, b) => pubTime(b.entry.data.pubDatetime) - pubTime(a.entry.data.pubDatetime));
 
 const topCats = getTopLevelCategories(tree);
+const countInCategory = (path: string) =>
+  categorizedDocs.filter(({ categoryPaths }) =>
+    categoryPaths.some(categoryPath => isAncestorOrSelf(path, categoryPath))
+  );
+
 const cards = topCats
   .map(cat => {
-    const matching = categorizedDocs.filter(({ categoryPath }) =>
-      isAncestorOrSelf(cat.path, categoryPath)
-    );
+    const matching = countInCategory(cat.path);
     const subcats = cat.children
       .map(child => {
         const subPath = `${cat.path}/${slugifySegment(child.path)}`;
-        const count = categorizedDocs.filter(({ categoryPath }) =>
-          isAncestorOrSelf(subPath, categoryPath)
-        ).length;
+        const count = countInCategory(subPath).length;
         return {
           name: resolveCategoryName(child, lang),
           href: siteHref(`${basePath}/${subPath}`),

@@ -12,10 +12,11 @@ import {
   resolveLocaleFromDocId,
 } from "../lib/locale.js";
 import {
+  collectDuplicateTransitionNames,
   findCategoryByPath,
   getAllCategoryPaths,
   isAncestorOrSelf,
-  resolveCategoryFromId,
+  resolveCategoryPathsFromId,
   resolveCategoryName,
   slugifySegment,
   toTransitionName,
@@ -80,8 +81,8 @@ const categorizedDocs = ((await getCollection("docs")) as CategoryDoc[])
     if (contentPrefix && !strippedId.startsWith(`${contentPrefix}/`)) return [];
     const first = strippedId.split("/")[0] ?? "";
     if (skip.has(first)) return [];
-    const category = resolveCategoryFromId(tree, strippedId, contentPrefix);
-    return category.matched ? [{ entry, categoryPath: category.path }] : [];
+    const categoryPaths = resolveCategoryPathsFromId(tree, strippedId, contentPrefix);
+    return categoryPaths.length > 0 ? [{ entry, categoryPaths }] : [];
   })
   .sort((a, b) => pubTime(b.entry.data.pubDatetime) - pubTime(a.entry.data.pubDatetime));
 
@@ -111,14 +112,15 @@ function buildBranch(node: CategoryNode, fullPath: string, level: number): Categ
     .map(child => buildBranch(child, `${fullPath}/${slugifySegment(child.path)}`, level + 1))
     .filter(b => b.totalCount > 0);
   const directPosts = categorizedDocs
-    .filter(({ categoryPath }) => categoryPath === fullPath)
+    .filter(({ categoryPaths }) => categoryPaths.includes(fullPath))
     .map(({ entry }) => ({
       href: docHref(entry),
       title: entry.data.title,
       date: formatDate(entry),
     }));
-  const totalCount =
-    directPosts.length + children.reduce((sum, child) => sum + child.totalCount, 0);
+  const totalCount = categorizedDocs.filter(({ categoryPaths }) =>
+    categoryPaths.some(categoryPath => isAncestorOrSelf(fullPath, categoryPath))
+  ).length;
   return {
     name: resolveCategoryName(node, lang),
     href: siteHref(`${basePath}/${fullPath}`),
@@ -144,11 +146,20 @@ for (let i = 0; i < segs.length; i += 1) {
 
 const branch = current ? buildBranch(current.node, current.path, 1) : null;
 const directRowItems: PostRowItem[] = categorizedDocs
-  .filter(({ categoryPath }) => categoryPath === cata)
+  .filter(({ categoryPaths }) => categoryPaths.includes(cata))
   .map(({ entry }) => toPostRow(entry));
 const leafRowItems: PostRowItem[] = categorizedDocs
-  .filter(({ categoryPath }) => isAncestorOrSelf(cata, categoryPath))
+  .filter(({ categoryPaths }) => categoryPaths.some(path => isAncestorOrSelf(cata, path)))
   .map(({ entry }) => toPostRow(entry));
+function branchTargets(branch: CategoryTreeBranch): string[] {
+  return [branch.href, ...branch.directPosts.map(post => post.href), ...branch.children.flatMap(branchTargets)];
+}
+
+const duplicateMorphs = collectDuplicateTransitionNames([
+  currentHref,
+  ...directRowItems.map(post => post.href),
+  ...(branch?.children.flatMap(branchTargets) ?? []),
+]);
 const pagesCountKey =
   leafRowItems.length === 1 ? "folio.categories.pagesCountOne" : "folio.categories.pagesCount";
 const totalPagesLabel = labels[pagesCountKey].replace("{count}", String(leafRowItems.length));
@@ -207,6 +218,7 @@ const totalPagesLabel = labels[pagesCountKey].replace("{count}", String(leafRowI
               countUnitTemplate={labels["folio.categories.countUnit"]}
               undatedLabel={labels["folio.postRows.undated"]}
               defaultOpen={catConfig ? catConfig.defaultOpen : true}
+              skipMorph={duplicateMorphs}
             />
           ))}
 
@@ -219,7 +231,7 @@ const totalPagesLabel = labels[pagesCountKey].replace("{count}", String(leafRowI
                 latestLabel={labels["folio.postRows.latest"]}
                 undatedLabel={labels["folio.postRows.undated"]}
                 morph
-                skipMorph={[toTransitionName(currentHref)]}
+                skipMorph={[toTransitionName(currentHref), ...duplicateMorphs]}
               />
             </section>
           )}

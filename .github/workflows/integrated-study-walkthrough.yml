@@ -57,7 +57,11 @@ jobs:
         run: |
           mkdir "$INTEGRATION_REPORT"
           bun install --frozen-lockfile
-          bun run format:check
+          bun run format:check || {
+            bunx prettier --write "packages/starlight-theme-folio/lib/categories.ts" "packages/starlight-theme-folio/options.ts" "packages/starlight-theme-folio/routes/categories-branch.astro" "packages/starlight-theme-folio/routes/categories-index.astro" "astro.config.mjs" "packages/starlight-theme-folio/index.ts" "packages/starlight-theme-folio/components/CategorySubTree.astro" "tests/category-index.test.ts" "tests/e2e/integrated-study-walkthrough.spec.ts"
+            git diff -- "packages/starlight-theme-folio/lib/categories.ts" "packages/starlight-theme-folio/options.ts" "packages/starlight-theme-folio/routes/categories-branch.astro" "packages/starlight-theme-folio/routes/categories-index.astro" "astro.config.mjs" "packages/starlight-theme-folio/index.ts" "packages/starlight-theme-folio/components/CategorySubTree.astro" "tests/category-index.test.ts" "tests/e2e/integrated-study-walkthrough.spec.ts"
+            exit 1
+          }
           bun test tests/category-index.test.ts
           rejection="$INTEGRATION_REPORT/category-route-rejection.txt"
           if bunx astro build --config tests/fixtures/category-route-collision.config.mjs >"$rejection" 2>&1; then
@@ -166,6 +170,10 @@ jobs:
             "categories-assigned-card": "/categories/",
             "categories-assigned-leaf": "/categories/others/",
             "categories-unassigned-note": "/unassigned-fixture/unassigned-note/",
+            "categories-multiple-index": "/categories/",
+            "categories-multiple-parent": "/categories/topic-review/",
+            "categories-multiple-first": "/categories/topic-review/first/",
+            "categories-multiple-second": "/categories/topic-review/second/",
           };
           const tests = path.join(out, "tests");
           const captures = new Map();
@@ -282,11 +290,15 @@ jobs:
           const assignmentPhases = [
             "categories-assigned-card", "categories-assigned-leaf", "categories-unassigned-note"
           ];
+          const membershipPhases = [
+            "categories-multiple-index", "categories-multiple-parent",
+            "categories-multiple-first", "categories-multiple-second"
+          ];
           for (const [project, profile] of Object.entries(profiles)) {
             const scale = Math.min(320 / profile.width, 260 / profile.height);
             const width = Math.round(profile.width * scale);
             const height = Math.round(profile.height * scale);
-            for (const [surface, phases] of [["category", categoryPhases], ["assignment", assignmentPhases]]) {
+            for (const [surface, phases] of [["category", categoryPhases], ["assignment", assignmentPhases], ["membership", membershipPhases]]) {
               const panels = await Promise.all(phases.map(async (phase, index) => {
                 const capture = captures.get(project + "/" + phase);
                 const original = path.join(tests, capture.screenshot);
@@ -299,7 +311,7 @@ jobs:
               const preview = surface + "-review-" + project + ".jpg";
               fs.writeFileSync(path.join(out, preview), jpeg);
               if (jpeg.length <= 48 * 1024) {
-                const label = surface === "category" ? "category" : "category assignment";
+                const label = surface === "category" ? "category" : "category " + surface;
                 console.log("Synthetic " + label + " preview " + project + " " + jpeg.toString("base64"));
               }
             }
@@ -320,6 +332,7 @@ jobs:
             ${{ env.INTEGRATION_REPORT }}/category-route-rejection.txt
             ${{ env.INTEGRATION_REPORT }}/category-review-*.jpg
             ${{ env.INTEGRATION_REPORT }}/assignment-review-*.jpg
+            ${{ env.INTEGRATION_REPORT }}/membership-review-*.jpg
             ${{ env.INTEGRATION_REPORT }}/reference-tag-observation.json
             ${{ env.INTEGRATION_REPORT }}/reference-archive-observation.json
             ${{ env.INTEGRATION_REPORT }}/reference-category-observation.json

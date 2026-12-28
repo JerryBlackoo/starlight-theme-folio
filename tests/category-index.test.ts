@@ -4,6 +4,7 @@ import {
   getAllCategoryPaths,
   getTopLevelCategories,
   resolveCategoryFromId,
+  resolveCategoryPathsFromId,
 } from "../packages/starlight-theme-folio/lib/categories.ts";
 
 test("category cards reject root labels that share a normalized route", () => {
@@ -46,4 +47,33 @@ test("the same local slug can be used under distinct category roots", () => {
     "practice/examples",
   ]);
   assert.equal(resolveCategoryFromId(tree, "practice/examples/sample").path, "practice/examples");
+});
+
+test("additional categories reuse the original document route and deduplicate configured membership", () => {
+  const tree = [
+    { path: "fixtures", children: [{ path: "reading", additionalDocs: ["/fixtures/reading/"] }] },
+    {
+      path: "topics",
+      children: [
+        { path: "first", additionalDocs: ["fixtures/reading", "/fixtures/reading/"] },
+        { path: "second", additionalDocs: ["fixtures/reading", "outside/note"] },
+      ],
+    },
+  ];
+
+  expect(resolveCategoryPathsFromId(tree, "fixtures/reading")).toEqual([
+    "fixtures/reading",
+    "topics/first",
+    "topics/second",
+  ]);
+  expect(resolveCategoryPathsFromId(tree, "outside/note")).toEqual(["topics/second"]);
+  expect(resolveCategoryPathsFromId(tree, "outside/another-note")).toEqual([]);
+});
+
+test("additional category document IDs cannot be URL fragments or traversal paths", () => {
+  for (const id of ["fixtures/reading#part", "../fixtures/reading", "/"]) {
+    expect(() => buildCategoryIndex([{ path: "topics", additionalDocs: [id] }])).toThrow(
+      /Invalid additional document ID/
+    );
+  }
 });

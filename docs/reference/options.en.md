@@ -281,6 +281,8 @@ export default defineConfig({
 
 `categories` drives `/categories` index and branch pages, JSON-LD breadcrumbs, and the search filter tree. Resolution strips locale prefixes (such as `zh/`) before longest-prefix path matching so Pagefind index keys stay language-neutral while labels localize cleanly.
 
+Set `additionalDocs: ["guides/topic"]` on a category node to list the same document under several categories by its locale-stripped document ID. The category pages and generated sidebar use these memberships and link to the document's own route. An ancestor counts each document once. Breadcrumbs and search use the primary category inferred from the document path.
+
 | Key | Type | Default | Purpose |
 | --- | --- | --- | --- |
 | `tree` | `FolioCategoryNode[]` | required | Multi-level tree of `{ path, name, translations?, children? }` |

@@ -102,6 +102,8 @@ export interface FolioCategoryNode {
   name?: string;
   translations?: Record<string, string>;
   path: string;
+  /** Exact locale-stripped document IDs also listed under this category. */
+  additionalDocs?: string[];
   children?: FolioCategoryNode[];
 }
 

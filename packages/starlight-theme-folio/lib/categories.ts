@@ -102,12 +102,18 @@ export function resolveCategoryName(
 }
 
 const indexCache = new WeakMap<CategoryNode[], Map<string, ResolvedCategory>>();
+const explicitMemberships = new WeakMap<CategoryNode[], Map<string, string[]>>();
+
+function categoryDocKey(id: string): string {
+  return id.trim().replace(/^\/+|\/+$/g, "").replace(/\.(mdx?|markdown)$/i, "").replace(/\/index$/, "");
+}
 
 export function buildCategoryIndex(tree: CategoryNode[]): Map<string, ResolvedCategory> {
   const cached = indexCache.get(tree);
   if (cached) return cached;
 
   const index = new Map<string, ResolvedCategory>();
+  const memberships = new Map<string, string[]>();
   const walk = (nodes: CategoryNode[], level: number, parentPath: string | undefined) => {
     for (const node of nodes) {
       const seg = slugifySegment(node.path);
@@ -129,11 +135,20 @@ export function buildCategoryIndex(tree: CategoryNode[]): Map<string, ResolvedCa
         node,
         matched: true,
       });
+      for (const doc of new Set((node.additionalDocs ?? []).map(categoryDocKey))) {
+        if (!doc || doc === "index" || /[?#\\]|(?:^|\/)\.{1,2}(?:\/|$)/.test(doc)) {
+          throw new Error(`[starlight-theme-folio] Invalid additional document ID ${JSON.stringify(doc)} for ${JSON.stringify(fullPath)}.`);
+        }
+        const paths = memberships.get(doc) ?? [];
+        paths.push(fullPath);
+        memberships.set(doc, paths);
+      }
       if (node.children?.length) walk(node.children, level + 1, fullPath);
     }
   };
   walk(tree, 1, undefined);
   indexCache.set(tree, index);
+  explicitMemberships.set(tree, memberships);
   return index;
 }
 
@@ -224,6 +239,22 @@ export function resolveCategoryFromId(
     node: { path: fallback.path, name: fallback.name },
     matched: false,
   };
+}
+
+/**
+ * Returns the inferred primary category and explicit additional categories for a document.
+ * Multiple listings share its original route. The result contains each category path only once.
+ */
+export function resolveCategoryPathsFromId(
+  tree: CategoryNode[],
+  id: string,
+  contentPrefix = "",
+  site?: FolioSiteRuntime
+): string[] {
+  const primary = resolveCategoryFromId(tree, id, contentPrefix, undefined, site);
+  const key = categoryDocKey(site ? resolveLocaleFromDocId(id, site).strippedId : id);
+  const extra = explicitMemberships.get(tree)?.get(key) ?? [];
+  return [...new Set(primary.matched ? [primary.path, ...extra] : extra)];
 }
 
 /**
@@ -360,10 +391,12 @@ export function buildCategorySidebar(
 
   const byCategory = new Map<string, ScannedDoc[]>();
   for (const doc of docs) {
-    const cat = resolveCategoryFromId(options.tree, doc.slug, contentPrefix);
-    const list = byCategory.get(cat.path) ?? [];
-    list.push(doc);
-    byCategory.set(cat.path, list);
+    const paths = resolveCategoryPathsFromId(options.tree, doc.slug, contentPrefix);
+    for (const categoryPath of paths.length > 0 ? paths : ["others"]) {
+      const list = byCategory.get(categoryPath) ?? [];
+      list.push(doc);
+      byCategory.set(categoryPath, list);
+    }
   }
 
   for (const list of byCategory.values()) {

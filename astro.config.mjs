@@ -69,7 +69,19 @@ export default defineConfig({
                   },
                 ],
               },
-              ...(includeAssignmentFixtures ? [{ path: "others", name: "Other study notes" }] : []),
+              ...(includeAssignmentFixtures
+                ? [
+                    { path: "others", name: "Other study notes" },
+                    {
+                      path: "topic-review",
+                      name: "Topic review",
+                      children: [
+                        { path: "first", name: "First topic", additionalDocs: ["fixtures/reading"] },
+                        { path: "second", name: "Second topic", additionalDocs: ["fixtures/reading"] },
+                      ],
+                    },
+                  ]
+                : []),
             ],
             // Keep application-owned article and mistake views outside document categories.
             skipTopLevel: applicationOnlyPaths,

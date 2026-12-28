@@ -280,6 +280,65 @@ test("F-013 category disclosure retains article links", async ({ page }, info) =
   await expect(main.getByRole("link", { name: "Empty sample", exact: true })).toHaveCount(0);
 });
 
+test("F-013 category disclosure lists one document in two branches without double counting", async ({
+  page,
+}, info) => {
+  await page.goto("/categories/");
+  await choosePalette(page, palette(info));
+  const topicCard = page.locator(".folio-cat-card").filter({
+    has: page.getByRole("heading", { level: 2, name: "Topic review" }),
+  });
+  await expect(topicCard).toContainText("1 page");
+  await expect(topicCard).toContainText("2 subcategories");
+  await capture(page, info, "INTEGRATED-STUDY", "categories-multiple-index", {
+    fullPage: false,
+  });
+
+  await topicCard.getByRole("heading", { level: 2, name: "Topic review" }).getByRole("link").click();
+  await expect(page).toHaveURL(url => url.pathname === "/categories/topic-review/");
+  const main = page.locator("[data-folio-cat-root]");
+  await expect(main.locator(".folio-cat-total")).toHaveText("1 page");
+  const branches = main.locator("details[data-folio-cat-branch]");
+  await expect(branches).toHaveCount(2);
+  await expect(main.locator("details[data-folio-cat-branch][open]")).toHaveCount(0);
+  await main.getByRole("button", { name: "Expand all", exact: true }).press("Enter");
+  await expect(main.locator("details[data-folio-cat-branch][open]")).toHaveCount(2);
+
+  const excerptLinks = branches.locator('.folio-cat-body a[href="/fixtures/reading/"]');
+  await expect(excerptLinks).toHaveCount(2);
+  for (const link of await excerptLinks.all()) {
+    await expect(link).toBeVisible();
+  }
+  const titleNames = await excerptLinks.locator(".folio-table-post-title").evaluateAll(titles =>
+    titles.map(title => getComputedStyle(title).viewTransitionName)
+  );
+  expect(titleNames).toEqual(["none", "none"]);
+  await capture(page, info, "INTEGRATED-STUDY", "categories-multiple-parent", {
+    fullPage: false,
+  });
+
+  const first = main.getByRole("link", { name: "First topic", exact: true });
+  await first.click();
+  await expect(page).toHaveURL(url => url.pathname === "/categories/topic-review/first/");
+  await expect(main.locator(".folio-cat-total")).toHaveText("1 page");
+  await expect(main.getByRole("link", { name: "Reading sample", exact: true })).toHaveCount(1);
+  await capture(page, info, "INTEGRATED-STUDY", "categories-multiple-first", { fullPage: false });
+
+  await main.getByRole("link", { name: "Topic review", exact: true }).click();
+  await main.getByRole("link", { name: "Second topic", exact: true }).click();
+  await expect(page).toHaveURL(url => url.pathname === "/categories/topic-review/second/");
+  await expect(main.locator(".folio-cat-total")).toHaveText("1 page");
+  const article = main.getByRole("link", { name: "Reading sample", exact: true });
+  await expect(article).toHaveCount(1);
+  await expect(article).toHaveAttribute("href", "/fixtures/reading/");
+  await capture(page, info, "INTEGRATED-STUDY", "categories-multiple-second", {
+    fullPage: false,
+  });
+  await article.click();
+  await expect(page).toHaveURL(url => url.pathname === "/fixtures/reading/");
+  await expect(page.getByRole("heading", { level: 1, name: "Reading sample" })).toBeVisible();
+});
+
 test("F-013 category disclosure reaches a fourth-level article", async ({ page }, info) => {
   const leaf = "/categories/depth-fixture/level-two/level-three/level-four/";
   const article = "/depth-fixture/level-two/level-three/level-four/deep-note/";
