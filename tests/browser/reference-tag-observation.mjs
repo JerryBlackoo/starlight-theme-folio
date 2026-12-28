@@ -53,6 +53,7 @@ async function capture(page, phase) {
   const png = await page.screenshot({ animations: "disabled", timeout: 8000 });
   return {
     phase,
+    route: new URL(page.url()).pathname,
     ...measurements,
     frame: {
       width: png.readUInt32BE(16),
@@ -72,6 +73,8 @@ async function routeReadOnly(context) {
     if (
       request.method() !== "GET" ||
       url.origin !== index.origin ||
+      url.username ||
+      url.password ||
       kind === "media" ||
       !allowedDocument
     ) {
@@ -92,9 +95,38 @@ async function routeReadOnly(context) {
         URL.canParse(location, url) &&
         new URL(location, url).href === detail.href;
       if (!isCanonicalRedirect) return route.abort("blockedbyclient");
+      // Chromium may skip route handlers after HTTP redirects. Start a fresh request instead.
+      return route.fulfill({
+        status: 200,
+        contentType: "text/html; charset=utf-8",
+        headers: { refresh: `0; url=${detail.href}`, "cache-control": "no-store" },
+        body: "",
+      });
     }
     return route.fulfill({ response });
   });
+}
+
+async function selectDarkTheme(page) {
+  const dark = page.getByRole("radio", { name: "深色", exact: true });
+  const darkButton = page.getByRole("button", { name: "深色", exact: true });
+  const label = page.getByText("深色", { exact: true });
+  const choice = dark.or(darkButton).or(label).filter({ visible: true });
+  if ((await choice.count()) !== 1) {
+    const trigger = page
+      .getByRole("button", { name: /^(调色盘|打开调色盘|外观与阅读设置)$/ })
+      .filter({ visible: true });
+    if ((await trigger.count()) !== 1) return "palette_not_observed";
+    await trigger.click();
+  }
+  if ((await choice.count()) !== 1) return "dark_choice_not_observed";
+  await choice.click();
+  try {
+    await page.waitForFunction(() => document.documentElement.dataset.theme === "dark");
+    return "dark_selected";
+  } catch {
+    return "theme_change_unverified";
+  }
 }
 
 async function focusPredecessor(page) {
@@ -144,6 +176,7 @@ async function observeTag(browser, colorScheme) {
   });
   const frames = [];
   let step = "open_index";
+  let themeSelection = "default";
   try {
     await routeReadOnly(context);
     const page = await context.newPage();
@@ -152,17 +185,26 @@ async function observeTag(browser, colorScheme) {
     if (!response?.ok() || page.url() !== index.href) {
       return { colorScheme, status: "index_unavailable", httpStatus: response?.status() ?? null };
     }
+    if (colorScheme === "dark") {
+      try {
+        themeSelection = await selectDarkTheme(page);
+      } catch (error) {
+        themeSelection = error.name;
+      }
+    }
     frames.push(await capture(page, "index"));
 
     step = "tab_to_tag";
     const control = await focusPredecessor(page);
     if (!control.positioned) {
-      return { colorScheme, status: "tag_predecessor_unavailable", control, frames };
+      return { colorScheme, themeSelection, status: "tag_predecessor_unavailable", control, frames };
     }
     await page.keyboard.press("Tab");
     const focused = await capture(page, "tag_focused");
     frames.push(focused);
-    if (!focused.selectedTagFocused) return { colorScheme, status: "tag_not_focused", frames };
+    if (!focused.selectedTagFocused) {
+      return { colorScheme, themeSelection, status: "tag_not_focused", frames };
+    }
 
     step = "open_detail";
     await page.keyboard.press("Enter");
@@ -172,7 +214,7 @@ async function observeTag(browser, colorScheme) {
     step = "reload_detail";
     const reloaded = await page.reload({ waitUntil: "domcontentloaded" });
     await waitForDetail(page);
-    if (!reloaded?.ok()) return { colorScheme, status: "reload_unverified", frames };
+    if (!reloaded?.ok()) return { colorScheme, themeSelection, status: "reload_unverified", frames };
     frames.push(await capture(page, "detail_reloaded"));
 
     step = "return_to_index";
@@ -180,9 +222,9 @@ async function observeTag(browser, colorScheme) {
     await page.waitForURL(index.href, { waitUntil: "domcontentloaded" });
     await page.locator("main").waitFor();
     frames.push(await capture(page, "returned"));
-    return { colorScheme, status: "observed", frames };
+    return { colorScheme, themeSelection, status: "observed", frames };
   } catch (error) {
-    return { colorScheme, status: "incomplete", step, error: error.name, frames };
+    return { colorScheme, themeSelection, status: "incomplete", step, error: error.name, frames };
   } finally {
     await context.close();
   }
@@ -209,6 +251,7 @@ await writeFile(
       source: index.href,
       tagRoute: detail.pathname,
       tagLinkAlias: detailAlias.pathname,
+      canonicalRedirect: "only verified alias; fresh browser navigation",
       candidateCommit: process.env.FOLIO_REFERENCE_TAG_COMMIT,
       probeSha256: sourceHash,
       browser: "chromium",
