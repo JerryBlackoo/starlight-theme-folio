@@ -395,7 +395,7 @@ test("F-013 category disclosure reaches a fourth-level article", async ({ page }
   await expect(page.getByRole("heading", { level: 1, name: "Nested study note" })).toBeVisible();
 });
 
-test("F-013 direct deep category keeps its breadcrumb and palette", async ({ page }, info) => {
+test("F-013 category disclosure keeps deep navigation state", async ({ page }, info) => {
   const parent = "/categories/depth-fixture/level-two/level-three/";
   const leaf = parent + "level-four/";
   const article = "/depth-fixture/level-two/level-three/level-four/deep-note/";
