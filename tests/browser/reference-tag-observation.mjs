@@ -11,7 +11,8 @@ const graduate = new URL("/categories/graduate-entrance/", index);
 const graduateAlias = new URL(graduate.href.slice(0, -1));
 const computerCategory = new URL("408/", graduate);
 const archiveDark = process.argv[2] === "archives-dark";
-const observeArchives = process.argv[2] === "archives" || archiveDark;
+const archiveUndated = process.argv[2] === "archives-undated";
+const observeArchives = process.argv[2] === "archives" || archiveDark || archiveUndated;
 const observePosts = process.argv[2] === "posts";
 const observeCategory = process.argv[2] === "category";
 const detail = new URL("线性代数/", index);
@@ -781,6 +782,34 @@ function newViewportContext(browser, dimensions) {
   });
 }
 
+async function captureUndatedArchive(page, heading, phase) {
+  await heading.scrollIntoViewIfNeeded();
+  const frame = await capture(page, phase);
+  const list = await heading.evaluate(element => {
+    const main = element.closest("main");
+    const follow = (a, b) =>
+      Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+    const next = Array.from(main.querySelectorAll("h2")).find(candidate =>
+      follow(element, candidate)
+    );
+    const itemSelector = 'li, [role="listitem"]';
+    const linkSelector = 'a[href]:not([download]), [role="link"]';
+    const rows = Array.from(main.querySelectorAll(itemSelector)).filter(
+      row =>
+        follow(element, row) && (!next || follow(row, next)) && !row.querySelector(itemSelector)
+    );
+    const declaration = element.textContent.match(/(\d+)\s*篇/);
+    return {
+      declared: declaration ? Number(declaration[1]) : null,
+      leafRows: rows.length,
+      linkedRows: rows.filter(row => row.closest(linkSelector) || row.querySelector(linkSelector))
+        .length,
+      rowsWithButtons: rows.filter(row => row.querySelector("button")).length,
+    };
+  });
+  return { ...frame, undatedList: list };
+}
+
 async function observeArchive(browser, dimensions) {
   const context = await newViewportContext(browser, dimensions);
   const frames = [];
@@ -801,6 +830,25 @@ async function observeArchive(browser, dimensions) {
     const main = page.locator("main");
     const heading = main.getByRole("heading", { level: 1, name: "归档", exact: true });
     await heading.waitFor();
+    if (archiveUndated) {
+      const undated = main.getByRole("heading", {
+        level: 2,
+        name: /^(未标注(?:日期)?|未注明日期)\s*\d+\s*篇$/,
+      });
+      step = "open_undated_archive";
+      await undated.waitFor();
+      frames.push(await captureUndatedArchive(page, undated, "archive_undated"));
+      step = "reload_undated_archive";
+      const reloaded = await page.reload({ waitUntil: "domcontentloaded" });
+      await undated.waitFor();
+      frames.push(await captureUndatedArchive(page, undated, "archive_undated_reloaded"));
+      return {
+        status: reloaded?.ok() ? "observed" : "reload_unverified",
+        dimensions,
+        frames,
+        documentReceipts,
+      };
+    }
     if (archiveDark) {
       step = "select_archive_dark_palette";
       paletteSelection = await selectDarkTheme(page);
@@ -1105,6 +1153,7 @@ await writeFile(
       browserVersion,
       requestedViewport: viewport,
       requestedPalette: archiveDark ? "dark" : undefined,
+      archiveScenario: archiveUndated ? "undated" : undefined,
       captures: "ephemeral; only dimensions and hashes are exported",
       evidence,
     },

@@ -67,6 +67,7 @@ jobs:
             keyboard-tags) scenario=() ;;
             keyboard-archives) scenario=(archives) ;;
             keyboard-archives-dark) scenario=(archives-dark) ;;
+            keyboard-archives-undated) scenario=(archives-undated) ;;
             keyboard-posts) scenario=(posts) ;;
             keyboard-category) scenario=(category) ;;
             *) exit 0 ;;
