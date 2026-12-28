@@ -172,6 +172,8 @@ GitHub 托管 Chromium 在 390 × 844 模拟手机视口中实测参考站[标�
 
 后续托管作业还对故意冲突的 Astro 配置实测构建失败，日志明确指出 `Exam Notes` 和 `exam_notes` 均指向 `exam-notes`。同一作业使用有效的合成配置生成 49 个页面，通过 3 项 Bun 测试和 17 项浏览器测试。证据工件内含 `category-route-rejection.txt`。 [构建回归 CI](https://github.com/JerryBlackoo/starlight-theme-folio/actions/runs/52297273531) · [诊断和合成截图工件](https://github.com/JerryBlackoo/starlight-theme-folio/actions/runs/52297273531/artifacts/18050796828)
 
+深色复测使用 390 × 844 和 1440 × 900 视口，通过参考站的可见外观控件切换主题，再用 Enter 展开、点击收起并刷新。两种尺寸的四个状态均保持深色，页面宽度未溢出。参考页的 105 条文章路径在各阶段保持不变，闭合组外的可见路径数为 2、105、2、2。原创合成页的两个链接对应 0、2、0、0。结构对照同时记录两侧视口、阶段和截图摘要，参考原图逐项对照仍待验证。 [深色收展对照工件](https://github.com/JerryBlackoo/starlight-theme-folio/actions/runs/52302198425/artifacts/18054130536)
+
 ## 首页、导航与检索
 
 | 功能与任务 | 路由或拟议测试环境 | 参考状态 | 证据 | 观察或待执行检查 | 后备方案 |

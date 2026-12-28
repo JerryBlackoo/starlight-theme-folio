@@ -172,6 +172,8 @@ The theme validates full normalized category paths before injecting category rou
 
 A follow-up hosted job also ran an Astro build with deliberately conflicting configuration and confirmed the expected rejection. The diagnostic identifies `Exam Notes` and `exam_notes` as inputs for the same `exam-notes` route. In the same job the valid synthetic configuration built 49 pages, with three Bun tests and 17 browser tests passing. The evidence artifact includes `category-route-rejection.txt`. [Build regression CI](https://github.com/JerryBlackoo/starlight-theme-folio/actions/runs/52297273531) · [Diagnostic and synthetic screenshot artifact](https://github.com/JerryBlackoo/starlight-theme-folio/actions/runs/52297273531/artifacts/18050796828)
 
+The dark-palette check used 390 × 844 and 1440 × 900 viewports. The visible appearance control on the reference selected dark mode, followed by Enter to expand, a click to collapse and a reload. Dark mode persisted and the page fit the viewport throughout. The reference retained 105 distinct article paths across all four states, with 2, 105, 2 and 2 visible outside closed groups. The two original synthetic links yielded 0, 2, 0 and 0. The structural comparison records the viewport, phase and screenshot digest for each side. Visual review of the paired reference images is pending. [Dark disclosure comparison artifact](https://github.com/JerryBlackoo/starlight-theme-folio/actions/runs/52302198425/artifacts/18054130536)
+
 ## Home, navigation and search
 
 | Feature and issue | Route or proposed test setup | Reference status | Evidence | Observation or test to run | Fallback |
