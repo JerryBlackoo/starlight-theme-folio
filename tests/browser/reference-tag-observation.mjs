@@ -5,24 +5,26 @@ import { chromium } from "@playwright/test";
 
 const index = new URL("https://bu.cnies.org/tags/");
 const detail = new URL("线性代数/", index);
-const documentPaths = new Set([index.pathname, detail.pathname]);
+const detailAlias = new URL(detail.href.slice(0, -1));
+const allowedDetails = [detail.href, detailAlias.href];
+const documentPaths = new Set([index.pathname, detail.pathname, detailAlias.pathname]);
 const tagLinks = "main a[href]:not([download])";
 const viewport = { width: 390, height: 844 };
 
 async function capture(page, phase) {
   const measurements = await page.evaluate(
-    ({ indexPath, detailUrl }) => {
+    ({ indexPath, detailUrls }) => {
       const main = document.querySelector("main");
       const links = Array.from(main?.querySelectorAll("a[href]") ?? []);
       const paths = links
         .filter(anchor => anchor.origin === location.origin)
         .map(anchor => anchor.pathname);
-      const selected = links.find(anchor => anchor.href === detailUrl);
+      const selected = links.find(anchor => detailUrls.includes(anchor.href));
       const indexPage = location.pathname === indexPath;
       const label = indexPage
         ? selected?.textContent
         : main?.querySelector("h1")?.parentElement?.textContent;
-      const badge = label?.match(/(\d+)\s*篇/);
+      const badge = indexPage ? label?.match(/(\d+)\s*(?:篇)?\s*$/) : label?.match(/(\d+)\s*篇/);
       const theme = document.documentElement.getAttribute("data-theme");
       const countPaths = prefix => {
         return new Set(paths.filter(p => p.startsWith(prefix) && p !== prefix)).size;
@@ -46,7 +48,7 @@ async function capture(page, phase) {
         ),
       };
     },
-    { indexPath: index.pathname, detailUrl: detail.href }
+    { indexPath: index.pathname, detailUrls: allowedDetails }
   );
   const png = await page.screenshot({ animations: "disabled", timeout: 8000 });
   return {
@@ -82,15 +84,21 @@ async function routeReadOnly(context) {
     } catch {
       return route.abort("failed");
     }
-    if (response.status() >= 300 && response.status() < 400 && response.headers().location) {
-      return route.abort("blockedbyclient");
+    const location = response.headers().location;
+    if (response.status() >= 300 && response.status() < 400 && location) {
+      const isCanonicalRedirect =
+        kind === "document" &&
+        url.href === detailAlias.href &&
+        URL.canParse(location, url) &&
+        new URL(location, url).href === detail.href;
+      if (!isCanonicalRedirect) return route.abort("blockedbyclient");
     }
     return route.fulfill({ response });
   });
 }
 
 async function focusPredecessor(page) {
-  return page.locator(tagLinks).evaluateAll((anchors, target) => {
+  return page.locator(tagLinks).evaluateAll((anchors, targets) => {
     const tabbable = anchors.filter(anchor => {
       return (
         anchor.tabIndex >= 0 &&
@@ -99,19 +107,25 @@ async function focusPredecessor(page) {
         !anchor.closest("[inert]")
       );
     });
-    const matches = tabbable.filter(anchor => anchor.href === target);
-    if (matches.length !== 1) return { matches: matches.length, positioned: false };
+    const candidates = anchors.filter(anchor => targets.includes(anchor.href));
+    const matches = candidates.filter(anchor => tabbable.includes(anchor));
+    if (matches.length !== 1) {
+      return { candidates: candidates.length, matches: matches.length, positioned: false };
+    }
     const previous = tabbable[tabbable.indexOf(matches[0]) - 1];
     previous?.focus();
     return {
+      candidates: candidates.length,
       matches: matches.length,
       positioned: Boolean(previous && previous === document.activeElement),
     };
-  }, detail.href);
+  }, allowedDetails);
 }
 
 async function waitForDetail(page) {
-  await page.waitForURL(detail.href, { waitUntil: "domcontentloaded" });
+  await page.waitForURL(url => allowedDetails.includes(url.href), {
+    waitUntil: "domcontentloaded",
+  });
   const heading = page.locator("main").getByRole("heading", { level: 1, name: /线性代数/ });
   await heading.waitFor();
 }
@@ -194,6 +208,7 @@ await writeFile(
     {
       source: index.href,
       tagRoute: detail.pathname,
+      tagLinkAlias: detailAlias.pathname,
       candidateCommit: process.env.FOLIO_REFERENCE_TAG_COMMIT,
       probeSha256: sourceHash,
       browser: "chromium",
