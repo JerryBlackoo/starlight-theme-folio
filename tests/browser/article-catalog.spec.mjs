@@ -650,3 +650,59 @@ test("touch toggles the drawer and follows a same-tab sidebar link", async ({ pa
     }) + "\n"
   );
 });
+
+test("closing from the drawer footer restores focus to the menu button", async ({ page }, info) => {
+  const viewport = page.viewportSize();
+  test.skip(viewport.width !== 390, "This check uses the compact mobile profiles");
+  test.skip(
+    ["masthead-before", "drawer-link-before"].includes(process.env.FOLIO_ARTICLE_FIXTURE),
+    "The other baselines run their own scenarios"
+  );
+  const baseline = process.env.FOLIO_ARTICLE_FIXTURE === "drawer-footer-before";
+  await page.setViewportSize({ width: 320, height: viewport.height });
+
+  const route = "/fixtures/catalog-undated/";
+  const theme = palette(info);
+  await page.goto(route);
+  await choosePalette(page, theme);
+
+  const menu = page.locator("[data-folio-mobile-menu-toggle]");
+  const drawer = page.locator("#starlight__sidebar");
+  const footer = drawer.locator("[data-folio-sidebar-toggle]");
+  const main = page.locator(".main-frame");
+  const frame = phase => capture(page, info, "F014-ARTICLES", phase, { fullPage: false });
+
+  await menu.focus();
+  await page.keyboard.press("Enter");
+  await expect(menu).toHaveAttribute("aria-expanded", "true");
+  await expect(drawer).toBeVisible();
+  await expect(main).toHaveAttribute("inert", "");
+  await expect(footer).toHaveAccessibleName("Close navigation");
+  await footer.focus();
+  await page.keyboard.press("Shift+Tab");
+  await page.keyboard.press("Tab");
+  await expect(footer).toBeFocused();
+  await expect.poll(() => footer.evaluate(button => button.matches(":focus-visible"))).toBe(true);
+  await frame("drawer-footer-open");
+
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(url => url.pathname === route);
+  await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
+  await expect(menu).toHaveAttribute("aria-expanded", "false");
+  await expect(drawer).toBeHidden();
+  await expect(main).not.toHaveAttribute("inert", /.*/);
+  await expect
+    .poll(() =>
+      page.evaluate(
+        () => document.documentElement.scrollWidth <= document.documentElement.clientWidth
+      )
+    )
+    .toBe(true);
+  const menuHasVisibleFocus = () => menu.evaluate(button => button.matches(":focus-visible"));
+  await expect.poll(menuHasVisibleFocus).toBe(!baseline);
+  await frame("drawer-footer-closed");
+  await writeFile(
+    info.outputPath("drawer-footer-focus.json"),
+    JSON.stringify({ profile: info.project.name, returnedFocus: await menuHasVisibleFocus() }) + "\n"
+  );
+});

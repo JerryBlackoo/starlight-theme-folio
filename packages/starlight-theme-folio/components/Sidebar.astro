@@ -133,6 +133,7 @@ const labelCloseDrawer = folioT(Astro.locals, "folio.sidebar.closeDrawer");
       btn.addEventListener("click", () => {
         if (!desktopMq.matches) {
           setMobileNavOpen(false);
+          document.querySelector<HTMLButtonElement>("[data-folio-mobile-menu-toggle]")?.focus();
           return;
         }
         const drawerMode = !!document.documentElement.getAttribute("data-folio-drawer");
