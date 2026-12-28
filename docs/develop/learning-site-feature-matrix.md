@@ -98,7 +98,7 @@ Fork 合成站点在 Chromium 的四种配置中通过单标签检查。桌面�
 
 [F-012 修复草稿 #105](https://github.com/JerryBlackoo/starlight-theme-folio/pull/105) 在 `7b723b48f9668c34ac7605e7ad24fd7ce813024f` 修正上述正文页的窄屏站名。窄屏文字使用较小字号，可在顶栏内换行。托管 Chromium 在 320 和 390 px 下核对完整站名的文字范围，并确认站名链接指向首页。对照同一合成笔记的原图，390 px 浅色和深色均显示完整站名，四个操作入口仍可见。桌面浅色、深色各自的正文截图与基线 SHA-256 一致。参考站等效标题和断点待核。 [修复前原图](https://github.com/JerryBlackoo/starlight-theme-folio/actions/runs/52156077473/artifacts/17994607017) [修复后原图](https://github.com/JerryBlackoo/starlight-theme-folio/actions/runs/52158289484/artifacts/17994788236)
 
-公开参考阅读页的 7 字站名已在 `7d963b47177f1c482bc0978733954befa06084a5` 通过独立复核。托管 Chromium 分别在 320 × 844 和 390 × 844 的灰色、深色主题测得一行完整标题，字框位于容器和视口内，与测得的可见页眉按钮无相交。页面没有横向滚动溢出。站名 href 为同源首页。公开页只保留 PNG 尺寸与 SHA-256。与合成长站名的同内容截图对照及实体设备验证待补。 [公开页观测回执](https://github.com/JerryBlackoo/starlight-theme-folio/actions/runs/52316238846/artifacts/18058458145)
+公开参考阅读页站名共 7 个字符，已在 `7d963b47177f1c482bc0978733954befa06084a5` 通过独立复核。托管 Chromium 分别在 320 × 844 和 390 × 844 的灰色、深色主题测得一行完整标题，字框位于容器和视口内，与测得的可见页眉按钮无相交。页面没有横向滚动溢出。站名 href 为同源首页。截图回执记录 PNG 尺寸、字节数和 SHA-256，参考原图未发布。较长站名的前后图来自独立合成页面。公开参考原图对照及实体设备验证待补。 [公开页观测回执](https://github.com/JerryBlackoo/starlight-theme-folio/actions/runs/52316238846/artifacts/18058458145)
 
 同一合成笔记在 `8d946dba9c6d07e6c588bc3f9f9be51e54079a50` 补拍 320 × 844 原始全视口图。托管 Chromium 从归档打开笔记，核对站名文字边界和页面横向溢出后截图。浅色和深色下，站名均完整显示为两行，右侧搜索、阅读设置、主题和菜单按钮可见。独立复核者核对 PNG 尺寸与 SHA-256 并逐张目视。390 px 的站名仍为一行，两种主题的 390 px 和桌面对应图均与上一候选逐字节一致。参考站等效顶栏和断点仍待实测。 [浏览器检查](https://github.com/JerryBlackoo/starlight-theme-folio/actions/runs/52164730131) [原始截图制品](https://github.com/JerryBlackoo/starlight-theme-folio/actions/runs/52164730131/artifacts/17997418838)
 
