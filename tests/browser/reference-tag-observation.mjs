@@ -230,11 +230,15 @@ async function selectDarkForMobile(page) {
     selected = await tryPalette("tag-index");
     if (missing(selected)) {
       openedHome = true;
-      const response = await page.goto(home.href, { waitUntil: "domcontentloaded", timeout: 15000 });
-      selected =
-        response?.ok() && page.url() === home.href
-          ? await tryPalette("home")
-          : "home_unavailable";
+      const response = await page.goto(home.href, {
+        waitUntil: "domcontentloaded",
+        timeout: 15000,
+      });
+      if (response?.ok() && page.url() === home.href) {
+        selected = await tryPalette("home");
+      } else {
+        selected = "home_unavailable";
+      }
     }
   } finally {
     await page.setViewportSize(viewport);
@@ -243,8 +247,11 @@ async function selectDarkForMobile(page) {
     }
   }
   if (selected === "dark_selected") {
-    const retained = await page.evaluate(() => document.documentElement.dataset.theme === "dark");
-    if (!retained) selected = "dark_not_retained_at_mobile_index";
+    try {
+      await page.waitForFunction(() => document.documentElement.dataset.theme === "dark");
+    } catch {
+      selected = "dark_not_retained_at_mobile_index";
+    }
   }
   return { status: selected, attempts };
 }
