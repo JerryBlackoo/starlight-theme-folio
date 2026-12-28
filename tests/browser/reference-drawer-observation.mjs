@@ -7,11 +7,10 @@ const reference = new URL(
   "https://bu.cnies.org/posts/graduate-entrance/english/vocabulary/english-vocabulary-memory/"
 );
 const linkScenario = process.argv[2] === "drawer-link";
-const knownPublicPaths = [
+const destination = new URL(
   "/posts/graduate-entrance/english/vocabulary/english-vocabulary-error-log/",
-  "/posts/graduate-entrance/english/grammar-translation/translation-method/",
-  "/",
-];
+  reference
+);
 const drawerSelector = "#starlight__sidebar";
 const contentSelector = ".main-frame";
 const menuOptions = [
@@ -43,36 +42,16 @@ async function visibleControl(page, options) {
   return null;
 }
 
-async function findPublicDrawerLink(page) {
-  const selector = `${drawerSelector} a[href]:not([download])`;
-  const links = page.locator(selector).filter({ visible: true });
-  const candidates = await links.evaluateAll((anchors, paths) => {
-    return anchors.flatMap((anchor, index) => {
-      if (!URL.canParse(anchor.href)) return [];
-      const url = new URL(anchor.href);
-      const allowed =
-        url.origin === location.origin &&
-        !url.username &&
-        !url.password &&
-        !url.search &&
-        !url.hash &&
-        paths.includes(url.pathname);
-      return allowed ? [{ index, pathname: url.pathname }] : [];
-    });
-  }, knownPublicPaths);
-  for (const pathname of knownPublicPaths) {
-    const matches = candidates.filter(candidate => candidate.pathname === pathname);
-    if (matches.length === 1) return { link: links.nth(matches[0].index), pathname };
-  }
-  return null;
-}
-
 async function observeDrawerNewTab(page, capture, isReference, documentStatuses) {
-  const selected = await findPublicDrawerLink(page);
   await capture("new-tab-ready");
-  if (!selected) return { status: "public_link_not_observed" };
+  const href = `:is([href="${destination.pathname}"], [href="${destination.href}"])`;
+  const link = page.locator(`${drawerSelector} a${href}:not([download])`).filter({ visible: true });
+  if ((await link.count()) !== 1) return { status: "public_link_not_observed" };
+  const sameDestination = await link.evaluate((anchor, expected) => {
+    return anchor.href === expected;
+  }, destination.href);
+  if (!sameDestination) return { status: "public_link_not_observed" };
 
-  const destination = new URL(selected.pathname, reference);
   const sourceUrl = page.url();
   let popup;
   let destinationStatus = null;
@@ -86,7 +65,7 @@ async function observeDrawerNewTab(page, capture, isReference, documentStatuses)
         .then(tab => {
           popup = tab;
         }),
-      selected.link.click({ modifiers: ["ControlOrMeta"] }),
+      link.click({ modifiers: ["ControlOrMeta"] }),
     ]);
     await popup.waitForURL(destination.href, { waitUntil: "domcontentloaded", timeout: 8000 });
     destinationStatus = documentStatuses.get(destination.pathname) ?? null;
@@ -148,7 +127,9 @@ try {
     colorScheme: "light",
     reducedMotion: "reduce",
     serviceWorkers: "block",
+    acceptDownloads: false,
   });
+  await context.routeWebSocket("**/*", socket => socket.close());
   await context.route("**/*", async route => {
     const request = route.request();
     const target = new URL(request.url());
@@ -157,7 +138,7 @@ try {
       kind !== "document" ||
       (!target.search &&
         (target.pathname === reference.pathname ||
-          (linkScenario && knownPublicPaths.includes(target.pathname))));
+          (linkScenario && target.pathname === destination.pathname)));
     if (
       request.method() !== "GET" ||
       target.origin !== reference.origin ||
