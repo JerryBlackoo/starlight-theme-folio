@@ -75,9 +75,15 @@ test("reading site title receives real forward and reverse Tab focus", async ({ 
 
   await page.keyboard.press("Tab");
   await expect(title).not.toBeFocused();
+  await expect
+    .poll(() => page.evaluate(() => document.activeElement?.matches(":focus-visible")))
+    .toBe(true);
+  await frame("masthead-tab-past");
   await page.keyboard.press("Shift+Tab");
   await expect(title).toBeFocused();
   await expect.poll(() => title.evaluate(node => node.matches(":focus-visible"))).toBe(true);
+  await expect(title).toBeInViewport({ ratio: 1 });
+  await frame("masthead-tab-returned");
   await writeFile(
     info.outputPath("masthead-tab-state.json"),
     JSON.stringify({

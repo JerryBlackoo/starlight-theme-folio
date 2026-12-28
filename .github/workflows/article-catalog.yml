@@ -74,7 +74,7 @@ jobs:
           requested="$(git -C "$FOLIO_ARTICLE_SCENARIO_CHECKOUT" show -s --format='%(trailers:key=Folio-Review-Viewport-PNG,valueonly)' HEAD)"
           reference="$(git -C "$FOLIO_ARTICLE_SCENARIO_CHECKOUT" show -s --format='%(trailers:key=Folio-Reference-Observation,valueonly)' HEAD)"
           case "$reference" in
-            drawer-footer|drawer-link|drawer-touch|drawer-touch-dark|drawer-touch-history|header-title|header-home|header-home-history|header-focus)
+            drawer-footer|drawer-link|drawer-touch|drawer-touch-dark|drawer-touch-history|header-title|header-home|header-home-history|header-focus|header-focus-reverse)
               echo "reference_review=$reference" >> "$GITHUB_OUTPUT" ;;
           esac
           case "$requested" in
@@ -130,7 +130,8 @@ jobs:
           steps.review_request.outputs.reference_review == 'header-title' ||
           steps.review_request.outputs.reference_review == 'header-home' ||
           steps.review_request.outputs.reference_review == 'header-home-history' ||
-          steps.review_request.outputs.reference_review == 'header-focus')
+          steps.review_request.outputs.reference_review == 'header-focus' ||
+          steps.review_request.outputs.reference_review == 'header-focus-reverse')
         working-directory: harness
         env:
           PUBLIC_REFERENCE_SCENARIO: ${{ steps.review_request.outputs.reference_review }}
@@ -305,6 +306,8 @@ jobs:
             "masthead-home-refocused": /^\/fixtures\/catalog-undated\/$/,
             "masthead-tab-before": /^\/fixtures\/catalog-undated\/$/,
             "masthead-tab-focused": /^\/fixtures\/catalog-undated\/$/,
+            "masthead-tab-past": /^\/fixtures\/catalog-undated\/$/,
+            "masthead-tab-returned": /^\/fixtures\/catalog-undated\/$/,
           };
           const drawerHistoryRoutes = {
             "drawer-history-link": /^\/fixtures\/catalog-undated\/$/,
@@ -684,7 +687,9 @@ jobs:
             "header-home": [
               "masthead-home-title", "masthead-home-open", "masthead-home-back", "masthead-home-refocused",
             ],
-            "header-focus": ["masthead-tab-before", "masthead-tab-focused"],
+            "header-focus": [
+              "masthead-tab-before", "masthead-tab-focused", "masthead-tab-past", "masthead-tab-returned",
+            ],
             drawer: [],
             "drawer-link": [],
             "drawer-footer": [],
