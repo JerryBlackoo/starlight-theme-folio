@@ -1518,7 +1518,10 @@ async function observePublicSearchRetry(page, frames) {
   const inspect = () => page.evaluate(readPublicSearchRetryState, stateArgs);
   const captureRetry = async phase => {
     const frame = await capture(page, phase);
-    const layout = await page.evaluate(measureSearchRetryLayout, searchRetryTitle);
+    const layout = await page.evaluate(measureSearchRetryLayout, {
+      resultTitle: searchRetryTitle,
+      phase: phase.replace("search_retry_", ""),
+    });
     frames.push({ ...frame, layout });
   };
   const readTrace = () =>

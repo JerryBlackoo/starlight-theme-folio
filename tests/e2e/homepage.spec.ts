@@ -583,7 +583,10 @@ test("F030 retries a query after Pagefind initialization fails", async ({ page }
       clip: { x: 0, y: 0, width: viewport.width, height: Math.min(620, viewport.height) },
       animations: "disabled",
     });
-    layouts.push({ phase, layout: await page.evaluate(measureSearchRetryLayout, resultTitle) });
+    layouts.push({
+      phase,
+      layout: await page.evaluate(measureSearchRetryLayout, { resultTitle, phase }),
+    });
   };
 
   await expect(html).toHaveAttribute("data-theme", palette(testInfo));

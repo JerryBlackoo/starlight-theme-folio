@@ -1,5 +1,5 @@
 /** Read CSS-pixel layout anchors around a search retry screenshot. */
-export function measureSearchRetryLayout(resultTitle) {
+export function measureSearchRetryLayout({ resultTitle, phase }) {
   const main = document.querySelector("main");
   const rect = element => {
     if (!element || getComputedStyle(element).visibility !== "visible") return null;
@@ -35,6 +35,20 @@ export function measureSearchRetryLayout(resultTitle) {
           other !== element && element.contains(other) && statusText(other) === statusText(element)
       )
   );
+  const phaseLabel = {
+    initializing: /^(?:Searching|正在搜索|搜索中)(?:…|\.{3})?$/i,
+    unavailable: /^(?:Search (?:is )?(?:temporarily )?unavailable|搜索暂时不可用)[.。]?$/i,
+    recovered: /^(?:\d+ results?)(?: \(\d+ ms\))?$/i,
+  }[phase];
+  const matchingPhase = status.filter(element => {
+    const text = statusText(element);
+    return (
+      phaseLabel?.test(text) ||
+      (phase === "recovered" && /^(?:共)?找到 \d+ 条结果(?:（\d+ ms）)?[。]?$/.test(text))
+    );
+  });
+  const statusAnchor =
+    status.length === 1 ? status[0] : matchingPhase.length === 1 ? matchingPhase[0] : null;
   const titles = visible("a, h2, h3, h4, .folio-search-result-title").filter(
     element => element.textContent?.trim() === resultTitle
   );
@@ -47,8 +61,10 @@ export function measureSearchRetryLayout(resultTitle) {
     form: rect(input?.form ?? input?.closest('[role="search"]')),
     input: rect(input),
     inputCount: inputs.length,
-    status: status.length === 1 ? rect(status[0]) : null,
+    status: rect(statusAnchor),
     statusCount: status.length,
+    statusMatchedPhaseCount: matchingPhase.length,
+    statusAnchorSource: statusAnchor ? (status.length === 1 ? "single" : "phase-label") : null,
     statusCandidateCount: statusCandidates.length,
     result: rect(card ?? title),
     resultAnchor: title ? (card ? "item" : "title") : null,
