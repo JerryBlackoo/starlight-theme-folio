@@ -430,7 +430,7 @@ test("F030 appends each delayed search result once", async ({ page }, testInfo) 
     focusAfterFinalPage,
     finalFocusVisible,
   });
-  console.log(`F030_PAGINATION_KEYBOARD ${keyboardReceipt}`);
+  process.stdout.write(`F030_PAGINATION_KEYBOARD ${keyboardReceipt}\n`);
   await writeFile(
     testInfo.outputPath(`F030-search-pagination-${testInfo.project.name}-keyboard.json`),
     `${keyboardReceipt}\n`
