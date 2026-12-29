@@ -365,6 +365,11 @@ test("F030 appends each delayed search result once", async ({ page }, testInfo) 
   const focusAfterFinalPage = await firstFinalResult.evaluate(result =>
     document.activeElement === result ? "first-new-result" : document.activeElement?.tagName
   );
+  const finalFocusVisible = await firstFinalResult.evaluate(
+    result =>
+      result.matches(":focus-visible") &&
+      Number.parseFloat(getComputedStyle(result).outlineWidth) > 0
+  );
   await firstFinalResult.scrollIntoViewIfNeeded();
   await capture(firstFinalResult, "keyboard-final");
 
@@ -406,6 +411,7 @@ test("F030 appends each delayed search result once", async ({ page }, testInfo) 
   }
 
   expect(focusAfterFinalPage).toBe("first-new-result");
+  expect(finalFocusVisible).toBe(true);
 });
 
 test("F011 statistics and unavailable update dates survive palette choice and refresh", async ({
