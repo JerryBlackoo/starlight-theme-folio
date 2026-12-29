@@ -1082,29 +1082,37 @@ async function observeHomeCategoryCards(page, main, homeHeading, frames, documen
     .getByRole("link");
   await card.waitFor();
   const accepted = await card.evaluate(
-    (link, urls) => urls.includes(link.href) && !link.hasAttribute("download") &&
+    (link, urls) =>
+      urls.includes(link.href) &&
+      !link.hasAttribute("download") &&
       (!link.target || link.target === "_self"),
     [graduate.href, graduateAlias.href]
   );
   if (!accepted) return { status: "home_card_target_unverified" };
 
-  const countCards = () => section.evaluate(region => {
-    const routes = (selector, pattern) => {
-      const matches = new Set();
-      for (const link of region.querySelectorAll(selector)) {
-        const url = new URL(link.href);
-        if (url.origin === location.origin && !url.search && !url.hash &&
-            link.getClientRects().length > 0 && pattern.test(url.pathname)) {
-          matches.add(url.pathname.replace(/\/$/, ""));
+  const countCards = () =>
+    section.evaluate(region => {
+      const routes = (selector, pattern) => {
+        const matches = new Set();
+        for (const link of region.querySelectorAll(selector)) {
+          const url = new URL(link.href);
+          if (
+            url.origin === location.origin &&
+            !url.search &&
+            !url.hash &&
+            link.getClientRects().length > 0 &&
+            pattern.test(url.pathname)
+          ) {
+            matches.add(url.pathname.replace(/\/$/, ""));
+          }
         }
-      }
-      return matches.size;
-    };
-    return {
-      rootCategories: routes("h3 a[href]", /^\/categories\/[a-z0-9_-]+\/?$/i),
-      subcategories: routes("a[href]", /^\/categories\/[a-z0-9_-]+\/[a-z0-9_/-]+$/i),
-    };
-  });
+        return matches.size;
+      };
+      return {
+        rootCategories: routes("h3 a[href]", /^\/categories\/[a-z0-9_-]+\/?$/i),
+        subcategories: routes("a[href]", /^\/categories\/[a-z0-9_-]+\/[a-z0-9_/-]+$/i),
+      };
+    });
 
   const before = await countCards();
   await card.scrollIntoViewIfNeeded();
@@ -1116,8 +1124,9 @@ async function observeHomeCategoryCards(page, main, homeHeading, frames, documen
   await card.click();
   await page.waitForURL(graduate.href, { waitUntil: "domcontentloaded" });
   await main.getByRole("heading", { level: 1, name: /硕士研究生招生考试/ }).waitFor();
-  const response = documentReceipts.some(entry => entry.route === graduate.pathname &&
-    entry.status === 200);
+  const response = documentReceipts.some(
+    entry => entry.route === graduate.pathname && entry.status === 200
+  );
   frames.push(await capture(page, "home_cards_open"));
 
   await page.goBack({ waitUntil: "domcontentloaded" });
@@ -1127,10 +1136,9 @@ async function observeHomeCategoryCards(page, main, homeHeading, frames, documen
   const after = await countCards();
   await card.scrollIntoViewIfNeeded();
   frames.push(await capture(page, "home_cards_returned"));
+  const verified = visible && response && before.rootCategories > 0 && after.rootCategories > 0;
   return {
-    status: visible && response && before.rootCategories > 0 && after.rootCategories > 0
-      ? "observed"
-      : "home_card_observation_unverified",
+    status: verified ? "observed" : "home_card_observation_unverified",
     before,
     after,
     visible,
@@ -1170,7 +1178,13 @@ async function observeHomeNavigation(browser, dimensions, requestedTheme) {
 
     if (observeHomeCards) {
       step = "activate_home_category_card";
-      const receipt = await observeHomeCategoryCards(page, main, homeHeading, frames, documentReceipts);
+      const receipt = await observeHomeCategoryCards(
+        page,
+        main,
+        homeHeading,
+        frames,
+        documentReceipts
+      );
       return { ...receipt, dimensions, requestedTheme, frames, documentReceipts };
     }
 
