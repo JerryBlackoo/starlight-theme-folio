@@ -11,6 +11,8 @@ on:
       - "tests/homepage-view.test.ts"
       - "tests/fixtures/*homepage*"
       - "tests/e2e/homepage.spec.ts"
+      - "packages/starlight-theme-folio/components/Search.astro"
+      - "packages/starlight-theme-folio/routes/search.astro"
       - "tsconfig.homepage.json"
       - "docs/develop/learning-site-homepage*"
       - ".github/workflows/homepage-ui.yml"
@@ -124,7 +126,7 @@ jobs:
           const git=(cwd,...args)=>execFileSync('git',args,{cwd,encoding:'utf8'}).trim();
           const harnessCommit=git(harness,'rev-parse','HEAD');
           if(harnessCommit!=='5ddcf75ae142aec851d478121a8789b47d8fe6da') throw Error('Fixed harness mismatch');
-          const sourcePaths=['src/components/HomePage.astro','src/components/StudyStats.astro','src/lib/homepage-view.ts','src/lib/learning-home-data.ts','src/content/docs/index.mdx','tests/fixtures/homepage-fixture.mjs','tests/fixtures/prepare-homepage.mjs','tests/e2e/homepage.spec.ts'];
+          const sourcePaths=['src/components/HomePage.astro','src/components/StudyStats.astro','src/lib/homepage-view.ts','src/lib/learning-home-data.ts','src/content/docs/index.mdx','tests/fixtures/homepage-fixture.mjs','tests/fixtures/prepare-homepage.mjs','tests/e2e/homepage.spec.ts','packages/starlight-theme-folio/components/Search.astro','packages/starlight-theme-folio/routes/search.astro'];
           const hashes=Object.fromEntries(sourcePaths.map(p=>[p,createHash('sha256').update(fs.readFileSync(path.join(app,p))).digest('hex')]));
           const harnessHashes=Object.fromEntries(['playwright.config.ts','tests/e2e/helpers.ts'].map(p=>[p,createHash('sha256').update(fs.readFileSync(path.join(harness,p))).digest('hex')]));
           const overrides={testDir:path.join(app,'tests/e2e'),testMatch:'homepage.spec.ts',outputDir:path.join(out,'tests'),reporter:[['list'],['json',{outputFile:path.join(out,'results.json')}]]};
@@ -294,6 +296,56 @@ jobs:
             }
           }
           if (found.size !== profiles.length * phases.length) throw Error("Missing Home jump capture");
+          NODE
+      - name: Export exact search shortcut screenshot evidence
+        if: ${{ !cancelled() && matrix.mode == 'available' }}
+        shell: bash
+        run: |
+          export SEARCH_SHORTCUT_REVIEW="$(git show -s --format='%(trailers:key=Folio-Review-Search-Shortcut,valueonly)' HEAD)"
+          if [[ "$SEARCH_SHORTCUT_REVIEW" != baseline && "$SEARCH_SHORTCUT_REVIEW" != candidate ]]; then exit 0; fi
+          node --input-type=module <<'NODE'
+          import fs from "node:fs";
+          import path from "node:path";
+          import {createHash} from "node:crypto";
+          const root = process.env.FOLIO_HOME_REPORT;
+          const source = JSON.parse(fs.readFileSync(path.join(root, "source.json"), "utf8"));
+          if (source.mode !== "available" || source.runId !== process.env.GITHUB_RUN_ID ||
+              source.fixtureClass !== "original-public-synthetic") throw Error("Unexpected search source");
+          const phases = process.env.SEARCH_SHORTCUT_REVIEW === "baseline"
+            ? ["before", "arrived"] : ["before", "arrived", "refocused", "cleared"];
+          const pattern = /^F030-search-shortcut-(desktop-light|desktop-dark|mobile-light|mobile-dark)-(before|arrived|refocused|cleared)\.png$/;
+          const report = path.join(root, "tests");
+          const found = new Set();
+          for (const child of fs.readdirSync(report, {withFileTypes:true}).filter(d => d.isDirectory())) {
+            const dir = path.join(report, child.name);
+            for (const file of fs.readdirSync(dir)) {
+              const match = pattern.exec(file);
+              if (!match) continue;
+              const [,profile,phase] = match;
+              const key = profile + "/" + phase;
+              if (!phases.includes(phase) || found.has(key)) throw Error("Unexpected screenshot " + key);
+              found.add(key);
+              const bytes = fs.readFileSync(path.join(dir, file));
+              if (bytes.length < 24 || bytes.length > 96 * 1024 ||
+                  bytes.subarray(0, 8).toString("hex") !== "89504e470d0a1a0a") throw Error("Invalid search PNG");
+              const data = bytes.toString("base64");
+              const chunkSize = 4096;
+              const parts = Math.ceil(data.length / chunkSize);
+              const sha256 = createHash("sha256").update(bytes).digest("hex");
+              for (let part = 0; part < parts; part++) {
+                const line = "FOLIO_SEARCH_SHORTCUT_PNG " + JSON.stringify({
+                  sourceCommit: source.sourceCommit, sourceTree: source.sourceTree, mode: source.mode,
+                  profile, phase, width: bytes.readUInt32BE(16), height: bytes.readUInt32BE(20),
+                  bytes: bytes.length, sha256, part, parts,
+                  data: data.slice(part * chunkSize, (part + 1) * chunkSize),
+                });
+                await new Promise((resolve, reject) => {
+                  process.stdout.write(line + "\n", error => error ? reject(error) : resolve());
+                });
+              }
+            }
+          }
+          if (found.size !== 4 * phases.length) throw Error("Missing search shortcut screenshots");
           NODE
       - uses: actions/upload-artifact@v4
         if: always()

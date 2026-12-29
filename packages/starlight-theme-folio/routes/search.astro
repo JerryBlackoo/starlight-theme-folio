@@ -535,6 +535,7 @@ const categoryTree = folioConfig.categories
     if (!root) return;
 
     const input = root.querySelector<HTMLInputElement>("#folio-search-input");
+    if (window.location.hash === "#folio-search-input") input?.focus();
     const urlQ = new URLSearchParams(window.location.search).get("q") ?? "";
 
     // If persisted across navigations, sync new ?q= query and ensure locale matches.

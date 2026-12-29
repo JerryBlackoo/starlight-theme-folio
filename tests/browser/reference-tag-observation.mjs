@@ -5,6 +5,7 @@ import { chromium } from "@playwright/test";
 
 const index = new URL("https://bu.cnies.org/tags/");
 const home = new URL("/", index);
+const searchPagePaths = ["/search", "/search/"];
 const archive = new URL("/archives/", index);
 const archiveAlias = new URL(archive.pathname.slice(0, -1), index);
 const posts = new URL("/posts/", index);
@@ -30,7 +31,9 @@ const homeUpdatesKeyboard = process.argv[2] === "home-updates-jump";
 const homeCardsKeyboard = process.argv[2] === "home-category-cards-keyboard";
 const observeHomeCards = process.argv[2] === "home-category-cards" || homeCardsKeyboard;
 const homeNavigation = process.argv[2] === "home-navigation";
-const observeHome = homeNavigation || observeHomeArchive || observeHomeCards || homeUpdatesKeyboard;
+const searchShortcut = process.argv[2] === "search-shortcut";
+const observeHome =
+  homeNavigation || observeHomeArchive || observeHomeCards || homeUpdatesKeyboard || searchShortcut;
 const categoryMastheadDark = process.argv[2] === "category-masthead-dark";
 const categoryDark = process.argv[2] === "category-dark" || categoryMastheadDark;
 const deepDark = process.argv[2] === "category-deep-dark";
@@ -60,6 +63,7 @@ const canonicalDestinations = new Map([
   [indexAlias.href, index.href],
   [categoriesHomeAlias.href, categoriesHome.href],
   [archiveAlias.href, archive.href],
+  ...(searchShortcut ? [[new URL("/search", home).href, new URL("/search/", home).href]] : []),
   [articleAlias.href, article.href],
   [graduateAlias.href, graduate.href],
   [mindmapCategoryAlias.href, mindmapCategory.href],
@@ -88,6 +92,7 @@ const documentPaths = new Set(
       ? [mindmapCategory.pathname, mindmapCategoryAlias.pathname, organizationCategory.pathname]
       : null,
     observePosts ? [posts.pathname, graduate.pathname, graduateAlias.pathname] : null,
+    searchShortcut ? [home.pathname, ...searchPagePaths] : null,
     homeUpdatesKeyboard ? [home.pathname] : null,
     observeHomeArchive ? [home.pathname, archive.pathname, archiveAlias.pathname] : null,
     observeHomeCards ? [home.pathname, graduate.pathname, graduateAlias.pathname] : null,
@@ -1212,6 +1217,27 @@ async function observeHomeNavigation(browser, dimensions, requestedTheme) {
       return { ...receipt, dimensions, requestedTheme, frames, documentReceipts };
     }
 
+    if (searchShortcut) {
+      step = "open_search_with_shortcut";
+      frames.push(await capture(page, "search_shortcut_home"));
+      await page.keyboard.press("Control+k");
+      await page.waitForURL(
+        url => url.origin === home.origin && searchPagePaths.includes(url.pathname)
+      );
+      const input = main.locator('input:is([type="search"], [name="q"])').filter({ visible: true });
+      await input.waitFor();
+      const result = await input.evaluate(node => {
+        const active = document.activeElement;
+        const box = node.getBoundingClientRect();
+        return {
+          activeRegion: active === node ? "search" : active === document.body ? "body" : "other",
+          inViewport: box.width > 0 && box.height > 0 && box.top < innerHeight && box.bottom > 0,
+        };
+      });
+      frames.push(await capture(page, "search_shortcut_arrived"));
+      return { status: "observed", dimensions, requestedTheme, result, frames, documentReceipts };
+    }
+
     step = "locate_home_links";
     const latest = main.getByRole("link", { name: "看看最新更新", exact: true });
     const categories = main.getByRole("link", { name: "按分类开始浏览", exact: true });
@@ -1930,6 +1956,7 @@ const surfaces = [
   { enabled: observeCategory, name: "category", source: computerCategory },
   { enabled: observeCategoryDeep, name: "category-deep", source: organizationCategory },
   { enabled: observePosts, name: "posts", source: posts },
+  { enabled: searchShortcut, name: "search-shortcut", source: home },
   { enabled: homeUpdatesKeyboard, name: "home-updates-jump", source: home },
   { enabled: observeHomeArchive, name: "home-updates-archive", source: home },
   { enabled: observeHomeCards, name: "home-category-cards", source: home },

@@ -63,6 +63,8 @@ const nonRootLocales = getNonRootLocaleCodes(folioConfig.site);
 </script>
 
 <script>
+  import { navigate } from "astro:transitions/client";
+
   const SEARCH_BACK_KEY = "folio-search-back";
 
   function syncSearchHref(): void {
@@ -102,10 +104,20 @@ const nonRootLocales = getNonRootLocaleCodes(folioConfig.site);
     kbdBound = true;
     window.addEventListener("keydown", e => {
       if ((e.metaKey === true || e.ctrlKey === true) && e.key.toLowerCase() === "k") {
+        const input = document.querySelector<HTMLInputElement>(
+          "#folio-search-root input#folio-search-input"
+        );
+        if (input) {
+          e.preventDefault();
+          input.focus();
+          return;
+        }
         const link = document.querySelector<HTMLAnchorElement>("site-search a.folio-search-link");
         if (!link) return;
         e.preventDefault();
-        link.click();
+        const target = new URL(link.href);
+        target.hash = "folio-search-input";
+        void navigate(target.href);
       }
     });
   }
