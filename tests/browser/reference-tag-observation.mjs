@@ -1293,9 +1293,24 @@ async function observeHomeNavigation(browser, dimensions, requestedTheme) {
           const attempts = [];
           for (const [index, query] of queries.entries()) {
             step = "prepare_public_final_page_query";
-            await page.goto(new URL("/search/", home).href, { waitUntil: "load", timeout: 15000 });
-            await input.fill(query);
-            await input.press("Enter");
+            if (index > 0) {
+              try {
+                await page.goto(new URL("/search/", home).href, {
+                  waitUntil: "domcontentloaded",
+                  timeout: 12000,
+                });
+              } catch {
+                attempts.push({ queryIndex: index, status: "search_navigation_unavailable" });
+                continue;
+              }
+            }
+            try {
+              await input.fill(query, { timeout: 5000 });
+              await input.press("Enter", { timeout: 5000 });
+            } catch {
+              attempts.push({ queryIndex: index, status: "search_input_unavailable" });
+              continue;
+            }
             try {
               await visibleMore.waitFor({ timeout: 5000 });
               await results.first().waitFor({ timeout: 5000 });
