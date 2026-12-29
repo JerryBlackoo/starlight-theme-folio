@@ -334,6 +334,7 @@ const categoryTree = folioConfig.categories
     more.hidden = true;
     more.removeAttribute("aria-disabled");
     if (!trimmed && !filters) {
+      void initFilters(root);
       status.textContent = "";
       return;
     }

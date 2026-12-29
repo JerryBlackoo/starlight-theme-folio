@@ -37,7 +37,8 @@ const searchHistory = process.argv[2] === "search-history";
 const searchHistoryQuery = "线性代数";
 const searchIme = process.argv[2] === "search-ime";
 const searchImeDraft = "xianxingdaishu";
-const searchRetry = process.argv[2] === "search-retry";
+const searchRetryBlank = process.argv[2] === "search-retry-blank";
+const searchRetry = process.argv[2] === "search-retry" || searchRetryBlank;
 const searchRetryQuery = "fixture recovery query";
 const searchRetryTitle = "Recovered reference fixture result";
 const publicSearchInput = 'input:is([type="search"], [name="q"])';
@@ -256,20 +257,23 @@ function publicSearchOrderModule(originalUrl) {
 
 function publicSearchRetryModule() {
   return `
+    const blank = ${JSON.stringify(searchRetryBlank)};
     const term = ${JSON.stringify(searchRetryQuery)};
     const title = ${JSON.stringify(searchRetryTitle)};
-    const trace = { initializations: [], failures: [], filterReads: [], searches: [] };
+    const trace = { initializations: [], failures: [], filterReads: [], searches: [], manualRetryIds: [] };
     let instanceCount = 0;
     let manualRetry = false;
-    let failureReleased = false;
+    let failureReleased = blank && globalThis.folioReferenceBlankFailureReleased === true;
     let release;
     const gate = new Promise(resolve => { release = resolve; });
+    if (failureReleased) release();
     document.addEventListener("folio-reference-release-init-failure", () => {
       failureReleased = true;
       release();
     }, { once: true });
     document.addEventListener("keydown", event => {
       if (failureReleased && event.isTrusted && event.key === "Enter" &&
+          (!blank || globalThis.folioReferenceBlankRetryEligible === true) &&
           event.target?.matches?.(${JSON.stringify(publicSearchInput)}) &&
           event.target.closest("main")) {
         manualRetry = true;
@@ -284,7 +288,11 @@ function publicSearchRetryModule() {
         async init() {
           trace.initializations.push(id);
           emit();
-          if (manualRetry) return;
+          if (manualRetry) {
+            trace.manualRetryIds.push(id);
+            emit();
+            return;
+          }
           await gate;
           trace.failures.push(id);
           emit();
@@ -1505,6 +1513,96 @@ function readPublicSearchRetryState({ selector, query, title, phase }) {
   };
 }
 
+async function observePublicBlankFilterRetry(page, frames) {
+  const search = new URL("/search/", home);
+  const input = page.locator("main").locator(publicSearchInput).filter({ visible: true });
+  const readTrace = () =>
+    page.evaluate(() => {
+      const trace = JSON.parse(document.documentElement.dataset.folioReferenceSearchRetry ?? "{}");
+      const ids = values =>
+        Array.isArray(values) ? values.slice(0, 8).filter(Number.isSafeInteger) : [];
+      return {
+        initializationIds: ids(trace.initializations),
+        failedIds: ids(trace.failures),
+        filterReadIds: ids(trace.filterReads),
+        manualRetryIds: ids(trace.manualRetryIds),
+        searchCount: Array.isArray(trace.searches) ? trace.searches.length : 0,
+      };
+    });
+  const waitForTrace = (field, count) =>
+    page
+      .waitForFunction(
+        ({ field, count }) =>
+          JSON.parse(document.documentElement.dataset.folioReferenceSearchRetry ?? "{}")[field]
+            ?.length > count,
+        { field, count },
+        { timeout: 2000 }
+      )
+      .catch(error => {
+        if (error.name !== "TimeoutError") throw error;
+      });
+  const readInput = async () => ({
+    inputEmpty: (await input.inputValue()) === "",
+    urlHasQuery: new URL(page.url()).searchParams.has("q"),
+  });
+  const response = await page.goto(search.href, { waitUntil: "domcontentloaded" });
+  if (!response?.ok()) return { status: "search_unavailable" };
+  await input.waitFor();
+  await page.evaluate(() => {
+    globalThis.folioReferenceBlankFailureReleased = true;
+    document.dispatchEvent(new Event("folio-reference-release-init-failure"));
+  });
+  const capturePhase = async phase => {
+    const frame = await capture(page, phase);
+    const layout = await page.evaluate(measureSearchRetryLayout, {
+      resultTitle: searchRetryTitle,
+      phase: phase.replace("search_retry_blank_", ""),
+    });
+    frames.push({ ...frame, layout });
+  };
+  await waitForTrace("failures", 0);
+  const before = { ...(await readTrace()), ...(await readInput()) };
+  await capturePhase("search_retry_blank_before_enter");
+
+  const retry = before.failedIds.some(id => before.initializationIds.includes(id));
+  if (retry) {
+    await page.evaluate(() => {
+      globalThis.folioReferenceBlankRetryEligible = true;
+    });
+  }
+  await input.press("Enter");
+  await (retry
+    ? waitForTrace("filterReads", before.filterReadIds.length)
+    : waitForTrace("initializations", before.initializationIds.length));
+
+  const after = { ...(await readTrace()), ...(await readInput()) };
+  const option = page.locator("main").getByText("fixture-note", { exact: true });
+  const optionVisible = (await option.filter({ visible: true }).count()) > 0;
+  const recoveredInventory = after.filterReadIds.some(
+    id =>
+      after.initializationIds.includes(id) &&
+      after.manualRetryIds.includes(id) &&
+      !before.initializationIds.includes(id) &&
+      !after.failedIds.includes(id)
+  );
+  let status = "initialization_not_observed";
+  if (retry) {
+    const stillBlank =
+      before.inputEmpty && after.inputEmpty && !before.urlHasQuery && !after.urlHasQuery;
+    const noSearch = before.searchCount === 0 && after.searchCount === 0;
+    status =
+      recoveredInventory && stillBlank && noSearch
+        ? "blank_inventory_recovered"
+        : "blank_recovery_not_observed";
+  } else if (before.initializationIds.length) {
+    status = "initial_failure_not_observed";
+  } else if (after.initializationIds.length) {
+    status = "first_initialization_after_enter";
+  }
+  await capturePhase("search_retry_blank_after_enter");
+  return { status, before, after, optionVisible };
+}
+
 async function observePublicSearchRetry(page, frames) {
   const search = new URL("/search/", home);
   const main = page.locator("main");
@@ -1767,7 +1865,9 @@ async function observeHomeNavigation(browser, dimensions, requestedTheme) {
 
     if (searchRetry) {
       step = "observe_public_search_initialization_retry";
-      const receipt = await observePublicSearchRetry(page, frames);
+      const receipt = await (searchRetryBlank
+        ? observePublicBlankFilterRetry(page, frames)
+        : observePublicSearchRetry(page, frames));
       return { ...receipt, dimensions, requestedTheme, frames, documentReceipts };
     }
 

@@ -670,6 +670,119 @@ test("F030 restores filters after Pagefind initialization fails", async ({ page 
   );
 });
 
+test("F030 retries filter loading without a keyword", async ({ page }, testInfo) => {
+  test.skip(mode !== "available", "Original search fixture with a failing first initialization");
+  const title = "Filter-only fixture result";
+  await page.route("**/pagefind/pagefind.js", route =>
+    route.fulfill({
+      contentType: "text/javascript",
+      body: `
+        const calls = { initialized: [], failures: [], filterReads: [], searches: [] };
+        let instances = 0;
+        const publish = () => {
+          document.documentElement.dataset.folioFixtureBlankRetry = JSON.stringify(calls);
+        };
+        export function createInstance() {
+          const id = ++instances;
+          return {
+            async init() {
+              calls.initialized.push(id);
+              publish();
+              if (id !== 1) return;
+              await new Promise(resolve => {
+                document.addEventListener("folio-fixture-release-blank-init-failure", resolve, { once: true });
+              });
+              calls.failures.push(id);
+              publish();
+              throw new Error("Synthetic initialization failure");
+            },
+            async filters() {
+              calls.filterReads.push(id);
+              publish();
+              return { kind: { "fixture-note": 1 } };
+            },
+            async search(term, options) {
+              const filters = options.filters;
+              calls.searches.push({ id, term, filters });
+              publish();
+              return { results: term === null && filters?.kind?.any?.includes("fixture-note") ? [{
+                async data() {
+                  return {
+                    url: "/#fixture-filter-only", meta: { title: ${JSON.stringify(title)} },
+                    excerpt: "Original example returned from a filter without a keyword.",
+                  };
+                },
+              }] : [] };
+            },
+          };
+        }
+      `,
+    })
+  );
+  await page.goto("/search/");
+  await choosePalette(page, palette(testInfo));
+  const html = page.locator("html");
+  const input = page.locator("#folio-search-input");
+  const panel = page.locator("#folio-search-filter-panel");
+  const status = page.locator("#folio-search-status");
+  const result = page.locator("#folio-search-results .folio-search-result-title");
+  const phases: { phase: string; layout: ReturnType<typeof measureSearchRetryLayout> }[] = [];
+  const capture = async (phase: string) => {
+    const viewport = page.viewportSize();
+    if (!viewport) throw new Error("Search fixture viewport is unavailable");
+    await page.screenshot({
+      path: testInfo.outputPath(`F030-search-retry-blank-${testInfo.project.name}-${phase}.png`),
+      clip: { x: 0, y: 0, width: viewport.width, height: Math.min(620, viewport.height) },
+      animations: "disabled",
+    });
+    phases.push({
+      phase,
+      layout: await page.evaluate(measureSearchRetryLayout, { resultTitle: title, phase }),
+    });
+  };
+  const before = { initialized: [1], failures: [], filterReads: [], searches: [] };
+  await expect(html).toHaveAttribute("data-theme", palette(testInfo));
+  await expect(html).toHaveAttribute("data-folio-fixture-blank-retry", JSON.stringify(before));
+  await page.evaluate(() => {
+    document.dispatchEvent(new Event("folio-fixture-release-blank-init-failure"));
+  });
+  const failed = { ...before, failures: [1] };
+  await expect(html).toHaveAttribute("data-folio-fixture-blank-retry", JSON.stringify(failed));
+  await expect(input).toHaveValue("");
+  await expect(status).toHaveText("");
+  await expect(panel).toBeHidden();
+  await expect(result).toHaveCount(0);
+  await capture("unavailable");
+
+  await input.press("Enter");
+  const recovered = { ...failed, initialized: [1, 2], filterReads: [2] };
+  await expect(html).toHaveAttribute("data-folio-fixture-blank-retry", JSON.stringify(recovered));
+  await expect(panel).toBeVisible();
+  await expect(result).toHaveCount(0);
+  const details = panel.locator(".folio-search-filter-details");
+  if (!(await details.evaluate(element => (element as HTMLDetailsElement).open))) {
+    await details.locator("summary").click();
+  }
+  const chip = panel.locator('[data-filter-group="kind"][data-filter-value="fixture-note"]');
+  await expect(chip).toHaveAttribute("aria-pressed", "false");
+  await capture("recovered");
+
+  await chip.click();
+  await expect(chip).toHaveAttribute("aria-pressed", "true");
+  await expect(result).toHaveText(title);
+  await expect(input).toHaveValue("");
+  await expect(page).toHaveURL(url => !url.searchParams.has("q"));
+  const filtered = {
+    ...recovered,
+    searches: [{ id: 2, term: null, filters: { kind: { any: ["fixture-note"] } } }],
+  };
+  await expect(html).toHaveAttribute("data-folio-fixture-blank-retry", JSON.stringify(filtered));
+  await capture("filtered");
+  process.stdout.write(
+    `F030_BLANK_RETRY ${JSON.stringify({ profile: testInfo.project.name, ...filtered, phases })}\n`
+  );
+});
+
 test("F030 applies a category to the latest search input", async ({ page }, testInfo) => {
   test.skip(mode !== "available", "Original search fixture with an indexed category");
   await page.route("**/pagefind/pagefind.js", route =>

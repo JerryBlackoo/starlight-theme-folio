@@ -119,6 +119,7 @@ jobs:
             search-ime) scenario=(search-ime) ;;
             search-order) scenario=(search-order) ;;
             search-retry) scenario=(search-retry) ;;
+            search-retry-blank) scenario=(search-retry-blank) ;;
             search-pagination) scenario=(search-pagination) ;;
             keyboard-search-pagination) scenario=(search-pagination-keyboard) ;;
             keyboard-search-pagination-final) scenario=(search-pagination-final) ;;
