@@ -1284,11 +1284,11 @@ async function observeHomeNavigation(browser, dimensions, requestedTheme) {
             break;
           } catch (error) {
             if (error.name !== "TimeoutError") throw error;
-            const urlMatchesQuery = new URL(page.url()).searchParams.get("q") === searchHistoryQuery;
+            const matchingQuery = new URL(page.url()).searchParams.get("q") === searchHistoryQuery;
             attempts.push({
               entry,
               status: step,
-              urlMatchesQuery,
+              urlMatchesQuery: matchingQuery,
               indexRequests: { ...indexRequests },
             });
           }
