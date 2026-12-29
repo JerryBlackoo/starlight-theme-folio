@@ -1238,8 +1238,7 @@ async function observeHomeNavigation(browser, dimensions, requestedTheme) {
         const resultArea = more.locator(
           "xpath=ancestor::*[self::main or ancestor::main][.//a[contains(@href, '/posts/')]][1]"
         );
-        const searchResultArea = searchPaginationFinal ? main : resultArea;
-        const results = searchResultArea.locator('a[href*="/posts/"]').filter({ visible: true });
+        const results = resultArea.locator('a[href*="/posts/"]').filter({ visible: true });
         const indexRequests = { responses: 0, failed: 0 };
         const isSearchAsset = request => {
           const url = new URL(request.url());
@@ -1253,8 +1252,8 @@ async function observeHomeNavigation(browser, dimensions, requestedTheme) {
         page.on("requestfailed", request => {
           if (isSearchAsset(request)) indexRequests.failed++;
         });
-        const readResults = () =>
-          results.evaluateAll(links => {
+        const readResults = (scopedResults = results) =>
+          scopedResults.evaluateAll(links => {
             const post = link => {
               const url = new URL(link.href);
               return url.origin === location.origin && url.pathname.startsWith("/posts/")
@@ -1319,34 +1318,69 @@ async function observeHomeNavigation(browser, dimensions, requestedTheme) {
               continue;
             }
 
-            let previous = await readResults();
+            const containerPath = await resultArea.evaluate(element => {
+              const parts = [];
+              for (let node = element; node.localName !== "main"; node = node.parentElement) {
+                const siblings = Array.from(node.parentElement.children).filter(
+                  sibling => sibling.localName === node.localName
+                );
+                parts.unshift(`${node.localName}:nth-of-type(${siblings.indexOf(node) + 1})`);
+              }
+              return parts.join(" > ");
+            });
+            const container = containerPath ? main.locator(`:scope > ${containerPath}`) : main;
+            const terminalResults = container.locator('a[href*="/posts/"]').filter({ visible: true });
+            let previous = await readResults(terminalResults);
+            let status = "activation_limit";
+            const steps = [];
             for (let activations = 1; activations <= 3; activations++) {
               step = "activate_public_final_page_control";
-              if (!previous.primaryPaths?.length || !(await visibleMore.isVisible())) break;
+              if (!previous.primaryPaths?.length) {
+                status = "primary_group_unverified";
+                break;
+              }
+              if (!(await visibleMore.isVisible())) {
+                status = "pager_unavailable_before_activation";
+                break;
+              }
               const focus = await visibleMore.evaluate(node => ({
                 active: node === document.activeElement,
                 visible: node.matches(":focus-visible"),
               }));
-              if (!focus.active || !focus.visible) break;
+              if (!focus.active || !focus.visible) {
+                status = "pager_focus_unverified";
+                break;
+              }
               const beforeFrame = await capture(page, "search_pagination_final_before");
               await page.keyboard.press("Enter");
               try {
-                await results.nth(previous.paths.length).waitFor({ timeout: 6000 });
+                await terminalResults.nth(previous.paths.length).waitFor({ timeout: 6000 });
               } catch {
+                status = "results_did_not_grow";
                 break;
               }
               await page.evaluate(async () => {
                 await new Promise(resolve => requestAnimationFrame(resolve));
                 await new Promise(resolve => requestAnimationFrame(resolve));
               });
-              const next = await readResults();
+              const next = await readResults(terminalResults);
               const before = summarize(previous.primaryPaths);
               const after = summarize(next.primaryPaths);
               const orderPreserved = previous.primaryPaths.every(
                 (path, position) => next.primaryPaths?.[position] === path
               );
-              if (!after || after.count === before.count || !orderPreserved) break;
-              if (await visibleMore.isVisible()) {
+              const pagerVisible = await visibleMore.isVisible();
+              steps.push({
+                before: before.count,
+                after: after?.count ?? null,
+                pagerVisible,
+                orderPreserved,
+              });
+              if (!after || after.count <= before.count || !orderPreserved) {
+                status = "growth_or_order_unverified";
+                break;
+              }
+              if (pagerVisible) {
                 previous = next;
                 continue;
               }
@@ -1391,7 +1425,7 @@ async function observeHomeNavigation(browser, dimensions, requestedTheme) {
                 documentReceipts,
               };
             }
-            attempts.push({ queryIndex: index, status: "terminal_state_unverified" });
+            attempts.push({ queryIndex: index, status, tabs, rawLinks: previous.paths.length, steps });
           }
           return {
             status: "incomplete",
