@@ -8,6 +8,7 @@ const home = new URL("/", index);
 const archive = new URL("/archives/", index);
 const posts = new URL("/posts/", index);
 const categoriesHome = new URL("/categories/", index);
+const categoriesHomeAlias = new URL(categoriesHome.pathname.slice(0, -1), index);
 const graduate = new URL("/categories/graduate-entrance/", index);
 const graduateAlias = new URL(graduate.href.slice(0, -1));
 const computerCategory = new URL("408/", graduate);
@@ -51,6 +52,7 @@ const canonicalDestinations = new Map([
   [detailAlias.href, detail.href],
   [alternateAlias.href, alternate.href],
   [indexAlias.href, index.href],
+  [categoriesHomeAlias.href, categoriesHome.href],
   [articleAlias.href, article.href],
   [graduateAlias.href, graduate.href],
   [mindmapCategoryAlias.href, mindmapCategory.href],
@@ -79,7 +81,7 @@ const documentPaths = new Set(
       ? [mindmapCategory.pathname, mindmapCategoryAlias.pathname, organizationCategory.pathname]
       : null,
     observePosts ? [posts.pathname, graduate.pathname, graduateAlias.pathname] : null,
-    observeHome ? [home.pathname, categoriesHome.pathname] : null,
+    observeHome ? [home.pathname, categoriesHome.pathname, categoriesHomeAlias.pathname] : null,
     observeArchives ? [archive.pathname, article.pathname, articleAlias.pathname] : null,
   ].find(Boolean) ?? tagDocumentPaths
 );
@@ -1114,23 +1116,17 @@ async function observeHomeNavigation(browser, dimensions, requestedTheme) {
     const categoryLink = await identifyLink(categories);
     const isAnchor = link =>
       link?.route === home.pathname && /^#[a-z][a-z0-9_-]{0,63}$/i.test(link.fragment);
+    const categoryRoutes = [categoriesHome.pathname, categoriesHomeAlias.pathname];
     const categoryTarget = isAnchor(categoryLink)
       ? "home_anchor"
-      : categoryLink?.route === categoriesHome.pathname && !categoryLink.fragment
+      : categoryRoutes.includes(categoryLink?.route) && !categoryLink.fragment
         ? "category_index"
         : null;
-    if (!isAnchor(latestLink) || !categoryTarget) {
+    if (!isAnchor(latestLink)) {
       return {
-        status: "home_targets_unverified",
+        status: "home_latest_target_unverified",
         dimensions,
         requestedTheme,
-        latestInPage: isAnchor(latestLink),
-        latestSameDocument: latestLink?.route === home.pathname,
-        latestHasFragment: Boolean(latestLink?.fragment),
-        categoryInPage: isAnchor(categoryLink),
-        categoryIsIndex: categoryLink?.route === categoriesHome.pathname,
-        categorySameDocument: categoryLink?.route === home.pathname,
-        categoryHasFragment: Boolean(categoryLink?.fragment),
         documentReceipts,
       };
     }
@@ -1174,6 +1170,19 @@ async function observeHomeNavigation(browser, dimensions, requestedTheme) {
       };
     }, targetId);
     frames.push(await capture(page, "home_latest"));
+    if (!categoryTarget) {
+      return {
+        status: "home_category_target_unverified",
+        dimensions,
+        requestedTheme,
+        shownStats,
+        latestTarget,
+        categoryLinkIsLocal: Boolean(categoryLink),
+        categoryRoute: /^[a-z/-]{1,64}$/i.test(categoryLink?.route ?? "") ? categoryLink.route : null,
+        frames,
+        documentReceipts,
+      };
+    }
 
     step = "restore_home_before_keyboard";
     await page.goBack({ waitUntil: "domcontentloaded" });
