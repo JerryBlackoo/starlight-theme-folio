@@ -374,7 +374,7 @@ jobs:
               const paginationKeyboardVerified = !keyboardPagination ||
                 Number.isInteger(pagerKeys?.tabs) && pagerKeys.tabs > 0 && pagerKeys.tabs <= 96 &&
                 pagerKeys.focusVisible === true && typeof pagerKeys.pagerVisibleAfter === "boolean" &&
-                ["load_more", "first_new_result", "post_link", "body", "other"].includes(pagerKeys.activeRegionAfter) &&
+                ["load_more", "first_new_result_path", "post_link", "body", "other"].includes(pagerKeys.activeRegionAfter) &&
                 (!terminalPagination || pagerKeys.pagerVisibleAfter === false &&
                   pagerKeys.activeRegionAfter !== "load_more" &&
                   Number.isInteger(pagerKeys.activations) && pagerKeys.activations >= 1 && pagerKeys.activations <= 3 &&

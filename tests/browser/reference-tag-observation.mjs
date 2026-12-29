@@ -1238,7 +1238,8 @@ async function observeHomeNavigation(browser, dimensions, requestedTheme) {
         const resultArea = more.locator(
           "xpath=ancestor::*[self::main or ancestor::main][.//a[contains(@href, '/posts/')]][1]"
         );
-        const results = resultArea.locator('a[href*="/posts/"]').filter({ visible: true });
+        const searchResultArea = searchPaginationFinal ? main : resultArea;
+        const results = searchResultArea.locator('a[href*="/posts/"]').filter({ visible: true });
         const indexRequests = { responses: 0, failed: 0 };
         const isSearchAsset = request => {
           const url = new URL(request.url());
@@ -1334,9 +1335,10 @@ async function observeHomeNavigation(browser, dimensions, requestedTheme) {
               } catch {
                 break;
               }
-              await page.evaluate(
-                () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
-              );
+              await page.evaluate(async () => {
+                await new Promise(resolve => requestAnimationFrame(resolve));
+                await new Promise(resolve => requestAnimationFrame(resolve));
+              });
               const next = await readResults();
               const before = summarize(previous.primaryPaths);
               const after = summarize(next.primaryPaths);
@@ -1359,7 +1361,7 @@ async function observeHomeNavigation(browser, dimensions, requestedTheme) {
                   active.origin === location.origin &&
                   active.pathname.startsWith("/posts/")
                 ) {
-                  return active.pathname === newPath ? "first_new_result" : "post_link";
+                  return active.pathname === newPath ? "first_new_result_path" : "post_link";
                 }
                 return "other";
               }, firstNewPath);
