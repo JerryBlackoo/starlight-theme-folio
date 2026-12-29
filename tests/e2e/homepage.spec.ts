@@ -567,6 +567,100 @@ test("F030 applies a category to the latest search input", async ({ page }, test
   ]);
 });
 
+test("F030 keeps browser history state when a query changes", async ({ page }, testInfo) => {
+  test.skip(mode !== "available", "Original search fixture with browser history state");
+  await page.route("**/pagefind/pagefind.js", route =>
+    route.fulfill({
+      contentType: "text/javascript",
+      body: `
+        export function createInstance() {
+          return {
+            async init() {},
+            async filters() { return {}; },
+            async search() {
+              return {
+                results: [{
+                  async data() {
+                    return {
+                      url: "/",
+                      meta: { title: "Original history result" },
+                      excerpt: "An original result linking to the fixture homepage.",
+                    };
+                  },
+                }],
+              };
+            },
+          };
+        }
+      `,
+    })
+  );
+
+  await page.goto("/search/");
+  await choosePalette(page, palette(testInfo));
+  await expect(page.locator("html")).toHaveAttribute("data-theme", palette(testInfo));
+
+  await page.evaluate(() => {
+    history.replaceState(
+      { ...history.state, folioFixtureEntry: "search-entry" },
+      "",
+      location.href
+    );
+  });
+  const entry = () => page.evaluate(() => history.state?.folioFixtureEntry ?? null);
+  const input = page.locator("#folio-search-input");
+  const originalResult = page.getByRole("link", { name: "Original history result" });
+  const captureHistory = async (phase: string) => {
+    const viewport = page.viewportSize();
+    if (!viewport) throw new Error("Search fixture viewport is unavailable");
+    await page.screenshot({
+      path: testInfo.outputPath(`F030-search-history-${testInfo.project.name}-${phase}.png`),
+      clip: { x: 0, y: 0, width: viewport.width, height: Math.min(620, viewport.height) },
+      animations: "disabled",
+    });
+  };
+
+  const query = "history state fixture";
+  await input.fill(query);
+  await input.press("Enter");
+  await expect(originalResult).toBeVisible();
+  await expect(page).toHaveURL(url => url.searchParams.get("q") === query);
+  const submittedEntry = await entry();
+  await captureHistory("submitted");
+
+  await originalResult.click();
+  await expect(page).toHaveURL(url => url.pathname === "/");
+  await page.goBack();
+  await expect(page).toHaveURL(
+    url => url.pathname === "/search/" && url.searchParams.get("q") === query
+  );
+  await expect(input).toHaveValue(query);
+  await expect(originalResult).toBeVisible();
+  const returnedEntry = await entry();
+  await captureHistory("returned");
+
+  await input.press("Escape");
+  await expect(input).toHaveValue("");
+  await expect(input).toBeFocused();
+  await expect(originalResult).toHaveCount(0);
+  await expect(page).toHaveURL(url => !url.searchParams.has("q"));
+  const clearedEntry = await entry();
+  await captureHistory("cleared");
+
+  const receipt = JSON.stringify({
+    profile: testInfo.project.name,
+    submittedEntry,
+    returnedEntry,
+    clearedEntry,
+  });
+  process.stdout.write(`F030_SEARCH_HISTORY ${receipt}\n`);
+  expect([submittedEntry, returnedEntry, clearedEntry]).toEqual([
+    "search-entry",
+    "search-entry",
+    "search-entry",
+  ]);
+});
+
 test("F011 statistics and unavailable update dates survive palette choice and refresh", async ({
   page,
 }, testInfo) => {
