@@ -1231,9 +1231,10 @@ async function observeHomeNavigation(browser, dimensions, requestedTheme) {
       if (searchPagination) {
         step = "fill_public_search_query";
         const results = main.locator("#folio-search-results .folio-search-result-link");
+        const moreName = /^(?:加载更多|显示更多|查看更多)(?:结果)?$|^Load more$/i;
         const more = main
           .locator("#folio-search-more")
-          .or(main.getByRole("button", { name: /^(?:加载更多|显示更多|查看更多)(?:结果)?$|^Load more$/i }))
+          .or(main.getByRole("button", { name: moreName }))
           .filter({ visible: true });
         await input.fill("计算机");
         await input.press("Enter");
