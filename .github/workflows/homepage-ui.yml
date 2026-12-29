@@ -198,11 +198,12 @@ jobs:
               const sha256 = createHash("sha256").update(bytes).digest("hex");
               for (let part = 0; part < parts; part++) {
                 const tag = keyCapture ? "FOLIO_HOME_CATEGORY_KEY_PNG" : label;
-                console.log(tag + " " + JSON.stringify({
+                const output = tag + " " + JSON.stringify({
                   sourceCommit: source.sourceCommit, sourceTree: source.sourceTree, mode: source.mode,
                   profile, phase, width, height, bytes: bytes.length, sha256, part, parts,
                   data: data.slice(part * chunkSize, (part + 1) * chunkSize),
-                }));
+                });
+                fs.writeSync(1, output + "\n");
               }
               if (phase === "focused" || phase === "archive-focus") {
                 const direction = keyCapture ? "F011-category-keys-" : "F011-update-";
