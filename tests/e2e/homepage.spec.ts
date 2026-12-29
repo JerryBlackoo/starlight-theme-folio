@@ -567,6 +567,81 @@ test("F030 applies a category to the latest search input", async ({ page }, test
   ]);
 });
 
+test("F030 searches only the committed IME input", async ({ page }, testInfo) => {
+  test.skip(mode !== "available", "Original search fixture for input composition");
+  await page.route("**/pagefind/pagefind.js", route =>
+    route.fulfill({
+      contentType: "text/javascript",
+      body: `
+        const calls = [];
+        export function createInstance() {
+          return {
+            async init() {},
+            async filters() { return {}; },
+            async search(term) {
+              calls.push(term);
+              document.documentElement.dataset.folioFixtureImeCalls = JSON.stringify(calls);
+              return {
+                results: [{
+                  async data() {
+                    return { url: "/", meta: { title: term + " fixture result" } };
+                  },
+                }],
+              };
+            },
+          };
+        }
+      `,
+    })
+  );
+
+  await page.clock.install({ time: new Date("2026-01-01T00:00:00Z") });
+  await page.goto("/search/");
+  await choosePalette(page, palette(testInfo));
+  await expect(page.locator("html")).toHaveAttribute("data-theme", palette(testInfo));
+  const input = page.locator("#folio-search-input");
+  const result = page.locator("#folio-search-results .folio-search-result-title");
+  await input.focus();
+  await input.evaluate(element => {
+    for (const type of ["compositionstart", "compositionend"]) {
+      element.addEventListener(type, event => {
+        if (event.isTrusted) document.documentElement.setAttribute("data-fixture-" + type, "yes");
+      });
+    }
+  });
+  const searchState = () =>
+    page.evaluate(() => ({
+      query: new URLSearchParams(location.search).get("q"),
+      calls: JSON.parse(document.documentElement.dataset.folioFixtureImeCalls ?? "[]"),
+    }));
+  const captureIme = (phase: string) =>
+    page.screenshot({
+      path: testInfo.outputPath(`F030-search-ime-${testInfo.project.name}-${phase}.png`),
+      animations: "disabled",
+    });
+
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send("Input.imeSetComposition", { text: "zhong", selectionStart: 5, selectionEnd: 5 });
+  await expect(input).toHaveValue("zhong");
+  await expect(page.locator("html")).toHaveAttribute("data-fixture-compositionstart", "yes");
+  await page.clock.runFor(250);
+  const composing = await searchState();
+  await captureIme("composing");
+
+  await cdp.send("Input.insertText", { text: "中文" });
+  await expect(input).toHaveValue("中文");
+  await expect(page.locator("html")).toHaveAttribute("data-fixture-compositionend", "yes");
+  await page.clock.runFor(250);
+  await expect(result).toHaveText("中文 fixture result");
+  const committed = await searchState();
+  await captureIme("committed");
+  process.stdout.write(
+    `F030_SEARCH_IME ${JSON.stringify({ profile: testInfo.project.name, composing, committed })}\n`
+  );
+  expect(composing).toEqual({ query: null, calls: [] });
+  expect(committed).toEqual({ query: "中文", calls: ["中文"] });
+});
+
 test("F030 keeps browser history state when a query changes", async ({ page }, testInfo) => {
   test.skip(mode !== "available", "Original search fixture with browser history state");
   await page.route("**/pagefind/pagefind.js", route =>
