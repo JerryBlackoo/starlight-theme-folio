@@ -136,6 +136,7 @@ jobs:
       - name: Real four-view interaction assertions and original captures
         run: ../harness/node_modules/.bin/playwright test --config "$FOLIO_HOME_REPORT/homepage.config.mts"
       - name: Export original homepage review details
+        if: ${{ !cancelled() }}
         shell: bash
         run: |
           review="$(git show -s --format='%(trailers:key=Folio-Review-Home-Updates,valueonly)' HEAD)"
