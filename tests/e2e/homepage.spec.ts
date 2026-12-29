@@ -126,6 +126,72 @@ test("F011 opens the recent updates section directly from the Home hero by keybo
   );
 });
 
+test("F030 keyboard search shortcut focuses the input and keeps the current query", async ({
+  page,
+}, testInfo) => {
+  test.skip(mode !== "available", "Representative original homepage fixture");
+  await page.goto("/");
+  await choosePalette(page, palette(testInfo));
+  await page.reload();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", palette(testInfo));
+  const file = (phase: string) =>
+    testInfo.outputPath("F030-search-shortcut-" + testInfo.project.name + "-" + phase + ".png");
+  const snapshot = async (target: Locator, phase: string) => {
+    const box = await target.boundingBox();
+    const viewport = page.viewportSize();
+    if (!box || !viewport) throw new Error("Search control must be inside a known viewport");
+    const margin = 6;
+    const x = Math.max(0, Math.floor(box.x - margin));
+    const y = Math.max(0, Math.floor(box.y - margin));
+    const right = Math.min(viewport.width, Math.ceil(box.x + box.width + margin));
+    const bottom = Math.min(viewport.height, Math.ceil(box.y + box.height + margin));
+    expect(right).toBeGreaterThan(x);
+    expect(bottom).toBeGreaterThan(y);
+    await page.screenshot({
+      path: file(phase),
+      clip: { x, y, width: right - x, height: bottom - y },
+      animations: "disabled",
+    });
+  };
+
+  const openSearch = page.locator("site-search a.folio-search-link");
+  await expect(openSearch).toBeVisible();
+  await snapshot(openSearch, "before");
+  await page.keyboard.press("Control+k");
+  await expect(page).toHaveURL(url => /^\/search\/?$/.test(url.pathname));
+  const input = page.locator("#folio-search-input");
+  await expect(input).toBeVisible();
+  await snapshot(input, "arrived");
+  await expect(input, "Control+K must focus the search input after navigation").toBeFocused();
+
+  await page.keyboard.insertText("Original");
+  await expect(input).toHaveValue("Original");
+  await expect(page).toHaveURL(url => url.searchParams.get("q") === "Original");
+  const searchUrl = page.url();
+  await page.keyboard.press("Tab");
+  await expect(input).not.toBeFocused();
+  await page.keyboard.press("Control+k");
+  await expect(input).toBeFocused();
+  await expect(input).toHaveValue("Original");
+  await expect(page).toHaveURL(searchUrl);
+  const outlineWidth = await input.evaluate(el =>
+    Number.parseFloat(getComputedStyle(el).outlineWidth)
+  );
+  expect(outlineWidth).toBeGreaterThan(0);
+  await snapshot(input, "refocused");
+
+  await page.keyboard.press("Escape");
+  await expect(input).toHaveValue("");
+  await expect(input).toBeFocused();
+  await expect(page).toHaveURL(url => !url.searchParams.has("q"));
+  await snapshot(input, "cleared");
+
+  await page.goBack();
+  await expect(page).toHaveURL(url => url.pathname === "/" && !url.hash);
+  await expect(page.locator("html")).toHaveAttribute("data-theme", palette(testInfo));
+  await expect(page.locator("[data-folio-total]")).toHaveText(values);
+});
+
 test("F011 statistics and unavailable update dates survive palette choice and refresh", async ({
   page,
 }, testInfo) => {

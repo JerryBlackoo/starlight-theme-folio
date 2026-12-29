@@ -113,6 +113,7 @@ jobs:
             keyboard-home-navigation) scenario=(home-navigation) ;;
             keyboard-home-updates-archive) scenario=(home-updates-archive) ;;
             keyboard-home-updates-jump) scenario=(home-updates-jump) ;;
+            keyboard-search-shortcut) scenario=(search-shortcut) ;;
             pointer-home-category-cards) scenario=(home-category-cards) ;;
             keyboard-home-category-cards) scenario=(home-category-cards-keyboard) ;;
             keyboard-category) scenario=(category) ;;
@@ -262,9 +263,12 @@ jobs:
           const updatesArchive = fs.existsSync(updatesArchiveObservation);
           const updatesJumpObservation = path.join(out, "reference-home-updates-jump-observation.json");
           const updatesJump = fs.existsSync(updatesJumpObservation);
+          const searchShortcutObservation = path.join(out, "reference-search-shortcut-observation.json");
+          const searchShortcut = fs.existsSync(searchShortcutObservation);
           const categoryCardsObservation = path.join(out, "reference-home-category-cards-observation.json");
           const categoryCards = fs.existsSync(categoryCardsObservation);
-          const homeObservation = categoryCards ? categoryCardsObservation
+          const homeObservation = searchShortcut ? searchShortcutObservation
+            : categoryCards ? categoryCardsObservation
             : updatesJump ? updatesJumpObservation
               : updatesArchive ? updatesArchiveObservation
                 : path.join(out, "reference-home-navigation-observation.json");
@@ -278,7 +282,10 @@ jobs:
               throw Error("Home observation does not match its exact input");
             }
             const keyboardCards = categoryCards && reference.categoryCardActivation === "keyboard";
-            const phases = new Map(categoryCards ? [
+            const phases = new Map(searchShortcut ? [
+              ["search_shortcut_home", "/"],
+              ["search_shortcut_arrived", "/search/"],
+            ] : categoryCards ? [
               ["home_cards_before", "/"],
               ...(keyboardCards ? [["home_cards_focused", "/"], ["home_cards_refocused", "/"]] : []),
               ["home_cards_open", "/categories/graduate-entrance/"],
@@ -311,7 +318,8 @@ jobs:
                 const expectedRoute = frame.phase === "home_category_open" && item.categoryTarget === "home_anchor"
                   ? "/"
                   : phases.get(frame.phase);
-                if (seen.has(frame.phase) || expectedRoute !== frame.route ||
+                const actualRoute = searchShortcut && frame.route === "/search" ? "/search/" : frame.route;
+                if (seen.has(frame.phase) || expectedRoute !== actualRoute ||
                     frame.frame?.width !== width || frame.frame?.height !== height ||
                     !/^[0-9a-f]{64}$/.test(frame.frame?.sha256)) {
                   throw Error("Invalid reference Home viewport receipt");
@@ -337,14 +345,17 @@ jobs:
                 ["latest", "body", "other"].includes(jump.returned?.activeRegion) &&
                 item.latestTarget?.hasHeading === true &&
                 item.documentReceipts.every(receipt => receipt.route === "/");
-              const interactionVerified = categoryCards
+              const shortcutVerified = ["search", "body", "other"].includes(item.result?.activeRegion) &&
+                item.documentReceipts.every(receipt => ["/", "/search", "/search/"].includes(receipt.route));
+              const interactionVerified = searchShortcut ? shortcutVerified : categoryCards
                 ? counts(item.before) && counts(item.after) && item.response === true && keyboardVerified
                 : updatesJump ? jumpVerified
                   : updatesArchive
                     ? typeof item.returnedToLatest === "boolean" && typeof item.inLatestSection === "boolean"
                     : Number.isInteger(item.categoryTabs) && item.categoryFocus?.focusVisible === true &&
                       ["home_anchor", "category_index"].includes(item.categoryTarget);
-              const inViewport = categoryCards ? item.visible : item.latestTarget?.inViewport;
+              const inViewport = searchShortcut ? item.result?.inViewport
+                : categoryCards ? item.visible : item.latestTarget?.inViewport;
               if (item.status === "observed" && (seen.size !== phases.size ||
                   inViewport !== true || !interactionVerified ||
                   item.frames.some(f => f.actualTheme !== item.requestedTheme))) {
@@ -574,6 +585,7 @@ jobs:
             ${{ env.INTEGRATION_REPORT }}/reference-home-navigation-observation.json
             ${{ env.INTEGRATION_REPORT }}/reference-home-updates-archive-observation.json
             ${{ env.INTEGRATION_REPORT }}/reference-home-updates-jump-observation.json
+            ${{ env.INTEGRATION_REPORT }}/reference-search-shortcut-observation.json
             ${{ env.INTEGRATION_REPORT }}/reference-home-category-cards-observation.json
             ${{ env.INTEGRATION_REPORT }}/tests/*/INTEGRATED-STUDY-*.png
             ${{ env.INTEGRATION_REPORT }}/tests/*/INTEGRATED-STUDY-*.json
