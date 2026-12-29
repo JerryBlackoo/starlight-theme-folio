@@ -188,7 +188,7 @@ const categoryTree = folioConfig.categories
     const url = new URL(window.location.href);
     if (term) url.searchParams.set("q", term);
     else url.searchParams.delete("q");
-    window.history.replaceState(null, "", url.pathname + url.search);
+    window.history.replaceState(window.history.state, "", url.pathname + url.search);
     try {
       sessionStorage.setItem(SEARCH_BACK_KEY, url.pathname + url.search);
     } catch {
