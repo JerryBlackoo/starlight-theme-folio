@@ -378,6 +378,12 @@ test("F030 appends each delayed search result once", async ({ page }, testInfo) 
   );
   await firstFinalResult.scrollIntoViewIfNeeded();
   await capture(firstFinalResult, "keyboard-final");
+  if (focusAfterFinalPage === "first-new-result") {
+    await page.keyboard.press("Tab");
+    await expect(links.nth(21)).toBeFocused();
+    await page.keyboard.press("Shift+Tab");
+    await expect(firstFinalResult).toBeFocused();
+  }
 
   try {
     await input.fill("stale fixture");
@@ -418,9 +424,16 @@ test("F030 appends each delayed search result once", async ({ page }, testInfo) 
 
   expect(focusAfterFinalPage).toBe("first-new-result");
   expect(finalFocusVisible).toBe(true);
+  const keyboardReceipt = JSON.stringify({
+    profile: testInfo.project.name,
+    tabsFromSearchInput,
+    focusAfterFinalPage,
+    finalFocusVisible,
+  });
+  console.log(`F030_PAGINATION_KEYBOARD ${keyboardReceipt}`);
   await writeFile(
     testInfo.outputPath(`F030-search-pagination-${testInfo.project.name}-keyboard.json`),
-    JSON.stringify({ tabsFromSearchInput, focusAfterFinalPage, finalFocusVisible }) + "\n"
+    `${keyboardReceipt}\n`
   );
 });
 
