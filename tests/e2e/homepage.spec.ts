@@ -512,6 +512,111 @@ test("F030 appends each delayed search result once", async ({ page }, testInfo) 
   await expect(root).toHaveAttribute("data-folio-fixture-query-instance", "1");
 });
 
+test("F030 retries a query after Pagefind initialization fails", async ({ page }, testInfo) => {
+  test.skip(mode !== "available", "Original search fixture with a failing first initialization");
+  const query = "fixture recovery query";
+  await page.route("**/pagefind/pagefind.js", route =>
+    route.fulfill({
+      contentType: "text/javascript",
+      body: `
+        const calls = { initialized: [], searches: [] };
+        let instances = 0;
+        const publish = () => {
+          document.documentElement.dataset.folioFixtureRetry = JSON.stringify(calls);
+        };
+        export function createInstance() {
+          const id = ++instances;
+          return {
+            async init() {
+              calls.initialized.push(id);
+              publish();
+              if (id !== 1) return;
+              await new Promise(resolve => {
+                document.addEventListener("folio-fixture-release-init-failure", resolve, { once: true });
+              });
+              throw new Error("Synthetic initialization failure");
+            },
+            async filters() { return {}; },
+            async search(term) {
+              calls.searches.push({ id, term });
+              publish();
+              return {
+                results: [{
+                  async data() {
+                    return {
+                      url: "/#fixture-search-recovered",
+                      meta: { title: "Recovered fixture result" },
+                      excerpt: "Original example for search initialization recovery.",
+                    };
+                  },
+                }],
+              };
+            },
+          };
+        }
+      `,
+    })
+  );
+
+  await page.goto("/search/?" + new URLSearchParams({ q: query }));
+  await choosePalette(page, palette(testInfo));
+  const root = page.locator("#folio-search-root");
+  const html = page.locator("html");
+  const status = page.locator("#folio-search-status");
+  const input = page.locator("#folio-search-input");
+  const result = page.locator("#folio-search-results .folio-search-result-title");
+  const filters = page.locator("#folio-search-filter-panel");
+  const more = page.locator("#folio-search-more");
+  const phaseShot = async (phase: string) => {
+    const viewport = page.viewportSize();
+    if (!viewport) throw new Error("Search fixture viewport is unavailable");
+    await page.screenshot({
+      path: testInfo.outputPath(`F030-search-retry-${testInfo.project.name}-${phase}.png`),
+      clip: { x: 0, y: 0, width: viewport.width, height: Math.min(620, viewport.height) },
+      animations: "disabled",
+    });
+  };
+
+  await expect(html).toHaveAttribute("data-theme", palette(testInfo));
+  const callsBeforeRetry = { initialized: [1], searches: [] };
+  await expect(html).toHaveAttribute("data-folio-fixture-retry", JSON.stringify(callsBeforeRetry));
+  const searching = await root.getAttribute("data-searching");
+  if (!searching) throw new Error("Search fixture is missing the loading label");
+  await expect(status).toHaveText(searching);
+  await expect(input).toHaveValue(query);
+  await phaseShot("initializing");
+
+  await page.evaluate(() =>
+    document.dispatchEvent(new Event("folio-fixture-release-init-failure"))
+  );
+  const unavailable = await root.getAttribute("data-unavailable");
+  const devWarning = await root.getAttribute("data-dev-warning");
+  if (!unavailable) throw new Error("Search fixture is missing the unavailable label");
+  await expect
+    .poll(async () => {
+      const text = await status.textContent();
+      return text !== null && (text === unavailable || text === devWarning);
+    })
+    .toBe(true);
+  await expect(filters).toBeHidden();
+  await expect(more).toBeHidden();
+  await expect(result).toHaveCount(0);
+  await expect(page).toHaveURL(url => url.searchParams.get("q") === query);
+  await expect(html).toHaveAttribute("data-folio-fixture-retry", JSON.stringify(callsBeforeRetry));
+  await phaseShot("unavailable");
+
+  await input.press("Enter");
+  await expect(result).toHaveText("Recovered fixture result");
+  await expect(input).toHaveValue(query);
+  await expect(page).toHaveURL(url => url.searchParams.get("q") === query);
+  const callsAfterRetry = { initialized: [1, 2], searches: [{ id: 2, term: query }] };
+  await expect(html).toHaveAttribute("data-folio-fixture-retry", JSON.stringify(callsAfterRetry));
+  await phaseShot("recovered");
+  process.stdout.write(
+    `F030_SEARCH_RETRY ${JSON.stringify({ profile: testInfo.project.name, ...callsAfterRetry })}\n`
+  );
+});
+
 test("F030 applies a category to the latest search input", async ({ page }, testInfo) => {
   test.skip(mode !== "available", "Original search fixture with an indexed category");
   await page.route("**/pagefind/pagefind.js", route =>

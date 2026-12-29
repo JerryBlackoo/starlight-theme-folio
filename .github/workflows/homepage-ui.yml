@@ -309,7 +309,8 @@ jobs:
           export SEARCH_ORDER_REVIEW="$(git show -s --format='%(trailers:key=Folio-Review-Search-Order,valueonly)' HEAD)"
           export SEARCH_INITIALIZATION_REVIEW="$(git show -s --format='%(trailers:key=Folio-Review-Search-Initialization,valueonly)' HEAD)"
           export SEARCH_DEBOUNCE_REVIEW="$(git show -s --format='%(trailers:key=Folio-Review-Search-Debounce,valueonly)' HEAD)"
-          if [[ "$SEARCH_SHORTCUT_REVIEW" != baseline && "$SEARCH_SHORTCUT_REVIEW" != candidate && "$SEARCH_PAGINATION_REVIEW" != yes && "$SEARCH_FILTER_REVIEW" != yes && "$SEARCH_HISTORY_REVIEW" != yes && "$SEARCH_IME_REVIEW" != yes && "$SEARCH_ORDER_REVIEW" != yes && "$SEARCH_INITIALIZATION_REVIEW" != yes && "$SEARCH_DEBOUNCE_REVIEW" != yes ]]; then exit 0; fi
+          export SEARCH_RETRY_REVIEW="$(git show -s --format='%(trailers:key=Folio-Review-Search-Retry,valueonly)' HEAD)"
+          if [[ "$SEARCH_SHORTCUT_REVIEW" != baseline && "$SEARCH_SHORTCUT_REVIEW" != candidate && "$SEARCH_PAGINATION_REVIEW" != yes && "$SEARCH_FILTER_REVIEW" != yes && "$SEARCH_HISTORY_REVIEW" != yes && "$SEARCH_IME_REVIEW" != yes && "$SEARCH_ORDER_REVIEW" != yes && "$SEARCH_INITIALIZATION_REVIEW" != yes && "$SEARCH_DEBOUNCE_REVIEW" != yes && "$SEARCH_RETRY_REVIEW" != yes ]]; then exit 0; fi
           node --input-type=module <<'NODE'
           import fs from "node:fs";
           import path from "node:path";
@@ -325,9 +326,12 @@ jobs:
           const order = process.env.SEARCH_ORDER_REVIEW === "yes";
           const initialization = process.env.SEARCH_INITIALIZATION_REVIEW === "yes";
           const debounce = process.env.SEARCH_DEBOUNCE_REVIEW === "yes";
-          const phases = debounce ? ["before-debounce", "debounced", "pager-before-debounce", "pager-debounced"] : initialization ? ["initializing", "before"] : order ? ["newer", "older-settled"] : ime ? ["composing", "committed"] : history ? ["submitted", "returned", "cleared"] : filter ? ["initial", "selected"] : pagination ? ["before", "pending", "settled", "replacement-waiting", "replacement-settled", "keyboard-before", "keyboard-final", "focus-retained-pending", "focus-retained-settled"] : process.env.SEARCH_SHORTCUT_REVIEW === "baseline"
+          const retry = process.env.SEARCH_RETRY_REVIEW === "yes";
+          const phases = retry ? ["initializing", "unavailable", "recovered"] : debounce ? ["before-debounce", "debounced", "pager-before-debounce", "pager-debounced"] : initialization ? ["initializing", "before"] : order ? ["newer", "older-settled"] : ime ? ["composing", "committed"] : history ? ["submitted", "returned", "cleared"] : filter ? ["initial", "selected"] : pagination ? ["before", "pending", "settled", "replacement-waiting", "replacement-settled", "keyboard-before", "keyboard-final", "focus-retained-pending", "focus-retained-settled"] : process.env.SEARCH_SHORTCUT_REVIEW === "baseline"
             ? ["before", "arrived"] : ["before", "arrived", "refocused", "cleared"];
-          const pattern = debounce
+          const pattern = retry
+            ? /^F030-search-retry-(desktop-light|desktop-dark|mobile-light|mobile-dark)-(initializing|unavailable|recovered)\.png$/
+            : debounce
             ? /^F030-search-order-(desktop-light|desktop-dark|mobile-light|mobile-dark)-(before-debounce|debounced|pager-before-debounce|pager-debounced)\.png$/
             : initialization
             ? /^F030-search-pagination-(desktop-light|desktop-dark|mobile-light|mobile-dark)-(initializing|before)\.png$/
@@ -361,7 +365,7 @@ jobs:
               const parts = Math.ceil(data.length / chunkSize);
               const sha256 = createHash("sha256").update(bytes).digest("hex");
               for (let part = 0; part < parts; part++) {
-                const tag = debounce ? "FOLIO_SEARCH_DEBOUNCE_PNG" : initialization ? "FOLIO_SEARCH_INITIALIZATION_PNG" : order ? "FOLIO_SEARCH_ORDER_PNG" : ime ? "FOLIO_SEARCH_IME_PNG" : history ? "FOLIO_SEARCH_HISTORY_PNG" : filter ? "FOLIO_SEARCH_FILTER_PNG" : pagination ? "FOLIO_SEARCH_PAGINATION_PNG" : "FOLIO_SEARCH_SHORTCUT_PNG";
+                const tag = retry ? "FOLIO_SEARCH_RETRY_PNG" : debounce ? "FOLIO_SEARCH_DEBOUNCE_PNG" : initialization ? "FOLIO_SEARCH_INITIALIZATION_PNG" : order ? "FOLIO_SEARCH_ORDER_PNG" : ime ? "FOLIO_SEARCH_IME_PNG" : history ? "FOLIO_SEARCH_HISTORY_PNG" : filter ? "FOLIO_SEARCH_FILTER_PNG" : pagination ? "FOLIO_SEARCH_PAGINATION_PNG" : "FOLIO_SEARCH_SHORTCUT_PNG";
                 const line = tag + " " + JSON.stringify({
                   sourceCommit: source.sourceCommit, sourceTree: source.sourceTree, mode: source.mode,
                   profile, phase, width: bytes.readUInt32BE(16), height: bytes.readUInt32BE(20),
