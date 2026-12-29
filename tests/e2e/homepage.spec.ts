@@ -183,7 +183,7 @@ test("F011 real category navigation preserves child, overlap, empty and unclassi
     const hero = page.locator(".folio-home-intro");
     const ready = hero.getByRole("heading", { level: 1, name: "Your categories are ready" });
     await expect(ready).toBeVisible();
-    const status = hero.getByText("Your archive has no documents yet.", { exact: false });
+    const status = hero.getByText("No documents have been registered", { exact: false });
     await expect(status).toBeVisible();
     await expect(hero.locator("[data-folio-total]")).toHaveText(values);
     await expect(hero.locator("[data-folio-snapshot-version]")).toHaveAttribute(

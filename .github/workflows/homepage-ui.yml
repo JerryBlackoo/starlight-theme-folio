@@ -150,10 +150,11 @@ jobs:
           const source = JSON.parse(fs.readFileSync(path.join(root, "source.json"), "utf8"));
           const directory = path.join(root, "tests");
           const categoriesOnly = source.mode === "categories-only";
-          const phases = categoriesOnly ? ["hero", "card", "detail"] : ["panel", "focused", "archive", "returned"];
+          const phases = categoriesOnly ? ["hero", "card", "detail", "archive-focus"] : ["panel", "focused", "archive", "returned"];
           const stem = categoriesOnly ? "F011-categories-only-" : "F011-update-";
           const label = categoriesOnly ? "FOLIO_HOME_CATEGORIES_PNG" : "FOLIO_HOME_UPDATE_PNG";
           const pattern = new RegExp("^" + stem + "([a-z-]+)-(" + phases.join("|") + ")\\.png$");
+          const archiveFocus = /^F011-update-([a-z-]+)-focused\.png$/;
           const profiles = ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"];
           if (source.mode !== process.env.FOLIO_HOME_MODE || source.runId !== process.env.GITHUB_RUN_ID ||
               source.fixtureClass !== "original-public-synthetic") {
@@ -164,9 +165,11 @@ jobs:
             if (!item.isDirectory()) continue;
             const location = path.join(directory, item.name);
             for (const file of fs.readdirSync(location)) {
-              const match = pattern.exec(file);
+              const categoryFocus = categoriesOnly ? archiveFocus.exec(file) : null;
+              const match = categoryFocus ?? pattern.exec(file);
               if (!match) continue;
-              const [, profile, phase] = match;
+              const [, profile, capturedPhase] = match;
+              const phase = categoryFocus ? "archive-focus" : capturedPhase;
               if (!profiles.includes(profile) || !phases.includes(phase) || found.has(profile + "/" + phase)) {
                 throw Error("Unexpected Home update capture " + file);
               }
@@ -187,7 +190,7 @@ jobs:
                   data: data.slice(part * chunkSize, (part + 1) * chunkSize),
                 }));
               }
-              if (phase === "focused") {
+              if (phase === "focused" || phase === "archive-focus") {
                 const receipt = JSON.parse(fs.readFileSync(
                   path.join(location, "F011-update-" + profile + "-keyboard.json"), "utf8"));
                 const theme = profile.endsWith("-dark") ? "dark" : "gray";
