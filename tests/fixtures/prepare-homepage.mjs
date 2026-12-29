@@ -5,8 +5,8 @@ import { writePackage } from "./archive-import-fixture.mjs";
 import { homepageFixture } from "./homepage-fixture.mjs";
 
 const [directory, mode] = process.argv.slice(2);
-if (!directory || !["available", "empty", "inactive"].includes(mode)) {
-  throw new Error("Expected a fresh fixture directory and available, empty or inactive mode");
+if (!directory || !["available", "categories-only", "empty", "inactive"].includes(mode)) {
+  throw new Error("Expected a fresh fixture directory and available, categories-only, empty or inactive mode");
 }
 const root = resolve(directory);
 await fs.mkdir(root, { mode: 0o700 });
