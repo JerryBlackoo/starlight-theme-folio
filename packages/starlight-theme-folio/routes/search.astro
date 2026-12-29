@@ -361,7 +361,7 @@ const categoryTree = folioConfig.categories
     else list.push(value);
     state.filters[group] = list;
     btn.setAttribute("aria-pressed", idx < 0 ? "true" : "false");
-    void runSearch(root, state.term);
+    root.querySelector<HTMLFormElement>("#folio-search-form")?.requestSubmit();
   }
 
   function createChipButton(
