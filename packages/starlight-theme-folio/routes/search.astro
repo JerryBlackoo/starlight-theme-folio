@@ -584,6 +584,8 @@ const categoryTree = folioConfig.categories
     }
   }
 
+  const restoreSearchQuery = new WeakMap<HTMLElement, (query: string) => void>();
+
   function initSearchPage(): void {
     const root = document.getElementById("folio-search-root");
     if (!root) return;
@@ -599,10 +601,7 @@ const categoryTree = folioConfig.categories
         state.filters = {};
         void initFilters(root);
       }
-      if (input && urlQ && urlQ !== state.term) {
-        input.value = urlQ;
-        void runSearch(root, urlQ);
-      }
+      restoreSearchQuery.get(root)?.(urlQ);
       return;
     }
     root.dataset.folioSearchInit = "1";
@@ -622,6 +621,15 @@ const categoryTree = folioConfig.categories
       if (timer !== undefined) clearTimeout(timer);
       timer = undefined;
     };
+    const restoreFromUrl = (query: string) => {
+      cancelSearch();
+      composing = false;
+      if (input.value === query && state.term === query.trim()) return;
+      input.value = query;
+      void runSearch(root, query);
+    };
+    restoreSearchQuery.set(root, restoreFromUrl);
+
     const schedule = () => {
       cancelSearch();
       // A response for the old term can settle before the next search starts.
@@ -679,10 +687,7 @@ const categoryTree = folioConfig.categories
 
     void initFilters(root);
 
-    if (urlQ) {
-      input.value = urlQ;
-      void runSearch(root, urlQ);
-    }
+    if (urlQ) restoreFromUrl(urlQ);
   }
 
   initSearchPage();

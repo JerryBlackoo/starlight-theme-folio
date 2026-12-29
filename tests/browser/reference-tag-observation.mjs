@@ -1513,6 +1513,74 @@ function readPublicSearchRetryState({ selector, query, title, phase }) {
   };
 }
 
+async function observePublicBlankSearchNavigation(page, input, target, frames) {
+  const allowed = url => url.origin === home.origin && searchPagePaths.includes(url.pathname);
+  const paths = searchPagePaths.flatMap(pathname => [pathname, new URL(pathname, home).href]);
+  const links = page
+    .locator(paths.map(pathname => `header a[href="${pathname}"]`).join(", "))
+    .filter({ visible: true });
+  const visibleLinks = await links.count();
+  if (visibleLinks !== 1 || !allowed(new URL(page.url()))) {
+    return { status: "blank_link_not_observed", visibleLinks };
+  }
+  const link = links.first();
+  await link.click();
+  const blankRoute = await page
+    .waitForURL(url => allowed(url) && !url.search && !url.hash, { timeout: 5000 })
+    .then(() => true)
+    .catch(error => {
+      if (error.name !== "TimeoutError") throw error;
+      return false;
+    });
+  if (!blankRoute) return { status: "blank_navigation_not_observed", visibleLinks };
+
+  await input.waitFor();
+  await page
+    .waitForFunction(
+      selector => [...document.querySelectorAll(selector)].some(element => element.value === ""),
+      `main :is(${publicSearchInput})`,
+      { timeout: 1500 }
+    )
+    .catch(error => {
+      if (error.name !== "TimeoutError") throw error;
+    });
+  const blank = {
+    inputEmpty: (await input.inputValue()) === "",
+    retainedQuery: (await input.inputValue()) === searchHistoryQuery,
+    resultVisible: await target.isVisible(),
+  };
+  frames.push(await capture(page, "search_history_blank_entry"));
+
+  await page.goBack({ waitUntil: "domcontentloaded" });
+  const returned = await page
+    .waitForURL(url => allowed(url) && url.searchParams.get("q") === searchHistoryQuery, {
+      timeout: 5000,
+    })
+    .then(() => true)
+    .catch(error => {
+      if (error.name !== "TimeoutError") throw error;
+      return false;
+    });
+  if (!returned) return { status: "blank_back_unrestored", visibleLinks, blank };
+
+  const resultRestored = await target
+    .waitFor({ timeout: 5000 })
+    .then(() => true)
+    .catch(error => {
+      if (error.name !== "TimeoutError") throw error;
+      return false;
+    });
+  const inputRestored = (await input.inputValue()) === searchHistoryQuery;
+  frames.push(await capture(page, "search_history_blank_back"));
+  return {
+    status: inputRestored && resultRestored ? "blank_link_observed" : "blank_back_unrestored",
+    visibleLinks,
+    blank,
+    inputRestored,
+    resultRestored,
+  };
+}
+
 async function observePublicBlankFilterRetry(page, frames) {
   const search = new URL("/search/", home);
   const input = page.locator("main").locator(publicSearchInput).filter({ visible: true });
@@ -1988,6 +2056,27 @@ async function observeHomeNavigation(browser, dimensions, requestedTheme) {
           };
         }
         frames.push(await capture(page, "search_history_results"));
+        const blankNavigation = await observePublicBlankSearchNavigation(
+          page,
+          input,
+          target,
+          frames
+        );
+        if (
+          ["blank_navigation_not_observed", "blank_back_unrestored"].includes(blankNavigation.status)
+        ) {
+          return {
+            status: "incomplete",
+            step: "return_from_public_blank_search",
+            beforeMatchesQuery,
+            attempts,
+            blankNavigation,
+            dimensions,
+            requestedTheme,
+            frames,
+            documentReceipts,
+          };
+        }
 
         step = "open_public_history_result";
         await target.click();
@@ -2019,6 +2108,7 @@ async function observeHomeNavigation(browser, dimensions, requestedTheme) {
           beforeMatchesQuery,
           attempts,
           after,
+          blankNavigation,
           dimensions,
           requestedTheme,
           frames,

@@ -1324,6 +1324,9 @@ test("F030 follows the URL on a persisted search route", async ({ page }, testIn
   await searchLink.click();
   await expect(page).toHaveURL(url => onSearch(url) && !url.searchParams.has("q"));
   await expect(html).toHaveAttribute("data-folio-search-fixture-arrival", "blank");
+  await expect(input).toHaveValue("");
+  await expect(result).toHaveCount(0);
+  await expect(clear).toBeHidden();
   const blank = {
     retainedForm: (await root.getAttribute("data-folio-fixture-persisted")) === "search",
     retainedQuery: (await input.inputValue()) === query,
@@ -1343,9 +1346,9 @@ test("F030 follows the URL on a persisted search route", async ({ page }, testIn
   process.stdout.write(`F030_SEARCH_ROUTE ${receipt}\n`);
   expect(blank).toEqual({
     retainedForm: true,
-    retainedQuery: true,
-    resultVisible: true,
-    clearVisible: true,
+    retainedQuery: false,
+    resultVisible: false,
+    clearVisible: false,
   });
 });
 
