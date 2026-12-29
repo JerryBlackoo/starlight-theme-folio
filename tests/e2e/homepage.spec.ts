@@ -600,13 +600,10 @@ test("F030 keeps browser history state when a query changes", async ({ page }, t
   await choosePalette(page, palette(testInfo));
   await expect(page.locator("html")).toHaveAttribute("data-theme", palette(testInfo));
 
-  await page.evaluate(() => {
-    history.replaceState(
-      { ...history.state, folioFixtureEntry: "search-entry" },
-      "",
-      location.href
-    );
-  });
+  const markEntry = (label: string) =>
+    page.evaluate(value => {
+      history.replaceState({ ...history.state, folioFixtureEntry: value }, "", location.href);
+    }, label);
   const entry = () => page.evaluate(() => history.state?.folioFixtureEntry ?? null);
   const input = page.locator("#folio-search-input");
   const originalResult = page.getByRole("link", { name: "Original history result" });
@@ -621,6 +618,7 @@ test("F030 keeps browser history state when a query changes", async ({ page }, t
   };
 
   const query = "history state fixture";
+  await markEntry("submit-entry");
   await input.fill(query);
   await input.press("Enter");
   await expect(originalResult).toBeVisible();
@@ -628,17 +626,7 @@ test("F030 keeps browser history state when a query changes", async ({ page }, t
   const submittedEntry = await entry();
   await captureHistory("submitted");
 
-  await originalResult.click();
-  await expect(page).toHaveURL(url => url.pathname === "/");
-  await page.goBack();
-  await expect(page).toHaveURL(
-    url => url.pathname === "/search/" && url.searchParams.get("q") === query
-  );
-  await expect(input).toHaveValue(query);
-  await expect(originalResult).toBeVisible();
-  const returnedEntry = await entry();
-  await captureHistory("returned");
-
+  await markEntry("clear-entry");
   await input.press("Escape");
   await expect(input).toHaveValue("");
   await expect(input).toBeFocused();
@@ -647,18 +635,42 @@ test("F030 keeps browser history state when a query changes", async ({ page }, t
   const clearedEntry = await entry();
   await captureHistory("cleared");
 
+  await markEntry("return-entry");
+  await input.fill(query);
+  await input.press("Enter");
+  await expect(originalResult).toBeVisible();
+  await originalResult.click();
+  await expect(page).toHaveURL(url => url.pathname === "/");
+  await page.goBack();
+  await expect(page).toHaveURL(
+    url => url.pathname === "/search/" && url.searchParams.get("q") === query
+  );
+  let returnedSearch = false;
+  try {
+    await input.waitFor({ state: "visible", timeout: 5000 });
+    returnedSearch = true;
+  } catch {
+    // Capture the rendered page before asserting that Back restored Search.
+  }
+  const returnedEntry = await entry();
+  await captureHistory("returned");
+
   const receipt = JSON.stringify({
     profile: testInfo.project.name,
     submittedEntry,
-    returnedEntry,
     clearedEntry,
+    returnedEntry,
+    returnedSearch,
   });
   process.stdout.write(`F030_SEARCH_HISTORY ${receipt}\n`);
-  expect([submittedEntry, returnedEntry, clearedEntry]).toEqual([
-    "search-entry",
-    "search-entry",
-    "search-entry",
-  ]);
+  expect({ submittedEntry, clearedEntry, returnedEntry, returnedSearch }).toEqual({
+    submittedEntry: "submit-entry",
+    clearedEntry: "clear-entry",
+    returnedEntry: "return-entry",
+    returnedSearch: true,
+  });
+  await expect(input).toHaveValue(query);
+  await expect(originalResult).toBeVisible();
 });
 
 test("F011 statistics and unavailable update dates survive palette choice and refresh", async ({
