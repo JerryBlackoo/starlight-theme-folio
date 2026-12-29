@@ -32,11 +32,13 @@ const homeCardsKeyboard = process.argv[2] === "home-category-cards-keyboard";
 const observeHomeCards = process.argv[2] === "home-category-cards" || homeCardsKeyboard;
 const homeNavigation = process.argv[2] === "home-navigation";
 const searchShortcut = process.argv[2] === "search-shortcut";
+const searchHistory = process.argv[2] === "search-history";
+const searchHistoryQuery = "线性代数";
 const searchPaginationFinal = process.argv[2] === "search-pagination-final";
 const searchPaginationKeyboard =
   process.argv[2] === "search-pagination-keyboard" || searchPaginationFinal;
 const searchPagination = process.argv[2] === "search-pagination" || searchPaginationKeyboard;
-const observeSearch = searchShortcut || searchPagination;
+const observeSearch = searchShortcut || searchPagination || searchHistory;
 const observeHome =
   homeNavigation || observeHomeArchive || observeHomeCards || homeUpdatesKeyboard || observeSearch;
 const categoryMastheadDark = process.argv[2] === "category-masthead-dark";
@@ -97,6 +99,9 @@ const documentPaths = new Set(
       ? [mindmapCategory.pathname, mindmapCategoryAlias.pathname, organizationCategory.pathname]
       : null,
     observePosts ? [posts.pathname, graduate.pathname, graduateAlias.pathname] : null,
+    searchHistory
+      ? [home.pathname, ...searchPagePaths, article.pathname, articleAlias.pathname]
+      : null,
     observeSearch ? [home.pathname, ...searchPagePaths] : null,
     homeUpdatesKeyboard ? [home.pathname] : null,
     observeHomeArchive ? [home.pathname, archive.pathname, archiveAlias.pathname] : null,
@@ -173,7 +178,14 @@ async function routeReadOnly(context, documentReceipts, homeRequests) {
     const url = new URL(request.url());
     const kind = request.resourceType();
     const homePhase = homeRequests?.phase;
-    const allowedDocument = kind !== "document" || (!url.search && documentPaths.has(url.pathname));
+    const allowedSearchQuery =
+      searchHistory &&
+      searchPagePaths.includes(url.pathname) &&
+      url.searchParams.size === 1 &&
+      url.searchParams.get("q") === searchHistoryQuery;
+    const allowedDocument =
+      kind !== "document" ||
+      (documentPaths.has(url.pathname) && (!url.search || allowedSearchQuery));
     if (
       request.method() !== "GET" ||
       url.origin !== index.origin ||
@@ -1231,6 +1243,55 @@ async function observeHomeNavigation(browser, dimensions, requestedTheme) {
       );
       const input = main.locator('input:is([type="search"], [name="q"])').filter({ visible: true });
       await input.waitFor();
+      if (searchHistory) {
+        step = "find_public_search_result";
+        const resultHrefs = [article.pathname, articleAlias.pathname, ...allowedArticles];
+        const allowedResult = resultHrefs.map(href => `a[href="${href}"]`).join(", ");
+        const target = main
+          .locator(`:is(${allowedResult}):not([download]):is(:not([target]), [target="_self"])`)
+          .filter({ visible: true })
+          .first();
+        await input.fill(searchHistoryQuery);
+        await input.press("Enter");
+        await target.waitFor();
+        const beforeMatchesQuery = new URL(page.url()).searchParams.get("q") === searchHistoryQuery;
+        frames.push(await capture(page, "search_history_results"));
+
+        step = "open_public_history_result";
+        await target.click();
+        await page.waitForURL(url => allowedArticles.includes(url.href));
+        await main.getByRole("heading", { level: 1 }).filter({ visible: true }).first().waitFor();
+        frames.push(await capture(page, "search_history_article"));
+
+        step = "return_to_public_search";
+        await page.goBack({ waitUntil: "domcontentloaded" });
+        await page.waitForURL(
+          url => url.origin === home.origin && searchPagePaths.includes(url.pathname)
+        );
+        await input.waitFor();
+        let resultRestored = true;
+        try {
+          await target.waitFor({ timeout: 5000 });
+        } catch (error) {
+          if (error.name !== "TimeoutError") throw error;
+          resultRestored = false;
+        }
+        const after = {
+          urlMatchesQuery: new URL(page.url()).searchParams.get("q") === searchHistoryQuery,
+          inputMatchesQuery: (await input.inputValue()) === searchHistoryQuery,
+          resultRestored,
+        };
+        frames.push(await capture(page, "search_history_returned"));
+        return {
+          status: "observed",
+          beforeMatchesQuery,
+          after,
+          dimensions,
+          requestedTheme,
+          frames,
+          documentReceipts,
+        };
+      }
       if (searchPagination) {
         step = "fill_public_search_query";
         const moreName = /^(?:加载更多|显示更多|查看更多)(?:结果)?$|^Load more$/i;
@@ -2330,6 +2391,7 @@ const surfaces = [
   { enabled: observeCategory, name: "category", source: computerCategory },
   { enabled: observeCategoryDeep, name: "category-deep", source: organizationCategory },
   { enabled: observePosts, name: "posts", source: posts },
+  { enabled: searchHistory, name: "search-history", source: home },
   { enabled: searchPagination, name: "search-pagination", source: home },
   { enabled: searchShortcut, name: "search-shortcut", source: home },
   { enabled: homeUpdatesKeyboard, name: "home-updates-jump", source: home },
