@@ -322,7 +322,7 @@ const categoryTree = folioConfig.categories
 
     const trimmed = term.trim();
     state.term = trimmed;
-    if (clearBtn) clearBtn.hidden = trimmed.length === 0;
+    if (clearBtn) clearBtn.hidden = term.length === 0;
     syncUrlAndBack(trimmed);
 
     const token = ++state.token;
@@ -641,7 +641,7 @@ const categoryTree = folioConfig.categories
       schedule();
     });
     input.addEventListener("input", event => {
-      clear.hidden = input.value.trim().length === 0;
+      clear.hidden = input.value.length === 0;
       if (event instanceof InputEvent) composing = event.isComposing;
       if (!composing) schedule();
     });

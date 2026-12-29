@@ -843,11 +843,30 @@ test("F030 retries filter loading without a keyword", async ({ page }, testInfo)
   };
   await expect(html).toHaveAttribute("data-folio-fixture-blank-retry", JSON.stringify(cleared));
   await capture("cleared");
+
+  await input.fill("   ");
+  await expect(input).toHaveValue("   ");
+  await expect(clear).toBeVisible();
+  await expect(html).toHaveAttribute("data-folio-fixture-blank-retry", JSON.stringify(cleared));
+  await page.clock.runFor(220);
+  const whitespace = { ...cleared, searches: [...cleared.searches, ...filtered.searches] };
+  await expect(html).toHaveAttribute("data-folio-fixture-blank-retry", JSON.stringify(whitespace));
+  await expect(clear).toBeVisible();
+  await expect(page).toHaveURL(url => !url.searchParams.has("q"));
+  await expect(result).toHaveText(title);
+  await capture("whitespace");
+
+  await clear.click();
+  await expect(input).toHaveValue("");
+  await expect(input).toBeFocused();
+  await expect(clear).toBeHidden();
+  const finished = { ...whitespace, searches: [...whitespace.searches, ...filtered.searches] };
+  await expect(html).toHaveAttribute("data-folio-fixture-blank-retry", JSON.stringify(finished));
   await page.clock.resume();
 
   const layout = { blankField, keywordEndPadding };
   process.stdout.write(
-    `F030_BLANK_RETRY ${JSON.stringify({ profile: testInfo.project.name, ...cleared, phases, layout })}\n`
+    `F030_BLANK_RETRY ${JSON.stringify({ profile: testInfo.project.name, ...finished, phases, layout })}\n`
   );
 });
 

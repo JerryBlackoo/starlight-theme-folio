@@ -1606,17 +1606,19 @@ async function observePublicBlankFilterRetry(page, frames) {
     .filter({ has: page.locator(publicSearchInput) })
     .getByRole("button", { name: /^(?:Clear(?: search)?|清空(?:搜索)?|清除(?:搜索)?)$/i })
     .filter({ visible: true });
-  const waitForQuery = present =>
+  const waitForQuery = query =>
     page
-      .waitForURL(url => url.searchParams.has("q") === present, { timeout: 2000 })
+      .waitForURL(url => url.searchParams.get("q") === query, { timeout: 2000 })
       .catch(error => {
         if (error.name !== "TimeoutError") throw error;
       });
   await input.fill(searchRetryQuery);
   await input.press("Enter");
-  await waitForQuery(true);
+  await waitForQuery(searchRetryQuery);
   const beforeClear = {
     ...(await readInput()),
+    inputMatchesQuery: (await input.inputValue()) === searchRetryQuery,
+    urlMatchesQuery: new URL(page.url()).searchParams.get("q") === searchRetryQuery,
     namedClearButtons: await namedClear.count(),
   };
   await capturePhase("search_retry_blank_keyword");
@@ -1624,7 +1626,7 @@ async function observePublicBlankFilterRetry(page, frames) {
   const clearAction = beforeClear.namedClearButtons === 1 ? "named_button" : "escape";
   if (clearAction === "named_button") await namedClear.click();
   else await input.press("Escape");
-  await waitForQuery(false);
+  await waitForQuery(null);
   const afterClear = {
     ...(await readInput()),
     inputFocused: await input.evaluate(element => element === document.activeElement),
