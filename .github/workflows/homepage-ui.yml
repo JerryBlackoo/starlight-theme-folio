@@ -140,7 +140,15 @@ jobs:
         shell: bash
         run: |
           review="$(git show -s --format='%(trailers:key=Folio-Review-Home-Updates,valueonly)' HEAD)"
-          if [[ "$review" != yes && "$FOLIO_HOME_MODE" != categories-only ]]; then exit 0; fi
+          key_review="$(git show -s --format='%(trailers:key=Folio-Review-Home-Category-Keys,valueonly)' HEAD)"
+          export FOLIO_HOME_KEYS=no FOLIO_HOME_STANDARD=no
+          if [[ "$review" == yes || "$FOLIO_HOME_MODE" == categories-only ]]; then
+            FOLIO_HOME_STANDARD=yes
+          fi
+          if [[ "$key_review" == yes && ( "$FOLIO_HOME_MODE" == available || "$FOLIO_HOME_MODE" == categories-only ) ]]; then
+            FOLIO_HOME_KEYS=yes
+          fi
+          if [[ "$FOLIO_HOME_STANDARD" != yes && "$FOLIO_HOME_KEYS" != yes ]]; then exit 0; fi
           node --input-type=module <<'NODE'
           import fs from "node:fs";
           import path from "node:path";
@@ -155,6 +163,9 @@ jobs:
           const label = categoriesOnly ? "FOLIO_HOME_CATEGORIES_PNG" : "FOLIO_HOME_UPDATE_PNG";
           const pattern = new RegExp("^" + stem + "([a-z-]+)-(" + phases.join("|") + ")\\.png$");
           const archiveFocus = /^F011-update-([a-z-]+)-focused\.png$/;
+          const keyPattern = /^F011-category-keys-([a-z-]+)-(before|focused|refocused|destination)\.png$/;
+          const standard = process.env.FOLIO_HOME_STANDARD === "yes";
+          const keyboard = process.env.FOLIO_HOME_KEYS === "yes";
           const profiles = ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"];
           if (source.mode !== process.env.FOLIO_HOME_MODE || source.runId !== process.env.GITHUB_RUN_ID ||
               source.fixtureClass !== "original-public-synthetic") {
@@ -165,12 +176,14 @@ jobs:
             if (!item.isDirectory()) continue;
             const location = path.join(directory, item.name);
             for (const file of fs.readdirSync(location)) {
-              const categoryFocus = categoriesOnly ? archiveFocus.exec(file) : null;
-              const match = categoryFocus ?? pattern.exec(file);
+              const keyCapture = keyboard ? keyPattern.exec(file) : null;
+              const categoryFocus = standard && categoriesOnly ? archiveFocus.exec(file) : null;
+              const match = keyCapture ?? categoryFocus ?? (standard ? pattern.exec(file) : null);
               if (!match) continue;
               const [, profile, capturedPhase] = match;
               const phase = categoryFocus ? "archive-focus" : capturedPhase;
-              if (!profiles.includes(profile) || !phases.includes(phase) || found.has(profile + "/" + phase)) {
+              const captureKey = (keyCapture ? "category-keys/" : "standard/") + profile + "/" + phase;
+              if (!profiles.includes(profile) || (!keyCapture && !phases.includes(phase)) || found.has(captureKey)) {
                 throw Error("Unexpected Home update capture " + file);
               }
               const bytes = fs.readFileSync(path.join(location, file));
@@ -184,15 +197,17 @@ jobs:
               const parts = Math.ceil(data.length / chunkSize);
               const sha256 = createHash("sha256").update(bytes).digest("hex");
               for (let part = 0; part < parts; part++) {
-                console.log(label + " " + JSON.stringify({
+                const tag = keyCapture ? "FOLIO_HOME_CATEGORY_KEY_PNG" : label;
+                console.log(tag + " " + JSON.stringify({
                   sourceCommit: source.sourceCommit, sourceTree: source.sourceTree, mode: source.mode,
                   profile, phase, width, height, bytes: bytes.length, sha256, part, parts,
                   data: data.slice(part * chunkSize, (part + 1) * chunkSize),
                 }));
               }
               if (phase === "focused" || phase === "archive-focus") {
+                const direction = keyCapture ? "F011-category-keys-" : "F011-update-";
                 const receipt = JSON.parse(fs.readFileSync(
-                  path.join(location, "F011-update-" + profile + "-keyboard.json"), "utf8"));
+                  path.join(location, direction + profile + "-keyboard.json"), "utf8"));
                 const theme = profile.endsWith("-dark") ? "dark" : "gray";
                 if (receipt.mode !== source.mode || receipt.theme !== theme ||
                     !Number.isInteger(receipt.tabs) || receipt.tabs < 1 || receipt.tabs > 96 ||
@@ -201,14 +216,16 @@ jobs:
                     !["link", "body", "other"].includes(receipt.returnFocus)) {
                   throw Error("Unexpected Home update keyboard receipt for " + profile);
                 }
-                console.log("FOLIO_HOME_UPDATE_KEYBOARD " + JSON.stringify({
+                const tag = keyCapture ? "FOLIO_HOME_CATEGORY_KEYBOARD" : "FOLIO_HOME_UPDATE_KEYBOARD";
+                console.log(tag + " " + JSON.stringify({
                   ...receipt, profile, sourceCommit: source.sourceCommit, sourceTree: source.sourceTree,
                 }));
               }
-              found.add(profile + "/" + phase);
+              found.add(captureKey);
             }
           }
-          if (found.size !== profiles.length * phases.length) throw Error("Missing homepage review captures");
+          const framesPerProfile = (standard ? phases.length : 0) + (keyboard ? 4 : 0);
+          if (found.size !== profiles.length * framesPerProfile) throw Error("Missing homepage review captures");
           NODE
       - uses: actions/upload-artifact@v4
         if: always()
