@@ -216,31 +216,64 @@ test("F030 appends each delayed search result once", async ({ page }, testInfo) 
     await batch;
     await route.fulfill({ status: 204 });
   });
+  const hold = async (requestPath: string) => {
+    let release = () => {};
+    const response = new Promise<void>(resolve => {
+      release = resolve;
+    });
+    await page.route(requestPath, async route => {
+      await response;
+      await route.fulfill({ status: 204 });
+    });
+    return release;
+  };
+  const staleRequestPath = "**/folio-fixture-pagination-stale";
+  const replacementRequestPath = "**/folio-fixture-pagination-replacement";
+  const finishStale = await hold(staleRequestPath);
+  const finishReplacement = await hold(replacementRequestPath);
+
   await page.route("**/pagefind/pagefind.js", route =>
     route.fulfill({
       contentType: "text/javascript",
       body: `
         let pending;
+        let stalePending;
+        let replacementPending;
         let failLastPage = true;
         export function createInstance() {
           return {
             async init() {},
             async filters() { return {}; },
-            async search() {
+            async search(term) {
+              const stale = term === "stale fixture";
+              const replacement = term === "replacement fixture";
               return {
-                results: Array.from({ length: 26 }, (_, index) => ({
+                results: Array.from({ length: replacement ? 13 : 26 }, (_, index) => ({
                   async data() {
-                    if (index >= 10 && index < 20) {
+                    if (replacement) {
+                      replacementPending ??= fetch("/folio-fixture-pagination-replacement");
+                      await replacementPending;
+                    } else if (stale && index >= 10) {
+                      stalePending ??= fetch("/folio-fixture-pagination-stale").then(() => {
+                        requestAnimationFrame(() => {
+                          document.documentElement.dataset.folioFixtureStaleFinished = "true";
+                        });
+                      });
+                      await stalePending;
+                    } else if (!stale && index >= 10 && index < 20) {
                       pending ??= fetch("/folio-fixture-pagination-release");
                       await pending;
                     }
-                    if (index === 20 && failLastPage) {
+                    if (!stale && !replacement && index === 20 && failLastPage) {
                       failLastPage = false;
                       throw new Error("Original fixture temporary failure");
                     }
                     return {
                       url: "/fixtures/search-pagination-" + (index + 1) + "/",
-                      meta: { title: "Original result " + (index + 1) },
+                      meta: {
+                        title: (replacement ? "Replacement" : stale ? "Stale" : "Original") +
+                          " result " + (index + 1),
+                      },
                       excerpt: "Original example for search pagination.",
                     };
                   },
@@ -324,6 +357,43 @@ test("F030 appends each delayed search result once", async ({ page }, testInfo) 
   await expect(more).toBeHidden();
   const destinations = await links.evaluateAll(items => items.map(e => e.getAttribute("href")));
   expect(new Set(destinations).size).toBe(26);
+
+  try {
+    await input.fill("stale fixture");
+    await input.press("Enter");
+    await expect(links.first()).toContainText("Stale result 1");
+    const staleRequest = page.waitForRequest(staleRequestPath);
+    await more.click();
+    await staleRequest;
+    await expect(more).toHaveAttribute("aria-disabled", "true");
+
+    const replacementRequest = page.waitForRequest(replacementRequestPath);
+    await input.fill("replacement fixture");
+    await input.press("Enter");
+    await replacementRequest;
+    await expect(links).toHaveCount(0);
+    await expect(more).toBeHidden();
+
+    finishStale();
+    await expect(page.locator("html")).toHaveAttribute("data-folio-fixture-stale-finished", "true");
+    await expect(links).toHaveCount(0);
+    await expect(more).toHaveAttribute("aria-disabled", "true");
+    await input.scrollIntoViewIfNeeded();
+    await capture(input, "replacement-waiting");
+
+    finishReplacement();
+    await expect(links).toHaveCount(10);
+    await expect(links.filter({ hasText: "Replacement result" })).toHaveCount(10);
+    await expect(links.first()).toContainText("Replacement result 1");
+    await expect(links.last()).toContainText("Replacement result 10");
+    await expect(more).toBeEnabled();
+    await expect(page).toHaveURL(url => url.searchParams.get("q") === "replacement fixture");
+    await links.first().scrollIntoViewIfNeeded();
+    await capture(links.first(), "replacement-settled");
+  } finally {
+    finishStale();
+    finishReplacement();
+  }
 });
 
 test("F011 statistics and unavailable update dates survive palette choice and refresh", async ({
