@@ -377,7 +377,8 @@ jobs:
                 ["load_more", "first_new_result_path", "post_link", "body", "other"].includes(pagerKeys.activeRegionAfter) &&
                 (!terminalPagination || pagerKeys.pagerVisibleAfter === false &&
                   pagerKeys.activeRegionAfter !== "load_more" &&
-                  Number.isInteger(pagerKeys.activations) && pagerKeys.activations >= 1 && pagerKeys.activations <= 3 &&
+                  (pagerKeys.reportedTotal === null || pagerKeys.reportedTotal === item.after?.count) &&
+                  Number.isInteger(pagerKeys.activations) && pagerKeys.activations >= 1 && pagerKeys.activations <= 7 &&
                   Number.isInteger(pagerKeys.queryIndex) && pagerKeys.queryIndex >= 0 && pagerKeys.queryIndex <= 2);
               const interactionVerified = searchPagination ? paginationVerified && paginationKeyboardVerified
                 : searchShortcut ? shortcutVerified : categoryCards

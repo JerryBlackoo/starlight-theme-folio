@@ -1287,7 +1287,8 @@ async function observeHomeNavigation(browser, dimensions, requestedTheme) {
           });
         const summarize = paths => paths && { count: paths.length, unique: new Set(paths).size };
         if (searchPaginationFinal) {
-          const queries = ["红黑树", "布隆过滤器", "死锁检测"];
+          const queries = ["红黑树", "银行家算法", "死锁检测"];
+          const maxActivations = 7;
           const visibleMore = more.filter({ visible: true });
           const attempts = [];
           for (const [index, query] of queries.entries()) {
@@ -1333,9 +1334,27 @@ async function observeHomeNavigation(browser, dimensions, requestedTheme) {
               .locator('a[href*="/posts/"]')
               .filter({ visible: true });
             let previous = await readResults(terminalResults);
+            const reportedTotal = await main.evaluate(element => {
+              const status = element.querySelector("#folio-search-status, [role='status']");
+              const match = status?.textContent?.match(/([\d,，]+)\s*(?:条|results?\b)/i);
+              const count = match ? Number(match[1].replace(/[,，]/g, "")) : null;
+              return Number.isSafeInteger(count) && count > 0 ? count : null;
+            });
+            if (
+              reportedTotal !== null &&
+              previous.primaryPaths &&
+              reportedTotal > previous.primaryPaths.length + maxActivations * 10
+            ) {
+              attempts.push({
+                queryIndex: index,
+                status: "above_activation_budget",
+                reportedTotal,
+              });
+              continue;
+            }
             let status = "activation_limit";
             const steps = [];
-            for (let activations = 1; activations <= 3; activations++) {
+            for (let activations = 1; activations <= maxActivations; activations++) {
               step = "activate_public_final_page_control";
               if (!previous.primaryPaths?.length) {
                 status = "primary_group_unverified";
@@ -1387,6 +1406,10 @@ async function observeHomeNavigation(browser, dimensions, requestedTheme) {
                 continue;
               }
 
+              if (reportedTotal !== null && reportedTotal !== after.count) {
+                status = "reported_total_unconfirmed";
+                break;
+              }
               const firstNewPath = next.primaryPaths[previous.primaryPaths.length];
               const activeRegionAfter = await main.evaluate((element, newPath) => {
                 const active = document.activeElement;
@@ -1422,6 +1445,7 @@ async function observeHomeNavigation(browser, dimensions, requestedTheme) {
                   activeRegionAfter,
                   activations,
                   queryIndex: index,
+                  reportedTotal,
                 },
                 frames,
                 documentReceipts,
@@ -1432,6 +1456,7 @@ async function observeHomeNavigation(browser, dimensions, requestedTheme) {
               status,
               tabs,
               rawLinks: previous.paths.length,
+              reportedTotal,
               steps,
             });
           }
