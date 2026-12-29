@@ -115,6 +115,7 @@ jobs:
             keyboard-home-updates-jump) scenario=(home-updates-jump) ;;
             keyboard-search-shortcut) scenario=(search-shortcut) ;;
             search-history) scenario=(search-history) ;;
+            search-ime) scenario=(search-ime) ;;
             search-pagination) scenario=(search-pagination) ;;
             keyboard-search-pagination) scenario=(search-pagination-keyboard) ;;
             keyboard-search-pagination-final) scenario=(search-pagination-final) ;;
@@ -624,6 +625,7 @@ jobs:
             ${{ env.INTEGRATION_REPORT }}/reference-home-updates-jump-observation.json
             ${{ env.INTEGRATION_REPORT }}/reference-search-shortcut-observation.json
             ${{ env.INTEGRATION_REPORT }}/reference-search-history-observation.json
+            ${{ env.INTEGRATION_REPORT }}/reference-search-ime-observation.json
             ${{ env.INTEGRATION_REPORT }}/reference-search-pagination-observation.json
             ${{ env.INTEGRATION_REPORT }}/reference-home-category-cards-observation.json
             ${{ env.INTEGRATION_REPORT }}/tests/*/INTEGRATED-STUDY-*.png

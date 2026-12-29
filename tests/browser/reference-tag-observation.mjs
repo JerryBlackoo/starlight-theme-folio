@@ -34,11 +34,13 @@ const homeNavigation = process.argv[2] === "home-navigation";
 const searchShortcut = process.argv[2] === "search-shortcut";
 const searchHistory = process.argv[2] === "search-history";
 const searchHistoryQuery = "线性代数";
+const searchIme = process.argv[2] === "search-ime";
+const searchImeDraft = "xianxingdaishu";
 const searchPaginationFinal = process.argv[2] === "search-pagination-final";
 const searchPaginationKeyboard =
   process.argv[2] === "search-pagination-keyboard" || searchPaginationFinal;
 const searchPagination = process.argv[2] === "search-pagination" || searchPaginationKeyboard;
-const observeSearch = searchShortcut || searchPagination || searchHistory;
+const observeSearch = searchShortcut || searchPagination || searchHistory || searchIme;
 const observeHome =
   homeNavigation || observeHomeArchive || observeHomeCards || homeUpdatesKeyboard || observeSearch;
 const categoryMastheadDark = process.argv[2] === "category-masthead-dark";
@@ -178,11 +180,12 @@ async function routeReadOnly(context, documentReceipts, homeRequests) {
     const url = new URL(request.url());
     const kind = request.resourceType();
     const homePhase = homeRequests?.phase;
+    const searchQuery = url.searchParams.get("q");
     const allowedSearchQuery =
-      searchHistory &&
       searchPagePaths.includes(url.pathname) &&
       url.searchParams.size === 1 &&
-      url.searchParams.get("q") === searchHistoryQuery;
+      (((searchHistory || searchIme) && searchQuery === searchHistoryQuery) ||
+        (searchIme && searchQuery === searchImeDraft));
     const allowedDocument =
       kind !== "document" ||
       (documentPaths.has(url.pathname) && (!url.search || allowedSearchQuery));
@@ -1192,6 +1195,84 @@ async function observeHomeCategoryCards(page, main, homeHeading, frames, documen
   };
 }
 
+async function observePublicSearchIme(page, frames) {
+  await page.goto(new URL("/search/", home).href, { waitUntil: "domcontentloaded" });
+  const main = page.locator("main");
+  const input = main.locator('input:is([type="search"], [name="q"])').filter({ visible: true });
+  const hrefs = [article.pathname, articleAlias.pathname, ...allowedArticles];
+  const target = main
+    .locator(hrefs.map(href => `a[href="${href}"]`).join(", "))
+    .filter({ visible: true })
+    .first();
+  await input.evaluate(element => {
+    const events = [];
+    for (const type of ["compositionstart", "compositionend", "input"]) {
+      element.addEventListener(type, event => {
+        if (events.length >= 12) return;
+        const composing = event instanceof InputEvent ? event.isComposing : null;
+        events.push({ type, trusted: event.isTrusted, composing });
+        element.dataset.fixtureImeObservation = JSON.stringify(events);
+      });
+    }
+  });
+  const queryKind = value => {
+    if (!value) return "empty";
+    if (value === searchImeDraft) return "preedit";
+    if (value === searchHistoryQuery) return "final";
+    return "other";
+  };
+  const inspect = async () => ({
+    query: queryKind(new URL(page.url()).searchParams.get("q")),
+    input: queryKind(await input.inputValue()),
+    selectedResultVisible: await target.isVisible(),
+  });
+
+  await input.click();
+  const before = await inspect();
+  frames.push(await capture(page, "search_ime_initial"));
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send("Input.imeSetComposition", {
+    text: searchImeDraft,
+    selectionStart: searchImeDraft.length,
+    selectionEnd: searchImeDraft.length,
+  });
+  // Keep the composition open for a bounded observation of the live debounce.
+  const preeditObservationMs = 850;
+  await page.waitForTimeout(preeditObservationMs);
+  const composing = await inspect();
+  frames.push(await capture(page, "search_ime_composing"));
+
+  await cdp.send("Input.insertText", { text: searchHistoryQuery });
+  try {
+    await target.waitFor({ timeout: 8000 });
+  } catch (error) {
+    if (error.name !== "TimeoutError") throw error;
+  }
+  const committed = await inspect();
+  frames.push(await capture(page, "search_ime_committed"));
+  const events = await input.evaluate(element => {
+    const kinds = new Set(["compositionstart", "compositionend", "input"]);
+    const rows = JSON.parse(element.dataset.fixtureImeObservation ?? "[]");
+    if (!Array.isArray(rows)) return [];
+    return rows
+      .slice(0, 12)
+      .filter(row => kinds.has(row?.type))
+      .map(row => ({
+        type: row.type,
+        trusted: row.trusted === true,
+        composing: typeof row.composing === "boolean" ? row.composing : null,
+      }));
+  });
+  return {
+    status: committed.selectedResultVisible ? "observed" : "selected_result_unverified",
+    preeditObservationMs,
+    before,
+    composing,
+    committed,
+    events,
+  };
+}
+
 async function observeHomeNavigation(browser, dimensions, requestedTheme) {
   const context = await newViewportContext(browser, dimensions);
   const frames = [];
@@ -1231,6 +1312,12 @@ async function observeHomeNavigation(browser, dimensions, requestedTheme) {
         frames,
         documentReceipts
       );
+      return { ...receipt, dimensions, requestedTheme, frames, documentReceipts };
+    }
+
+    if (searchIme) {
+      step = "observe_public_search_composition";
+      const receipt = await observePublicSearchIme(page, frames);
       return { ...receipt, dimensions, requestedTheme, frames, documentReceipts };
     }
 
@@ -2443,6 +2530,7 @@ const surfaces = [
   { enabled: observeCategoryDeep, name: "category-deep", source: organizationCategory },
   { enabled: observePosts, name: "posts", source: posts },
   { enabled: searchHistory, name: "search-history", source: home },
+  { enabled: searchIme, name: "search-ime", source: home },
   { enabled: searchPagination, name: "search-pagination", source: home },
   { enabled: searchShortcut, name: "search-shortcut", source: home },
   { enabled: homeUpdatesKeyboard, name: "home-updates-jump", source: home },
