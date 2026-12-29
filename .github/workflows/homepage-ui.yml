@@ -231,6 +231,70 @@ jobs:
           const fullFrames = [...found].filter(key => !key.includes("/clipped-")).length;
           if (fullFrames !== profiles.length * framesPerProfile) throw Error("Missing homepage review captures");
           NODE
+      - name: Export original Home jump screenshots
+        if: ${{ !cancelled() && (matrix.mode == 'available' || matrix.mode == 'unconfigured') }}
+        shell: bash
+        run: |
+          export FOLIO_JUMP_REVIEW="$(git show -s --format='%(trailers:key=Folio-Review-Home-Jump,valueonly)' HEAD)"
+          if [[ "$FOLIO_JUMP_REVIEW" != baseline && "$FOLIO_JUMP_REVIEW" != candidate ]]; then exit 0; fi
+          node --input-type=module <<'NODE'
+          import fs from "node:fs";
+          import path from "node:path";
+          import {createHash} from "node:crypto";
+          const root = process.env.FOLIO_HOME_REPORT;
+          const source = JSON.parse(fs.readFileSync(path.join(root, "source.json"), "utf8"));
+          if (source.mode !== process.env.FOLIO_HOME_MODE || source.runId !== process.env.GITHUB_RUN_ID ||
+              source.fixtureClass !== "original-public-synthetic") throw Error("Unexpected Home source");
+          const report = path.join(root, "tests");
+          const phases = process.env.FOLIO_JUMP_REVIEW === "baseline"
+            ? ["before"] : ["before", "focused", "destination", "returned"];
+          const profiles = ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"];
+          const pattern = /^F011-jump-(desktop-light|desktop-dark|mobile-light|mobile-dark)-(before|focused|destination|returned)\.png$/;
+          const found = new Set();
+          for (const folder of fs.readdirSync(report, {withFileTypes:true}).filter(item => item.isDirectory())) {
+            const directory = path.join(report, folder.name);
+            for (const file of fs.readdirSync(directory)) {
+              const match = pattern.exec(file);
+              if (!match) continue;
+              const [, profile, phase] = match;
+              const key = profile + "/" + phase;
+              if (!phases.includes(phase) || found.has(key)) throw Error("Unexpected Home jump capture " + key);
+              found.add(key);
+              const bytes = fs.readFileSync(path.join(directory, file));
+              if (bytes.length < 24 || bytes.length > 96 * 1024 ||
+                  bytes.subarray(0, 8).toString("hex") !== "89504e470d0a1a0a") throw Error("Invalid Home jump PNG");
+              const width = bytes.readUInt32BE(16), height = bytes.readUInt32BE(20);
+              if (width < 1 || height < 1) throw Error("Invalid Home jump dimensions");
+              const data = bytes.toString("base64"), chunkSize = 4096;
+              const parts = Math.ceil(data.length / chunkSize);
+              const sha256 = createHash("sha256").update(bytes).digest("hex");
+              for (let part = 0; part < parts; part++) {
+                const line = "FOLIO_HOME_JUMP_PNG " + JSON.stringify({
+                  sourceCommit: source.sourceCommit, sourceTree: source.sourceTree, mode: source.mode,
+                  profile, phase, width, height, bytes: bytes.length, sha256, part, parts,
+                  data: data.slice(part * chunkSize, (part + 1) * chunkSize),
+                });
+                await new Promise((resolve, reject) => {
+                  process.stdout.write(line + "\n", error => error ? reject(error) : resolve());
+                });
+              }
+              if (phase === "focused") {
+                const receipt = JSON.parse(fs.readFileSync(
+                  path.join(directory, "F011-jump-" + profile + "-keyboard.json"), "utf8"));
+                const theme = profile.endsWith("-dark") ? "dark" : "gray";
+                if (receipt.mode !== source.mode || receipt.theme !== theme ||
+                    !Number.isInteger(receipt.tabs) || receipt.tabs < 1 || receipt.tabs > 96 ||
+                    receipt.focus?.visible !== true || receipt.focus.outlineStyle === "none" ||
+                    !Number.isFinite(receipt.focus.outlineWidth) || receipt.focus.outlineWidth <= 0 ||
+                    !["link", "body", "other"].includes(receipt.returnFocus)) throw Error("Invalid Home jump keyboard receipt");
+                console.log("FOLIO_HOME_JUMP_KEYBOARD " + JSON.stringify({
+                  ...receipt, profile, sourceCommit: source.sourceCommit, sourceTree: source.sourceTree,
+                }));
+              }
+            }
+          }
+          if (found.size !== profiles.length * phases.length) throw Error("Missing Home jump capture");
+          NODE
       - uses: actions/upload-artifact@v4
         if: always()
         with:

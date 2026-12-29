@@ -38,6 +38,94 @@ async function tabTo(page: Page, target: Locator) {
   throw new Error("Keyboard focus did not reach the expected Home link");
 }
 
+test("F011 opens the recent updates section directly from the Home hero by keyboard", async ({
+  page,
+}, testInfo) => {
+  test.skip(mode !== "available" && mode !== "unconfigured", "Original archive and absent archive");
+  await page.goto("/");
+  await choosePalette(page, palette(testInfo));
+  await page.reload();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", palette(testInfo));
+
+  const actions = page.locator(".folio-home-hero-actions");
+  const jump = actions.getByRole("link", { name: "Recent updates", exact: true });
+  const updates = page.getByRole("region", { name: "Recent updates", exact: true });
+  const heading = updates.getByRole("heading", { level: 2, name: "Recent updates", exact: true });
+  const file = (phase: string) =>
+    testInfo.outputPath(`F011-jump-${testInfo.project.name}-${phase}.png`);
+  const captureArea = async (area: Locator, phase: string) => {
+    const box = await area.boundingBox();
+    const viewport = page.viewportSize();
+    if (!box || !viewport) throw new Error("The Home action group and viewport must be available");
+    const padding = 8;
+    const x = Math.floor(box.x - padding);
+    const y = Math.floor(box.y - padding);
+    const right = Math.ceil(box.x + box.width + padding);
+    const bottom = Math.ceil(box.y + box.height + padding);
+    expect(x).toBeGreaterThanOrEqual(0);
+    expect(y).toBeGreaterThanOrEqual(0);
+    expect(right).toBeLessThanOrEqual(viewport.width);
+    expect(bottom).toBeLessThanOrEqual(viewport.height);
+    await page.screenshot({
+      path: file(phase),
+      clip: { x, y, width: right - x, height: bottom - y },
+      animations: "disabled",
+    });
+  };
+
+  await actions.scrollIntoViewIfNeeded();
+  await captureArea(actions, "before");
+  expect(await jump.count(), "Home hero must expose a direct Recent updates link").toBe(1);
+  await expect(jump).toHaveAttribute("href", "#folio-home-updates-heading");
+  if ((page.viewportSize()?.width ?? 0) >= 1280) {
+    const rows = await actions.getByRole("link").evaluateAll(links => {
+      return [...new Set(links.map(link => Math.round(link.getBoundingClientRect().top)))];
+    });
+    expect(rows).toHaveLength(1);
+  }
+  const tabs = await tabTo(page, jump);
+  await expect(jump).toBeFocused();
+  const focus = await jump.evaluate(link => {
+    const style = getComputedStyle(link);
+    return {
+      visible: link.matches(":focus-visible"),
+      outlineStyle: style.outlineStyle,
+      outlineWidth: Number.parseFloat(style.outlineWidth),
+    };
+  });
+  expect(focus.visible).toBe(true);
+  expect(focus.outlineStyle).not.toBe("none");
+  expect(focus.outlineWidth).toBeGreaterThan(0);
+  await captureArea(actions, "focused");
+  await page.keyboard.press("Tab");
+  await expect(jump).not.toBeFocused();
+  await page.keyboard.press("Shift+Tab");
+  await expect(jump).toBeFocused();
+
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(/#folio-home-updates-heading$/);
+  await expect(heading).toBeFocused();
+  await expect(heading).toBeInViewport({ ratio: 1 });
+  await expect(updates.getByText("Dates unavailable", { exact: true })).toBeVisible();
+  await expect(updates.locator("time")).toHaveCount(0);
+  await captureArea(updates, "destination");
+
+  await page.goBack();
+  await expect(page).toHaveURL(url => url.pathname === "/" && !url.hash);
+  await expect(page.locator("html")).toHaveAttribute("data-theme", palette(testInfo));
+  await expect(page.locator("[data-folio-total]")).toHaveText(values);
+  const returnFocus = await jump.evaluate(link => {
+    if (link === document.activeElement) return "link";
+    return document.activeElement === document.body ? "body" : "other";
+  });
+  await actions.scrollIntoViewIfNeeded();
+  await captureArea(actions, "returned");
+  await writeFile(
+    testInfo.outputPath(`F011-jump-${testInfo.project.name}-keyboard.json`),
+    JSON.stringify({ tabs, focus, returnFocus, theme: palette(testInfo), mode }) + "\n"
+  );
+});
+
 test("F011 statistics and unavailable update dates survive palette choice and refresh", async ({
   page,
 }, testInfo) => {

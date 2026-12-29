@@ -26,9 +26,11 @@ const archiveUndated = process.argv[2] === "archives-undated";
 const observeArchives = process.argv[2] === "archives" || archiveDark || archiveUndated;
 const observePosts = process.argv[2] === "posts";
 const observeHomeArchive = process.argv[2] === "home-updates-archive";
+const homeUpdatesKeyboard = process.argv[2] === "home-updates-jump";
 const homeCardsKeyboard = process.argv[2] === "home-category-cards-keyboard";
 const observeHomeCards = process.argv[2] === "home-category-cards" || homeCardsKeyboard;
-const observeHome = process.argv[2] === "home-navigation" || observeHomeArchive || observeHomeCards;
+const homeNavigation = process.argv[2] === "home-navigation";
+const observeHome = homeNavigation || observeHomeArchive || observeHomeCards || homeUpdatesKeyboard;
 const categoryMastheadDark = process.argv[2] === "category-masthead-dark";
 const categoryDark = process.argv[2] === "category-dark" || categoryMastheadDark;
 const deepDark = process.argv[2] === "category-deep-dark";
@@ -86,6 +88,7 @@ const documentPaths = new Set(
       ? [mindmapCategory.pathname, mindmapCategoryAlias.pathname, organizationCategory.pathname]
       : null,
     observePosts ? [posts.pathname, graduate.pathname, graduateAlias.pathname] : null,
+    homeUpdatesKeyboard ? [home.pathname] : null,
     observeHomeArchive ? [home.pathname, archive.pathname, archiveAlias.pathname] : null,
     observeHomeCards ? [home.pathname, graduate.pathname, graduateAlias.pathname] : null,
     observeHome ? [home.pathname, categoriesHome.pathname, categoriesHomeAlias.pathname] : null,
@@ -1213,7 +1216,7 @@ async function observeHomeNavigation(browser, dimensions, requestedTheme) {
     const latest = main.getByRole("link", { name: "看看最新更新", exact: true });
     const categories = main.getByRole("link", { name: "按分类开始浏览", exact: true });
     await latest.waitFor();
-    await categories.waitFor();
+    if (!homeUpdatesKeyboard) await categories.waitFor();
     const identifyLink = link =>
       link.evaluate(element => {
         const url = new URL(element.href);
@@ -1225,7 +1228,7 @@ async function observeHomeNavigation(browser, dimensions, requestedTheme) {
         return safe ? { route: url.pathname, fragment: url.hash } : null;
       });
     const latestLink = await identifyLink(latest);
-    const categoryLink = await identifyLink(categories);
+    const categoryLink = homeUpdatesKeyboard ? null : await identifyLink(categories);
     const isAnchor = link =>
       link?.route === home.pathname && /^#[a-z][a-z0-9_-]{0,63}$/i.test(link.fragment);
     const categoryRoutes = [categoriesHome.pathname, categoriesHomeAlias.pathname];
@@ -1269,7 +1272,27 @@ async function observeHomeNavigation(browser, dimensions, requestedTheme) {
     frames.push(await capture(page, "home_initial"));
 
     step = "jump_to_latest";
-    await latest.click();
+    let latestKeyboard;
+    if (homeUpdatesKeyboard) {
+      const tabs = await tabToCategoryControl(page, latest);
+      if (tabs === null) {
+        return { status: "home_latest_tab_unverified", dimensions, requestedTheme, frames };
+      }
+      const forward = await inspectLinkFocus(latest, "latest");
+      frames.push(await capture(page, "home_latest_focused"));
+      await page.keyboard.press("Tab");
+      const departure = await inspectLinkFocus(latest, "latest");
+      await page.keyboard.press("Shift+Tab");
+      const reverse = await inspectLinkFocus(latest, "latest");
+      frames.push(await capture(page, "home_latest_refocused"));
+      if (!forward.focusVisible || departure.focused || !reverse.focusVisible) {
+        return { status: "home_latest_focus_unverified", dimensions, requestedTheme, frames };
+      }
+      latestKeyboard = { tabs, forward, departure, reverse };
+      await page.keyboard.press("Enter");
+    } else {
+      await latest.click();
+    }
     await page.waitForURL(new URL(fragment, home).href);
     await waitForAnchor(targetId);
     latestTarget = await page.evaluate(id => {
@@ -1282,6 +1305,30 @@ async function observeHomeNavigation(browser, dimensions, requestedTheme) {
       };
     }, targetId);
     frames.push(await capture(page, "home_latest"));
+    if (latestKeyboard) {
+      latestKeyboard.arrival = await page.evaluate(id => {
+        const target = document.getElementById(id);
+        const active = document.activeElement;
+        if (active === target) return "target";
+        if (active === document.body) return "body";
+        return target?.contains(active) ? "inside" : "other";
+      }, targetId);
+      step = "return_from_latest";
+      await page.goBack({ waitUntil: "domcontentloaded" });
+      await page.waitForURL(home.href);
+      await homeHeading.waitFor();
+      latestKeyboard.returned = await inspectLinkFocus(latest, "latest");
+      frames.push(await capture(page, "home_latest_returned"));
+      return {
+        status: "observed",
+        dimensions,
+        requestedTheme,
+        latestTarget,
+        latestKeyboard,
+        frames,
+        documentReceipts,
+      };
+    }
     if (observeHomeArchive) {
       step = "open_archive_from_latest";
       const link = main.getByRole("link", { name: "查看归档", exact: true });
@@ -1496,7 +1543,7 @@ async function inspectLinkFocus(target, label = "title") {
         box.top >= 0 &&
         box.right <= innerWidth &&
         box.bottom <= innerHeight,
-      ...(targetLabel === "card"
+      ...(["card", "latest"].includes(targetLabel)
         ? {
             outlineOffset,
             outlineFitsViewport:
@@ -1883,6 +1930,7 @@ const surfaces = [
   { enabled: observeCategory, name: "category", source: computerCategory },
   { enabled: observeCategoryDeep, name: "category-deep", source: organizationCategory },
   { enabled: observePosts, name: "posts", source: posts },
+  { enabled: homeUpdatesKeyboard, name: "home-updates-jump", source: home },
   { enabled: observeHomeArchive, name: "home-updates-archive", source: home },
   { enabled: observeHomeCards, name: "home-category-cards", source: home },
   { enabled: observeHome, name: "home-navigation", source: home },

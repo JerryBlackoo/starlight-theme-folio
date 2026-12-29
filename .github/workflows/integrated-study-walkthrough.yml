@@ -112,6 +112,7 @@ jobs:
             keyboard-posts) scenario=(posts) ;;
             keyboard-home-navigation) scenario=(home-navigation) ;;
             keyboard-home-updates-archive) scenario=(home-updates-archive) ;;
+            keyboard-home-updates-jump) scenario=(home-updates-jump) ;;
             pointer-home-category-cards) scenario=(home-category-cards) ;;
             keyboard-home-category-cards) scenario=(home-category-cards-keyboard) ;;
             keyboard-category) scenario=(category) ;;
@@ -259,11 +260,14 @@ jobs:
 
           const updatesArchiveObservation = path.join(out, "reference-home-updates-archive-observation.json");
           const updatesArchive = fs.existsSync(updatesArchiveObservation);
+          const updatesJumpObservation = path.join(out, "reference-home-updates-jump-observation.json");
+          const updatesJump = fs.existsSync(updatesJumpObservation);
           const categoryCardsObservation = path.join(out, "reference-home-category-cards-observation.json");
           const categoryCards = fs.existsSync(categoryCardsObservation);
           const homeObservation = categoryCards ? categoryCardsObservation
-            : updatesArchive ? updatesArchiveObservation
-              : path.join(out, "reference-home-navigation-observation.json");
+            : updatesJump ? updatesJumpObservation
+              : updatesArchive ? updatesArchiveObservation
+                : path.join(out, "reference-home-navigation-observation.json");
           if (fs.existsSync(homeObservation)) {
             const reference = JSON.parse(fs.readFileSync(homeObservation, "utf8"));
             const scenarios = new Set(Object.values(profiles).map(p => p.width + "/" + p.theme));
@@ -279,6 +283,12 @@ jobs:
               ...(keyboardCards ? [["home_cards_focused", "/"], ["home_cards_refocused", "/"]] : []),
               ["home_cards_open", "/categories/graduate-entrance/"],
               ["home_cards_returned", "/"],
+            ] : updatesJump ? [
+              ["home_initial", "/"],
+              ["home_latest_focused", "/"],
+              ["home_latest_refocused", "/"],
+              ["home_latest", "/"],
+              ["home_latest_returned", "/"],
             ] : updatesArchive ? [
               ["home_initial", "/"],
               ["home_latest", "/"],
@@ -318,12 +328,22 @@ jobs:
                 typeof keys.forward?.outlineFitsViewport === "boolean" &&
                 typeof keys.reverse?.outlineFitsViewport === "boolean" &&
                 ["card", "body", "other"].includes(keys.returned?.activeRegion);
+              const jump = item.latestKeyboard;
+              const jumpVerified = Number.isInteger(jump?.tabs) && jump.tabs > 0 && jump.tabs <= 96 &&
+                jump.forward?.focusVisible === true && jump.departure?.focused === false &&
+                jump.reverse?.focusVisible === true && ["target", "inside", "body", "other"].includes(jump.arrival) &&
+                typeof jump.forward.outlineFitsViewport === "boolean" &&
+                typeof jump.reverse.outlineFitsViewport === "boolean" &&
+                ["latest", "body", "other"].includes(jump.returned?.activeRegion) &&
+                item.latestTarget?.hasHeading === true &&
+                item.documentReceipts.every(receipt => receipt.route === "/");
               const interactionVerified = categoryCards
                 ? counts(item.before) && counts(item.after) && item.response === true && keyboardVerified
-                : updatesArchive
-                  ? typeof item.returnedToLatest === "boolean" && typeof item.inLatestSection === "boolean"
-                  : Number.isInteger(item.categoryTabs) && item.categoryFocus?.focusVisible === true &&
-                    ["home_anchor", "category_index"].includes(item.categoryTarget);
+                : updatesJump ? jumpVerified
+                  : updatesArchive
+                    ? typeof item.returnedToLatest === "boolean" && typeof item.inLatestSection === "boolean"
+                    : Number.isInteger(item.categoryTabs) && item.categoryFocus?.focusVisible === true &&
+                      ["home_anchor", "category_index"].includes(item.categoryTarget);
               const inViewport = categoryCards ? item.visible : item.latestTarget?.inViewport;
               if (item.status === "observed" && (seen.size !== phases.size ||
                   inViewport !== true || !interactionVerified ||
@@ -553,6 +573,7 @@ jobs:
             ${{ env.INTEGRATION_REPORT }}/reference-posts-observation.json
             ${{ env.INTEGRATION_REPORT }}/reference-home-navigation-observation.json
             ${{ env.INTEGRATION_REPORT }}/reference-home-updates-archive-observation.json
+            ${{ env.INTEGRATION_REPORT }}/reference-home-updates-jump-observation.json
             ${{ env.INTEGRATION_REPORT }}/reference-home-category-cards-observation.json
             ${{ env.INTEGRATION_REPORT }}/tests/*/INTEGRATED-STUDY-*.png
             ${{ env.INTEGRATION_REPORT }}/tests/*/INTEGRATED-STUDY-*.json
