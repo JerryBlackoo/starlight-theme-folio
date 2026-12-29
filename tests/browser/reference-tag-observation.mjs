@@ -186,7 +186,7 @@ function publicSearchOrderModule(originalUrl) {
     import * as original from ${JSON.stringify(originalUrl)};
     export * from ${JSON.stringify(originalUrl)};
     const terms = ${JSON.stringify(searchOrderQueries)};
-    const trace = { started: [], ready: [], finished: [] };
+    const trace = { instanceCalls: 0, started: [], ready: [], finished: [] };
     const released = new Set();
     const pending = new Map();
     const publish = () => {
@@ -219,6 +219,8 @@ function publicSearchOrderModule(originalUrl) {
       return result;
     }
     export async function createInstance(...args) {
+      trace.instanceCalls++;
+      publish();
       const instance = await original.createInstance(...args);
       return new Proxy(instance, {
         get(target, key) {
@@ -235,7 +237,7 @@ function publicSearchOrderModule(originalUrl) {
   `;
 }
 
-async function routeReadOnly(context, documentReceipts, homeRequests) {
+async function routeReadOnly(context, documentReceipts, homeRequests, searchOrderAssets) {
   await context.routeWebSocket("**/*", socket => socket.close());
   await context.route("**/*", async route => {
     const request = route.request();
@@ -260,14 +262,18 @@ async function routeReadOnly(context, documentReceipts, homeRequests) {
       return route.abort("blockedbyclient");
     }
 
-    if (
-      searchOrder &&
-      kind === "script" &&
-      url.pathname.endsWith("/pagefind/pagefind.js") &&
-      !url.search
-    ) {
+    const isOrderModule = searchOrderAssets && url.pathname.endsWith("/pagefind/pagefind.js");
+    const originalVariant =
+      isOrderModule && url.searchParams.get("folio-observation-source") === "1";
+    const orderAsset =
+      isOrderModule && searchOrderAssets.length < 8
+        ? { type: kind, hasQuery: Boolean(url.search), originalVariant, status: null }
+        : null;
+    if (orderAsset) searchOrderAssets.push(orderAsset);
+    if (isOrderModule && kind === "script" && !originalVariant) {
       const original = new URL(url);
       original.searchParams.set("folio-observation-source", "1");
+      if (orderAsset) orderAsset.status = 200;
       return route.fulfill({
         contentType: "text/javascript; charset=utf-8",
         body: publicSearchOrderModule(original.href),
@@ -276,10 +282,16 @@ async function routeReadOnly(context, documentReceipts, homeRequests) {
 
     let response;
     try {
-      response = await route.fetch({ maxRedirects: 0, timeout: 10000 });
+      if (originalVariant) url.searchParams.delete("folio-observation-source");
+      response = await route.fetch({
+        ...(originalVariant ? { url: url.href } : {}),
+        maxRedirects: 0,
+        timeout: 10000,
+      });
     } catch {
       return route.abort("failed");
     }
+    if (orderAsset) orderAsset.status = response.status();
     if (kind === "document") {
       documentReceipts.push({ route: url.pathname, status: response.status() });
     }
@@ -1269,8 +1281,7 @@ async function observeHomeCategoryCards(page, main, homeHeading, frames, documen
   };
 }
 
-async function observePublicSearchOrder(page, frames) {
-  await page.goto(new URL("/search/", home).href, { waitUntil: "domcontentloaded" });
+async function observePublicSearchOrder(page, frames, assets) {
   const main = page.locator("main");
   const input = main.locator('input:is([type="search"], [name="q"])').filter({ visible: true });
   const results = main.locator('a[href*="/posts/"]').filter({ visible: true });
@@ -1310,41 +1321,71 @@ async function observePublicSearchOrder(page, frames) {
   const readTrace = () =>
     page.evaluate(() => {
       const value = JSON.parse(document.documentElement.dataset.referenceSearchOrder ?? "{}");
-      return Object.fromEntries(
-        ["started", "ready", "finished"].map(key => [
-          key,
-          Array.isArray(value[key]) ? value[key].slice(0, 6).filter(i => i === 0 || i === 1) : [],
-        ])
-      );
+      const phase = key =>
+        Array.isArray(value[key]) ? value[key].slice(0, 6).filter(i => i === 0 || i === 1) : [];
+      return {
+        moduleLoaded: Number.isInteger(value.instanceCalls),
+        instanceCalls: value.instanceCalls ?? 0,
+        started: phase("started"),
+        ready: phase("ready"),
+        finished: phase("finished"),
+      };
     });
 
-  await input.fill(searchOrderQueries[0]);
-  await input.press("Enter");
-  await waitForPhase("started", 0);
-  await input.fill(selected);
-  await input.press("Enter");
-  await waitForPhase("ready", 1);
-  await release(1);
-  await target.waitFor({ timeout: 8000 });
-  const before = await inspect();
-  frames.push(await capture(page, "search_order_newer"));
+  let step = "open_search_document";
+  try {
+    await page.goto(new URL("/search/", home).href, { waitUntil: "domcontentloaded" });
+    step = "submit_older_query";
+    await input.fill(searchOrderQueries[0]);
+    await input.press("Enter");
+    step = "wait_for_older_start";
+    await waitForPhase("started", 0);
+    step = "submit_newer_query";
+    await input.fill(selected);
+    await input.press("Enter");
+    step = "wait_for_newer_response";
+    await waitForPhase("ready", 1);
+    await release(1);
+    step = "wait_for_newer_result";
+    await target.waitFor({ timeout: 8000 });
+    const before = await inspect();
+    frames.push(await capture(page, "search_order_newer"));
 
-  await waitForPhase("ready", 0);
-  await release(0);
-  await waitForPhase("finished", 0);
-  const observationMs = 850;
-  await page.waitForTimeout(observationMs);
-  const after = await inspect();
-  const trace = await readTrace();
-  frames.push(await capture(page, "search_order_older_settled"));
-  const olderResponseLast = JSON.stringify(trace.finished) === "[1,0]";
-  return {
-    status: olderResponseLast ? "observed" : "response_order_unverified",
-    observationMs,
-    before,
-    after,
-    trace,
-  };
+    step = "wait_for_older_response";
+    await waitForPhase("ready", 0);
+    await release(0);
+    step = "wait_for_older_delivery";
+    await waitForPhase("finished", 0);
+    const observationMs = 850;
+    await page.waitForTimeout(observationMs);
+    const after = await inspect();
+    const trace = await readTrace();
+    frames.push(await capture(page, "search_order_older_settled"));
+    const stableResults =
+      [before, after].every(
+        state => state.urlMatchesNewest && state.inputMatchesNewest && state.selectedResultVisible
+      ) &&
+      before.visibleResultPaths > 0 &&
+      before.visibleResultPaths === after.visibleResultPaths &&
+      before.orderedResultSha256 === after.orderedResultSha256;
+    const olderResponseLast = JSON.stringify(trace.finished) === "[1,0]";
+    return {
+      status: olderResponseLast && stableResults ? "observed" : "response_order_unverified",
+      observationMs,
+      before,
+      after,
+      trace,
+      assets,
+    };
+  } catch (error) {
+    return {
+      status: "incomplete",
+      step,
+      error: error.name,
+      trace: await readTrace().catch(() => null),
+      assets,
+    };
+  }
 }
 
 async function observePublicSearchIme(page, frames) {
@@ -1429,13 +1470,14 @@ async function observeHomeNavigation(browser, dimensions, requestedTheme) {
   const context = await newViewportContext(browser, dimensions);
   const frames = [];
   const documentReceipts = [];
+  const searchOrderAssets = searchOrder ? [] : undefined;
   let step = "open_home";
   let selectedTheme;
   let latestTarget;
   let categoryTabs;
   let categoryFocus;
   try {
-    await routeReadOnly(context, documentReceipts);
+    await routeReadOnly(context, documentReceipts, undefined, searchOrderAssets);
     const page = await context.newPage();
     page.setDefaultTimeout(8000);
     const response = await page.goto(home.href, { waitUntil: "domcontentloaded", timeout: 15000 });
@@ -1469,7 +1511,7 @@ async function observeHomeNavigation(browser, dimensions, requestedTheme) {
 
     if (searchOrder) {
       step = "observe_public_search_response_order";
-      const receipt = await observePublicSearchOrder(page, frames);
+      const receipt = await observePublicSearchOrder(page, frames, searchOrderAssets);
       return { ...receipt, dimensions, requestedTheme, frames, documentReceipts };
     }
 
