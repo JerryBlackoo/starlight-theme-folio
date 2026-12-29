@@ -39,6 +39,7 @@ const searchImeDraft = "xianxingdaishu";
 const searchRetry = process.argv[2] === "search-retry";
 const searchRetryQuery = "fixture recovery query";
 const searchRetryTitle = "Recovered reference fixture result";
+const publicSearchInput = 'input:is([type="search"], [name="q"])';
 const searchOrder = process.argv[2] === "search-order";
 const searchOrderQueries = ["红黑树", searchHistoryQuery];
 const allowedSearchQueries = new Set([
@@ -267,8 +268,9 @@ function publicSearchRetryModule() {
       release();
     }, { once: true });
     document.addEventListener("keydown", event => {
-      if (failureReleased && event.isTrusted &&
-          event.key === "Enter" && event.target?.id === "folio-search-input") {
+      if (failureReleased && event.isTrusted && event.key === "Enter" &&
+          event.target?.matches?.(${JSON.stringify(publicSearchInput)}) &&
+          event.target.closest("main")) {
         manualRetry = true;
       }
     }, true);
@@ -1465,13 +1467,53 @@ async function observePublicSearchOrder(page, frames, assets) {
   }
 }
 
+function readPublicSearchRetryState({ selector, query, title, phase }) {
+  const main = document.querySelector("main");
+  const inputs = [...(main?.querySelectorAll(selector) ?? [])];
+  const visibleInputs = inputs.filter(input => {
+    const bounds = input.getBoundingClientRect();
+    const visibility = getComputedStyle(input).visibility;
+    return bounds.width > 0 && bounds.height > 0 && visibility === "visible";
+  });
+  const input = visibleInputs.length === 1 ? visibleInputs[0] : null;
+  const text = main?.innerText ?? "";
+  const loadingLabel = main?.querySelector("[data-searching]")?.getAttribute("data-searching");
+  const errorLabel = main?.querySelector("[data-unavailable]")?.getAttribute("data-unavailable");
+  const hasLabel = label => Boolean(label?.trim() && text.includes(label.trim()));
+  const searching =
+    hasLabel(loadingLabel) ||
+    /(?:Searching(?:…|\.{3})|正在搜索(?:…|\.{3})|搜索中(?:…|\.{3})?)/i.test(text);
+  const unavailable =
+    hasLabel(errorLabel) ||
+    /(?:Search (?:is )?(?:temporarily )?unavailable|搜索(?:服务)?(?:暂时)?(?:不可用|失败))/i.test(text);
+  if (phase === "loading") return searching && !unavailable;
+  if (phase === "unavailable") return unavailable && !searching;
+  const inputRetained = input?.value === query;
+  const urlRetained = new URL(location.href).searchParams.get("q") === query;
+  return {
+    candidateInputs: inputs.length,
+    visibleCandidateInputs: visibleInputs.length,
+    inputRetained,
+    urlRetained,
+    queryRetained: inputRetained && urlRetained,
+    searching,
+    unavailable,
+    resultVisible: text.includes(title),
+    filterOptionVisible: text.includes("fixture-note"),
+  };
+}
+
 async function observePublicSearchRetry(page, frames) {
   const search = new URL("/search/", home);
-  const root = page.locator("#folio-search-root");
-  const status = root.locator("#folio-search-status");
-  const input = root.locator("#folio-search-input");
-  const panel = root.locator("#folio-search-filter-panel");
-  const result = root.getByText(searchRetryTitle, { exact: true });
+  const main = page.locator("main");
+  const input = main.locator(publicSearchInput).filter({ visible: true });
+  const result = main.getByText(searchRetryTitle, { exact: true });
+  const stateArgs = {
+    selector: publicSearchInput,
+    query: searchRetryQuery,
+    title: searchRetryTitle,
+  };
+  const inspect = () => page.evaluate(readPublicSearchRetryState, stateArgs);
   const readTrace = () =>
     page.evaluate(() => {
       const trace = JSON.parse(document.documentElement.dataset.folioReferenceSearchRetry ?? "{}");
@@ -1489,30 +1531,13 @@ async function observePublicSearchRetry(page, frames) {
           : [],
       };
     });
-  const inspect = async () => {
-    const state = (await status.textContent())?.trim();
-    const searchingLabel = (await root.getAttribute("data-searching"))?.trim();
-    const unavailableLabel = (await root.getAttribute("data-unavailable"))?.trim();
-    const inputRetained = (await input.inputValue()) === searchRetryQuery;
-    const urlRetained = new URL(page.url()).searchParams.get("q") === searchRetryQuery;
-    return {
-      inputRetained,
-      urlRetained,
-      queryRetained: inputRetained && urlRetained,
-      loadingLabelConfigured: Boolean(searchingLabel),
-      unavailableLabelConfigured: Boolean(unavailableLabel),
-      searching: Boolean(searchingLabel && state === searchingLabel),
-      unavailable: Boolean(unavailableLabel && state === unavailableLabel),
-      resultVisible: await result.isVisible(),
-      filtersVisible: await panel.isVisible(),
-    };
-  };
   let step = "open_search";
   try {
     const response = await page.goto(search.href, { waitUntil: "domcontentloaded" });
     if (!response?.ok()) return { status: "search_unavailable" };
-    step = "submit_initial_query";
+    step = "fill_initial_query";
     await input.fill(searchRetryQuery);
+    step = "submit_initial_query";
     await input.press("Enter");
     step = "wait_for_first_initialization";
     await page.waitForFunction(
@@ -1523,13 +1548,8 @@ async function observePublicSearchRetry(page, frames) {
     step = "observe_loading_status";
     await page
       .waitForFunction(
-        () => {
-          const root = document.getElementById("folio-search-root");
-          const label = root?.getAttribute("data-searching")?.trim();
-          const status = root?.querySelector("#folio-search-status")?.textContent?.trim();
-          return Boolean(label && status === label);
-        },
-        undefined,
+        readPublicSearchRetryState,
+        { ...stateArgs, phase: "loading" },
         { timeout: 3000 }
       )
       .catch(error => {
@@ -1537,17 +1557,26 @@ async function observePublicSearchRetry(page, frames) {
       });
     const initial = await inspect();
     frames.push(await capture(page, "search_retry_initializing"));
-    step = "fail_initialization";
+
+    step = "release_first_initialization_failure";
     await page.evaluate(() =>
       document.dispatchEvent(new Event("folio-reference-release-init-failure"))
     );
-    step = "wait_for_unavailable_status";
-    await page.waitForFunction(() => {
-      const root = document.getElementById("folio-search-root");
-      const label = root?.getAttribute("data-unavailable")?.trim();
-      const status = root?.querySelector("#folio-search-status")?.textContent?.trim();
-      return Boolean(label && status === label);
-    });
+    await page.waitForFunction(
+      () =>
+        JSON.parse(document.documentElement.dataset.folioReferenceSearchRetry ?? "{}").failures
+          ?.length > 0
+    );
+    step = "observe_unavailable_status";
+    await page
+      .waitForFunction(
+        readPublicSearchRetryState,
+        { ...stateArgs, phase: "unavailable" },
+        { timeout: 3000 }
+      )
+      .catch(error => {
+        if (error.name !== "TimeoutError") throw error;
+      });
     const failure = await inspect();
     const beforeRetry = await readTrace();
     frames.push(await capture(page, "search_retry_unavailable"));
@@ -1561,9 +1590,11 @@ async function observePublicSearchRetry(page, frames) {
     const initialFailureObserved =
       initial.queryRetained &&
       initial.searching &&
+      !initial.unavailable &&
       !initial.resultVisible &&
       failure.queryRetained &&
       failure.unavailable &&
+      !failure.searching &&
       !failure.resultVisible &&
       beforeRetry.failedIds.length > 0 &&
       beforeRetry.searches.length === 0;
