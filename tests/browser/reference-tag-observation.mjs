@@ -1485,7 +1485,8 @@ function readPublicSearchRetryState({ selector, query, title, phase }) {
     /(?:Searching(?:…|\.{3})|正在搜索(?:…|\.{3})|搜索中(?:…|\.{3})?)/i.test(text);
   const unavailable =
     hasLabel(errorLabel) ||
-    /(?:Search (?:is )?(?:temporarily )?unavailable|搜索(?:服务)?(?:暂时)?(?:不可用|失败))/i.test(text);
+    /Search (?:is )?(?:temporarily )?unavailable/i.test(text) ||
+    /搜索(?:服务)?(?:暂时)?(?:不可用|失败)/.test(text);
   if (phase === "loading") return searching && !unavailable;
   if (phase === "unavailable") return unavailable && !searching;
   const inputRetained = input?.value === query;
