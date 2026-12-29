@@ -1329,7 +1329,9 @@ async function observeHomeNavigation(browser, dimensions, requestedTheme) {
               return parts.join(" > ");
             });
             const container = containerPath ? main.locator(`:scope > ${containerPath}`) : main;
-            const terminalResults = container.locator('a[href*="/posts/"]').filter({ visible: true });
+            const terminalResults = container
+              .locator('a[href*="/posts/"]')
+              .filter({ visible: true });
             let previous = await readResults(terminalResults);
             let status = "activation_limit";
             const steps = [];
@@ -1425,7 +1427,13 @@ async function observeHomeNavigation(browser, dimensions, requestedTheme) {
                 documentReceipts,
               };
             }
-            attempts.push({ queryIndex: index, status, tabs, rawLinks: previous.paths.length, steps });
+            attempts.push({
+              queryIndex: index,
+              status,
+              tabs,
+              rawLinks: previous.paths.length,
+              steps,
+            });
           }
           return {
             status: "incomplete",
