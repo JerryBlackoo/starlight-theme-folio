@@ -1230,12 +1230,12 @@ async function observeHomeNavigation(browser, dimensions, requestedTheme) {
       await input.waitFor();
       if (searchPagination) {
         step = "fill_public_search_query";
-        const results = main.locator("#folio-search-results .folio-search-result-link");
         const moreName = /^(?:加载更多|显示更多|查看更多)(?:结果)?$|^Load more$/i;
-        const more = main
-          .locator("#folio-search-more")
-          .or(main.getByRole("button", { name: moreName }))
-          .filter({ visible: true });
+        const more = main.getByRole("button", { name: moreName, includeHidden: true });
+        const resultArea = more.locator(
+          "xpath=ancestor::*[self::main or ancestor::main][.//a[contains(@href, '/posts/')]][1]"
+        );
+        const results = resultArea.locator('a[href*="/posts/"]').filter({ visible: true });
         const indexRequests = { responses: 0, failed: 0 };
         const isSearchAsset = request => {
           const url = new URL(request.url());
@@ -1249,16 +1249,18 @@ async function observeHomeNavigation(browser, dimensions, requestedTheme) {
         page.on("requestfailed", request => {
           if (isSearchAsset(request)) indexRequests.failed++;
         });
+        await page.waitForLoadState("load");
         await input.fill("计算机");
         await input.press("Enter");
 
         step = "await_public_initial_results";
         try {
+          await more.waitFor();
           await results.first().waitFor();
         } catch {
           const diagnostics = await main.evaluate(element => ({
             hasResultList: Boolean(element.querySelector("#folio-search-results")),
-            resultLinks: element.querySelectorAll("#folio-search-results a[href]").length,
+            publicPostLinks: element.querySelectorAll('a[href*="/posts/"]').length,
             queryInUrl: new URL(location.href).searchParams.has("q"),
           }));
           return {
@@ -1271,32 +1273,27 @@ async function observeHomeNavigation(browser, dimensions, requestedTheme) {
             documentReceipts,
           };
         }
-        step = "find_public_load_more";
-        await more.waitFor();
-        const countLinks = () =>
-          results.evaluateAll(links => ({
-            count: links.length,
-            unique: new Set(links.map(link => link.getAttribute("href"))).size,
-          }));
-        const before = await countLinks();
+        const readPaths = () =>
+          results.evaluateAll(links => links.map(link => new URL(link.href).pathname));
+        const summarize = paths => ({ count: paths.length, unique: new Set(paths).size });
+        const initialPaths = await readPaths();
+        const before = summarize(initialPaths);
         frames.push(await capture(page, "search_pagination_before"));
 
         step = "load_more_public_search_results";
         await more.click();
-        await page.waitForFunction(
-          count =>
-            document.querySelectorAll("#folio-search-results .folio-search-result-link").length >
-            count,
-          before.count
-        );
-        const after = await countLinks();
+        await results.nth(before.count).waitFor();
+        const loadedPaths = await readPaths();
+        const after = summarize(loadedPaths);
+        const orderPreserved = initialPaths.every((path, index) => loadedPaths[index] === path);
         frames.push(await capture(page, "search_pagination_after"));
         return {
-          status: "observed",
+          status: orderPreserved ? "observed" : "order_unverified",
           dimensions,
           requestedTheme,
           before,
           after,
+          orderPreserved,
           frames,
           documentReceipts,
         };
