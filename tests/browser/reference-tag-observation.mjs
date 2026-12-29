@@ -26,7 +26,8 @@ const archiveUndated = process.argv[2] === "archives-undated";
 const observeArchives = process.argv[2] === "archives" || archiveDark || archiveUndated;
 const observePosts = process.argv[2] === "posts";
 const observeHomeArchive = process.argv[2] === "home-updates-archive";
-const observeHome = process.argv[2] === "home-navigation" || observeHomeArchive;
+const observeHomeCards = process.argv[2] === "home-category-cards";
+const observeHome = process.argv[2] === "home-navigation" || observeHomeArchive || observeHomeCards;
 const categoryMastheadDark = process.argv[2] === "category-masthead-dark";
 const categoryDark = process.argv[2] === "category-dark" || categoryMastheadDark;
 const deepDark = process.argv[2] === "category-deep-dark";
@@ -85,6 +86,7 @@ const documentPaths = new Set(
       : null,
     observePosts ? [posts.pathname, graduate.pathname, graduateAlias.pathname] : null,
     observeHomeArchive ? [home.pathname, archive.pathname, archiveAlias.pathname] : null,
+    observeHomeCards ? [home.pathname, graduate.pathname, graduateAlias.pathname] : null,
     observeHome ? [home.pathname, categoriesHome.pathname, categoriesHomeAlias.pathname] : null,
     observeArchives ? [archive.pathname, article.pathname, articleAlias.pathname] : null,
   ].find(Boolean) ?? tagDocumentPaths
@@ -1071,6 +1073,79 @@ async function observePostsHub(browser, dimensions) {
   }
 }
 
+async function observeHomeCategoryCards(page, main, homeHeading, frames, documentReceipts) {
+  const title = main.getByRole("heading", { level: 2, name: "分类导航", exact: true });
+  await title.waitFor();
+  const section = title.locator("xpath=ancestor::section[1]");
+  const card = section
+    .getByRole("heading", { level: 3, name: "硕士研究生招生考试", exact: true })
+    .getByRole("link");
+  await card.waitFor();
+  const accepted = await card.evaluate(
+    (link, urls) =>
+      urls.includes(link.href) &&
+      !link.hasAttribute("download") &&
+      (!link.target || link.target === "_self"),
+    [graduate.href, graduateAlias.href]
+  );
+  if (!accepted) return { status: "home_card_target_unverified" };
+
+  const countCards = () =>
+    section.evaluate(region => {
+      const routes = (selector, pattern) => {
+        const matches = new Set();
+        for (const link of region.querySelectorAll(selector)) {
+          const url = new URL(link.href);
+          if (
+            url.origin === location.origin &&
+            !url.search &&
+            !url.hash &&
+            link.getClientRects().length > 0 &&
+            pattern.test(url.pathname)
+          ) {
+            matches.add(url.pathname.replace(/\/$/, ""));
+          }
+        }
+        return matches.size;
+      };
+      return {
+        rootCategories: routes("h3 a[href]", /^\/categories\/[a-z0-9_-]+\/?$/i),
+        subcategories: routes("a[href]", /^\/categories\/[a-z0-9_-]+\/[a-z0-9_/-]+$/i),
+      };
+    });
+
+  const before = await countCards();
+  await card.scrollIntoViewIfNeeded();
+  const visible = await card.evaluate(link => {
+    const box = link.getBoundingClientRect();
+    return box.height > 0 && box.top < innerHeight && box.bottom > 0;
+  });
+  frames.push(await capture(page, "home_cards_before"));
+  await card.click();
+  await page.waitForURL(graduate.href, { waitUntil: "domcontentloaded" });
+  await main.getByRole("heading", { level: 1, name: /硕士研究生招生考试/ }).waitFor();
+  const response = documentReceipts.some(
+    entry => entry.route === graduate.pathname && entry.status === 200
+  );
+  frames.push(await capture(page, "home_cards_open"));
+
+  await page.goBack({ waitUntil: "domcontentloaded" });
+  await page.waitForURL(home.href);
+  await homeHeading.waitFor();
+  await card.waitFor();
+  const after = await countCards();
+  await card.scrollIntoViewIfNeeded();
+  frames.push(await capture(page, "home_cards_returned"));
+  const verified = visible && response && before.rootCategories > 0 && after.rootCategories > 0;
+  return {
+    status: verified ? "observed" : "home_card_observation_unverified",
+    before,
+    after,
+    visible,
+    response,
+  };
+}
+
 async function observeHomeNavigation(browser, dimensions, requestedTheme) {
   const context = await newViewportContext(browser, dimensions);
   const frames = [];
@@ -1099,6 +1174,18 @@ async function observeHomeNavigation(browser, dimensions, requestedTheme) {
       }
       await page.reload({ waitUntil: "domcontentloaded" });
       await page.waitForFunction(() => document.documentElement.dataset.theme === "dark");
+    }
+
+    if (observeHomeCards) {
+      step = "activate_home_category_card";
+      const receipt = await observeHomeCategoryCards(
+        page,
+        main,
+        homeHeading,
+        frames,
+        documentReceipts
+      );
+      return { ...receipt, dimensions, requestedTheme, frames, documentReceipts };
     }
 
     step = "locate_home_links";
@@ -1761,6 +1848,7 @@ const surfaces = [
   { enabled: observeCategoryDeep, name: "category-deep", source: organizationCategory },
   { enabled: observePosts, name: "posts", source: posts },
   { enabled: observeHomeArchive, name: "home-updates-archive", source: home },
+  { enabled: observeHomeCards, name: "home-category-cards", source: home },
   { enabled: observeHome, name: "home-navigation", source: home },
   { enabled: observeArchives, name: "archive", source: archive },
 ];
