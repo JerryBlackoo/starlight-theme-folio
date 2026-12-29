@@ -75,7 +75,7 @@ test("F011 opens the recent updates section directly from the Home hero by keybo
 
   await actions.scrollIntoViewIfNeeded();
   await captureActions("before");
-  expect(await jump.count()).toBe(1);
+  expect(await jump.count(), "Home hero must expose a direct Recent updates link").toBe(1);
   await expect(jump).toHaveAttribute("href", "#folio-home-updates-heading");
   const tabs = await tabTo(page, jump);
   await expect(jump).toBeFocused();
