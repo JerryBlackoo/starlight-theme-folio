@@ -476,6 +476,92 @@ test("F030 appends each delayed search result once", async ({ page }, testInfo) 
   );
 });
 
+test("F030 applies a category to the latest search input", async ({ page }, testInfo) => {
+  test.skip(mode !== "available", "Original search fixture with an indexed category");
+  await page.route("**/pagefind/pagefind.js", route =>
+    route.fulfill({
+      contentType: "text/javascript",
+      body: `
+        const calls = [];
+        export function createInstance() {
+          return {
+            async init() {},
+            async filters() { return { category: { "fixture-topic": 2 } }; },
+            async search(term, options) {
+              const categories = options.filters?.category?.any ?? [];
+              calls.push({ term, categories });
+              document.documentElement.dataset.folioFixtureFilterCalls = JSON.stringify(calls);
+              return {
+                results: [{
+                  async data() {
+                    return {
+                      url: "/fixtures/search-filter/",
+                      meta: { title: term + (categories.length ? " filtered result" : " result") },
+                      excerpt: "Original example for search filters.",
+                    };
+                  },
+                }],
+              };
+            },
+          };
+        }
+      `,
+    })
+  );
+
+  await page.clock.install({ time: new Date("2026-01-01T00:00:00Z") });
+  await page.goto("/search/");
+  await choosePalette(page, palette(testInfo));
+  await expect(page.locator("html")).toHaveAttribute("data-theme", palette(testInfo));
+
+  const details = page.locator(".folio-search-filter-details");
+  if (!(await details.evaluate(element => (element as HTMLDetailsElement).open))) {
+    await details.locator("summary").click();
+  }
+  const chip = page.locator('[data-filter-group="category"][data-filter-value="fixture-topic"]');
+  const input = page.locator("#folio-search-input");
+  const result = page.locator("#folio-search-results .folio-search-result-title");
+  await expect(chip).toBeVisible();
+  await input.fill("initial topic");
+  await input.press("Enter");
+  await expect(result).toHaveText("initial topic result");
+
+  const captureFilter = async (phase: string) => {
+    const viewport = page.viewportSize();
+    if (!viewport) throw new Error("Search fixture viewport is unavailable");
+    await page.screenshot({
+      path: testInfo.outputPath(`F030-search-filter-${testInfo.project.name}-${phase}.png`),
+      clip: { x: 0, y: 0, width: viewport.width, height: Math.min(620, viewport.height) },
+      animations: "disabled",
+    });
+  };
+  await captureFilter("initial");
+
+  await page.clock.pauseAt(new Date("2026-01-01T00:01:00Z"));
+  await input.fill("updated topic");
+  await chip.press("Enter");
+  await expect(chip).toHaveAttribute("aria-pressed", "true");
+  await expect.poll(() => result.textContent()).toMatch(/filtered result$/);
+  const immediateQuery = new URL(page.url()).searchParams.get("q");
+  const immediateTitle = await result.textContent();
+  await captureFilter("selected");
+  await page.clock.runFor(250);
+  await page.clock.resume();
+  await expect(result).toHaveText("updated topic filtered result");
+
+  const rawCalls = await page.locator("html").getAttribute("data-folio-fixture-filter-calls");
+  if (!rawCalls) throw new Error("Search filter fixture did not record any calls");
+  const calls = JSON.parse(rawCalls);
+  const receipt = JSON.stringify({ profile: testInfo.project.name, immediateQuery, immediateTitle, calls });
+  process.stdout.write(`F030_FILTER_QUERY ${receipt}\n`);
+  expect(immediateQuery).toBe("updated topic");
+  expect(immediateTitle).toBe("updated topic filtered result");
+  expect(calls).toEqual([
+    { term: "initial topic", categories: [] },
+    { term: "updated topic", categories: ["fixture-topic"] },
+  ]);
+});
+
 test("F011 statistics and unavailable update dates survive palette choice and refresh", async ({
   page,
 }, testInfo) => {

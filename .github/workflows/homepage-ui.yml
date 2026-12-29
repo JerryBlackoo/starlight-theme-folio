@@ -303,7 +303,8 @@ jobs:
         run: |
           export SEARCH_SHORTCUT_REVIEW="$(git show -s --format='%(trailers:key=Folio-Review-Search-Shortcut,valueonly)' HEAD)"
           export SEARCH_PAGINATION_REVIEW="$(git show -s --format='%(trailers:key=Folio-Review-Search-Pagination,valueonly)' HEAD)"
-          if [[ "$SEARCH_SHORTCUT_REVIEW" != baseline && "$SEARCH_SHORTCUT_REVIEW" != candidate && "$SEARCH_PAGINATION_REVIEW" != yes ]]; then exit 0; fi
+          export SEARCH_FILTER_REVIEW="$(git show -s --format='%(trailers:key=Folio-Review-Search-Filter,valueonly)' HEAD)"
+          if [[ "$SEARCH_SHORTCUT_REVIEW" != baseline && "$SEARCH_SHORTCUT_REVIEW" != candidate && "$SEARCH_PAGINATION_REVIEW" != yes && "$SEARCH_FILTER_REVIEW" != yes ]]; then exit 0; fi
           node --input-type=module <<'NODE'
           import fs from "node:fs";
           import path from "node:path";
@@ -313,9 +314,12 @@ jobs:
           if (source.mode !== "available" || source.runId !== process.env.GITHUB_RUN_ID ||
               source.fixtureClass !== "original-public-synthetic") throw Error("Unexpected search source");
           const pagination = process.env.SEARCH_PAGINATION_REVIEW === "yes";
-          const phases = pagination ? ["before", "pending", "settled", "replacement-waiting", "replacement-settled", "keyboard-before", "keyboard-final", "focus-retained-pending", "focus-retained-settled"] : process.env.SEARCH_SHORTCUT_REVIEW === "baseline"
+          const filter = process.env.SEARCH_FILTER_REVIEW === "yes";
+          const phases = filter ? ["initial", "selected"] : pagination ? ["before", "pending", "settled", "replacement-waiting", "replacement-settled", "keyboard-before", "keyboard-final", "focus-retained-pending", "focus-retained-settled"] : process.env.SEARCH_SHORTCUT_REVIEW === "baseline"
             ? ["before", "arrived"] : ["before", "arrived", "refocused", "cleared"];
-          const pattern = pagination
+          const pattern = filter
+            ? /^F030-search-filter-(desktop-light|desktop-dark|mobile-light|mobile-dark)-(initial|selected)\.png$/
+            : pagination
             ? /^F030-search-pagination-(desktop-light|desktop-dark|mobile-light|mobile-dark)-(before|pending|settled|replacement-waiting|replacement-settled|keyboard-before|keyboard-final|focus-retained-pending|focus-retained-settled)\.png$/
             : /^F030-search-shortcut-(desktop-light|desktop-dark|mobile-light|mobile-dark)-(before|arrived|refocused|cleared)\.png$/;
           const report = path.join(root, "tests");
@@ -337,7 +341,7 @@ jobs:
               const parts = Math.ceil(data.length / chunkSize);
               const sha256 = createHash("sha256").update(bytes).digest("hex");
               for (let part = 0; part < parts; part++) {
-                const tag = pagination ? "FOLIO_SEARCH_PAGINATION_PNG" : "FOLIO_SEARCH_SHORTCUT_PNG";
+                const tag = filter ? "FOLIO_SEARCH_FILTER_PNG" : pagination ? "FOLIO_SEARCH_PAGINATION_PNG" : "FOLIO_SEARCH_SHORTCUT_PNG";
                 const line = tag + " " + JSON.stringify({
                   sourceCommit: source.sourceCommit, sourceTree: source.sourceTree, mode: source.mode,
                   profile, phase, width: bytes.readUInt32BE(16), height: bytes.readUInt32BE(20),
@@ -350,7 +354,7 @@ jobs:
               }
             }
           }
-          if (found.size !== 4 * phases.length) throw Error("Missing search shortcut screenshots");
+          if (found.size !== 4 * phases.length) throw Error("Missing search interaction screenshots");
           NODE
       - uses: actions/upload-artifact@v4
         if: always()
