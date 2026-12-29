@@ -113,6 +113,7 @@ jobs:
             keyboard-home-navigation) scenario=(home-navigation) ;;
             keyboard-home-updates-archive) scenario=(home-updates-archive) ;;
             pointer-home-category-cards) scenario=(home-category-cards) ;;
+            keyboard-home-category-cards) scenario=(home-category-cards-keyboard) ;;
             keyboard-category) scenario=(category) ;;
             keyboard-category-dark) scenario=(category-dark) ;;
             keyboard-category-article) scenario=(category-article) ;;
@@ -272,8 +273,10 @@ jobs:
                 reference.evidence.length !== scenarios.size) {
               throw Error("Home observation does not match its exact input");
             }
+            const keyboardCards = categoryCards && reference.categoryCardActivation === "keyboard";
             const phases = new Map(categoryCards ? [
               ["home_cards_before", "/"],
+              ...(keyboardCards ? [["home_cards_focused", "/"], ["home_cards_refocused", "/"]] : []),
               ["home_cards_open", "/categories/graduate-entrance/"],
               ["home_cards_returned", "/"],
             ] : updatesArchive ? [
@@ -307,8 +310,16 @@ jobs:
               }
               const counts = stats => Number.isInteger(stats?.rootCategories) && stats.rootCategories > 0 &&
                 Number.isInteger(stats?.subcategories) && stats.subcategories >= 0;
+              const keys = item.keyboard;
+              const keyboardVerified = !keyboardCards ||
+                Number.isInteger(keys?.tabs) && keys.tabs > 0 && keys.tabs <= 96 &&
+                keys.forward?.focusVisible === true && keys.departure?.focused === false &&
+                keys.reverse?.focusVisible === true &&
+                typeof keys.forward?.outlineFitsViewport === "boolean" &&
+                typeof keys.reverse?.outlineFitsViewport === "boolean" &&
+                ["card", "body", "other"].includes(keys.returned?.activeRegion);
               const interactionVerified = categoryCards
-                ? counts(item.before) && counts(item.after) && item.response === true
+                ? counts(item.before) && counts(item.after) && item.response === true && keyboardVerified
                 : updatesArchive
                   ? typeof item.returnedToLatest === "boolean" && typeof item.inLatestSection === "boolean"
                   : Number.isInteger(item.categoryTabs) && item.categoryFocus?.focusVisible === true &&
@@ -326,6 +337,7 @@ jobs:
                 console.log("FOLIO_HOME_CATEGORY_CARD_PUBLIC " + JSON.stringify({
                   candidateCommit: reference.candidateCommit,
                   probeSha256: reference.probeSha256,
+                  activation: reference.categoryCardActivation,
                   ...item,
                 }));
               }

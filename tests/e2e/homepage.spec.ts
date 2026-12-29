@@ -1,5 +1,5 @@
 import { writeFile } from "node:fs/promises";
-import type { Locator } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import {
   test,
   expect,
@@ -29,6 +29,14 @@ const values =
       : mode === "categories-only"
         ? ["0", "2", "0", "0"]
         : ["—", "—", "—", "—"];
+
+async function tabTo(page: Page, target: Locator) {
+  for (let tabs = 1; tabs <= 96; tabs++) {
+    await page.keyboard.press("Tab");
+    if (await target.evaluate(link => link === document.activeElement)) return tabs;
+  }
+  throw new Error("Keyboard focus did not reach the expected Home link");
+}
 
 test("F011 statistics and unavailable update dates survive palette choice and refresh", async ({
   page,
@@ -71,16 +79,7 @@ test("F011 statistics and unavailable update dates survive palette choice and re
   await capture(page, testInfo, "F011.updates", `${mode}-after-refresh`, { fullPage: false });
   await updateDetail(updates, "panel");
 
-  let tabs = 0;
-  for (let step = 1; step <= 96; step++) {
-    await page.keyboard.press("Tab");
-    const reached = await archiveLink.evaluate(link => link === document.activeElement);
-    if (reached) {
-      tabs = step;
-      break;
-    }
-  }
-  expect(tabs).toBeGreaterThan(0);
+  const tabs = await tabTo(page, archiveLink);
   await expect(archiveLink).toBeFocused();
   await expect(archiveLink).toBeInViewport({ ratio: 1 });
   const focus = await archiveLink.evaluate(link => {
@@ -310,6 +309,99 @@ test("F011 real category navigation preserves child, overlap, empty and unclassi
   await expect(rootLink).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await expect(page.locator("[data-folio-total]")).toHaveText(values);
+});
+
+test("F011 category cards retain sequential keyboard focus and open their detail", async ({
+  page,
+}, testInfo) => {
+  test.skip(mode !== "available" && mode !== "categories-only", "An original category is required");
+  await page.goto("/");
+  await choosePalette(page, palette(testInfo));
+  await page.reload();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", palette(testInfo));
+
+  const card = page.locator('[data-folio-root-category="cat-original"]');
+  const detail = page.locator('[data-folio-category="cat-original"]');
+  const file = (phase: string) =>
+    testInfo.outputPath(`F011-category-keys-${testInfo.project.name}-${phase}.png`);
+  const captureCard = async (phase: string) => {
+    const clip = await card.evaluate(link => {
+      const box = link.getBoundingClientRect();
+      const margin = 8;
+      const x = Math.floor(box.left - margin);
+      const y = Math.floor(box.top - margin);
+      return {
+        x,
+        y,
+        width: Math.ceil(box.right + margin) - x,
+        height: Math.ceil(box.bottom + margin) - y,
+      };
+    });
+    const viewport = page.viewportSize();
+    if (!viewport) throw new Error("Fixed viewports are required for category focus captures");
+    const x = Math.max(clip.x, 0);
+    const y = Math.max(clip.y, 0);
+    const width = Math.min(clip.x + clip.width, viewport.width) - x;
+    const height = Math.min(clip.y + clip.height, viewport.height) - y;
+    if ((width < clip.width || height < clip.height) && width > 0 && height > 0) {
+      await page.screenshot({
+        path: file(`clipped-${phase}`),
+        clip: { x, y, width, height },
+        animations: "disabled",
+      });
+    }
+    expect(clip.x).toBeGreaterThanOrEqual(0);
+    expect(clip.y).toBeGreaterThanOrEqual(0);
+    expect(clip.x + clip.width).toBeLessThanOrEqual(viewport.width);
+    expect(clip.y + clip.height).toBeLessThanOrEqual(viewport.height);
+    await page.screenshot({ path: file(phase), clip, animations: "disabled" });
+  };
+
+  const expected = mode === "available" ? ["2", "3", "1"] : ["0", "0", "0"];
+  await expect(card.locator("[data-folio-root-total]")).toHaveText(expected);
+  await card.evaluate(link => link.scrollIntoView({ block: "center", behavior: "instant" }));
+  await expect(card).not.toBeFocused();
+  await captureCard("before");
+
+  const tabs = await tabTo(page, card);
+  await expect(card).toBeFocused();
+  const focus = await card.evaluate(link => {
+    const style = getComputedStyle(link);
+    return {
+      visible: link.matches(":focus-visible"),
+      outlineStyle: style.outlineStyle,
+      outlineWidth: Number.parseFloat(style.outlineWidth),
+    };
+  });
+  expect(focus.visible).toBe(true);
+  expect(focus.outlineStyle).not.toBe("none");
+  expect(focus.outlineWidth).toBeGreaterThan(0);
+  await captureCard("focused");
+
+  await page.keyboard.press("Tab");
+  await expect(card).not.toBeFocused();
+  await page.keyboard.press("Shift+Tab");
+  await expect(card).toBeFocused();
+  await captureCard("refocused");
+
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(/#folio-home-cat-original$/);
+  await expect(detail).toBeFocused();
+  await expect(detail.locator("[data-folio-subtree-total]")).toHaveText(expected);
+  await detail.screenshot({ path: file("destination"), animations: "disabled" });
+
+  await page.goBack();
+  await expect(page).toHaveURL(url => url.pathname === "/" && !url.hash);
+  await expect(page.locator("html")).toHaveAttribute("data-theme", palette(testInfo));
+  await expect(page.locator("[data-folio-total]")).toHaveText(values);
+  const returnFocus = await card.evaluate(link => {
+    if (link === document.activeElement) return "link";
+    return document.activeElement === document.body ? "body" : "other";
+  });
+  await writeFile(
+    testInfo.outputPath(`F011-category-keys-${testInfo.project.name}-keyboard.json`),
+    JSON.stringify({ tabs, focus, returnFocus, theme: palette(testInfo), mode }) + "\n"
+  );
 });
 
 test("F011 integrated homepage hero and real activity destinations", async ({ page }, testInfo) => {

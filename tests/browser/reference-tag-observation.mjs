@@ -26,7 +26,8 @@ const archiveUndated = process.argv[2] === "archives-undated";
 const observeArchives = process.argv[2] === "archives" || archiveDark || archiveUndated;
 const observePosts = process.argv[2] === "posts";
 const observeHomeArchive = process.argv[2] === "home-updates-archive";
-const observeHomeCards = process.argv[2] === "home-category-cards";
+const homeCardsKeyboard = process.argv[2] === "home-category-cards-keyboard";
+const observeHomeCards = process.argv[2] === "home-category-cards" || homeCardsKeyboard;
 const observeHome = process.argv[2] === "home-navigation" || observeHomeArchive || observeHomeCards;
 const categoryMastheadDark = process.argv[2] === "category-masthead-dark";
 const categoryDark = process.argv[2] === "category-dark" || categoryMastheadDark;
@@ -1121,7 +1122,25 @@ async function observeHomeCategoryCards(page, main, homeHeading, frames, documen
     return box.height > 0 && box.top < innerHeight && box.bottom > 0;
   });
   frames.push(await capture(page, "home_cards_before"));
-  await card.click();
+  let keyboard;
+  if (homeCardsKeyboard) {
+    const tabs = await tabToCategoryControl(page, card);
+    if (tabs === null) return { status: "home_card_tab_unverified", before, visible };
+    const forward = await inspectLinkFocus(card, "card");
+    frames.push(await capture(page, "home_cards_focused"));
+    await page.keyboard.press("Tab");
+    const departure = await inspectLinkFocus(card, "card");
+    await page.keyboard.press("Shift+Tab");
+    const reverse = await inspectLinkFocus(card, "card");
+    frames.push(await capture(page, "home_cards_refocused"));
+    keyboard = { tabs, forward, departure, reverse };
+    if (departure.focused || !reverse.focusVisible) {
+      return { status: "home_card_reverse_focus_unverified", before, visible, keyboard };
+    }
+    await page.keyboard.press("Enter");
+  } else {
+    await card.click();
+  }
   await page.waitForURL(graduate.href, { waitUntil: "domcontentloaded" });
   await main.getByRole("heading", { level: 1, name: /硕士研究生招生考试/ }).waitFor();
   const response = documentReceipts.some(
@@ -1134,6 +1153,7 @@ async function observeHomeCategoryCards(page, main, homeHeading, frames, documen
   await homeHeading.waitFor();
   await card.waitFor();
   const after = await countCards();
+  if (keyboard) keyboard.returned = await inspectLinkFocus(card, "card");
   await card.scrollIntoViewIfNeeded();
   frames.push(await capture(page, "home_cards_returned"));
   const verified = visible && response && before.rootCategories > 0 && after.rootCategories > 0;
@@ -1143,6 +1163,7 @@ async function observeHomeCategoryCards(page, main, homeHeading, frames, documen
     after,
     visible,
     response,
+    ...(keyboard ? { keyboard } : {}),
   };
 }
 
@@ -1332,7 +1353,7 @@ async function observeHomeNavigation(browser, dimensions, requestedTheme) {
       return { status: "home_category_focus_unobserved", dimensions, requestedTheme, frames };
     }
     const { focusVisible, outlineStyle, outlineWidth, fitsViewport } =
-      await inspectMastheadFocus(categories);
+      await inspectLinkFocus(categories);
     categoryFocus = { focusVisible, outlineStyle, outlineWidth, fitsViewport };
     frames.push(await capture(page, "home_category_focused"));
     await page.keyboard.press("Enter");
@@ -1454,17 +1475,20 @@ async function tabToCategoryControl(page, target) {
   return null;
 }
 
-async function inspectMastheadFocus(title) {
-  return title.evaluate(link => {
+async function inspectLinkFocus(target, label = "title") {
+  return target.evaluate((link, targetLabel) => {
     const box = link.getBoundingClientRect();
     const style = getComputedStyle(link);
     const active = document.activeElement;
+    const outlineWidth = Number.parseFloat(style.outlineWidth);
+    const outlineOffset = Number.parseFloat(style.outlineOffset);
+    const outlineReach = Math.max(0, outlineWidth + outlineOffset);
     return {
       focused: active === link,
       focusVisible: active === link && link.matches(":focus-visible"),
-      activeRegion: active === link ? "title" : active === document.body ? "body" : "other",
+      activeRegion: active === link ? targetLabel : active === document.body ? "body" : "other",
       outlineStyle: style.outlineStyle,
-      outlineWidth: Number.parseFloat(style.outlineWidth),
+      outlineWidth,
       fitsViewport:
         box.width > 0 &&
         box.height > 0 &&
@@ -1472,8 +1496,20 @@ async function inspectMastheadFocus(title) {
         box.top >= 0 &&
         box.right <= innerWidth &&
         box.bottom <= innerHeight,
+      ...(targetLabel === "card"
+        ? {
+            outlineOffset,
+            outlineFitsViewport:
+              style.outlineStyle !== "none" &&
+              outlineWidth > 0 &&
+              box.left - outlineReach >= 0 &&
+              box.top - outlineReach >= 0 &&
+              box.right + outlineReach <= innerWidth &&
+              box.bottom + outlineReach <= innerHeight,
+          }
+        : {}),
     };
-  });
+  }, label);
 }
 
 async function observeDisclosedMasthead(page, frames, homeRequests) {
@@ -1496,11 +1532,11 @@ async function observeDisclosedMasthead(page, frames, homeRequests) {
     step = "tab_to_reading_title";
     keyboard.titleTabs = await tabToCategoryControl(page, title);
     if (keyboard.titleTabs === null) return { status: "home_title_tab_unverified", step, keyboard };
-    keyboard.forward = await inspectMastheadFocus(title);
+    keyboard.forward = await inspectLinkFocus(title);
     await page.keyboard.press("Tab");
-    keyboard.departure = await inspectMastheadFocus(title);
+    keyboard.departure = await inspectLinkFocus(title);
     await page.keyboard.press("Shift+Tab");
-    keyboard.reverse = await inspectMastheadFocus(title);
+    keyboard.reverse = await inspectLinkFocus(title);
     frames.push(await capture(page, "category_masthead_focused"));
     if (keyboard.departure.focused || !keyboard.reverse.focusVisible) {
       return { status: "home_title_reverse_tab_unverified", step, keyboard };
@@ -1521,7 +1557,7 @@ async function observeDisclosedMasthead(page, frames, homeRequests) {
     if ((await title.count()) !== 1) {
       return { status: "returned_title_unverified", step, keyboard };
     }
-    keyboard.firstBack = await inspectMastheadFocus(title);
+    keyboard.firstBack = await inspectLinkFocus(title);
     frames.push(await capture(page, "category_masthead_returned"));
     return { status: "observed", keyboard };
   } catch (error) {
@@ -1870,6 +1906,9 @@ await writeFile(
       articleRoute: categoryArticle ? disclosedArticle.pathname : article.pathname,
       canonicalRedirect: "only verified alias; fresh browser navigation",
       candidateCommit: process.env.FOLIO_REFERENCE_TAG_COMMIT,
+      ...(observeHomeCards
+        ? { categoryCardActivation: homeCardsKeyboard ? "keyboard" : "pointer" }
+        : {}),
       probeSha256: sourceHash,
       browser: "chromium",
       browserVersion,
