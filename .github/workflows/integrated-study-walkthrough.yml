@@ -278,7 +278,10 @@ jobs:
               }
               const seen = new Set();
               for (const frame of item.frames ?? []) {
-                if (seen.has(frame.phase) || phases.get(frame.phase) !== frame.route ||
+                const expectedRoute = frame.phase === "home_category_open" && item.categoryTarget === "home_anchor"
+                  ? "/"
+                  : phases.get(frame.phase);
+                if (seen.has(frame.phase) || expectedRoute !== frame.route ||
                     frame.frame?.width !== width || frame.frame?.height !== height ||
                     !/^[0-9a-f]{64}$/.test(frame.frame?.sha256)) {
                   throw Error("Invalid reference Home viewport receipt");
@@ -288,6 +291,7 @@ jobs:
               if (item.status === "observed" && (seen.size !== phases.size ||
                   item.latestTarget?.inViewport !== true || !Number.isInteger(item.categoryTabs) ||
                   item.categoryFocus?.focusVisible !== true ||
+                  !["home_anchor", "category_index"].includes(item.categoryTarget) ||
                   item.frames.some(f => f.actualTheme !== item.requestedTheme))) {
                 throw Error("Incomplete successful Home reference interaction");
               }

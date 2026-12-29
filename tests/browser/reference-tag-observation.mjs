@@ -1100,12 +1100,44 @@ async function observeHomeNavigation(browser, dimensions, requestedTheme) {
     const categories = main.getByRole("link", { name: "按分类开始浏览", exact: true });
     await latest.waitFor();
     await categories.waitFor();
-    const fragment = await latest.getAttribute("href");
-    const categoryHref = await categories.evaluate(link => link.href);
-    if (!/^#[a-z][a-z0-9_-]{0,63}$/i.test(fragment ?? "") || categoryHref !== categoriesHome.href) {
-      return { status: "home_targets_unverified", dimensions, requestedTheme, documentReceipts };
+    const identifyLink = link =>
+      link.evaluate(element => {
+        const url = new URL(element.href);
+        const safe = url.origin === location.origin && !url.search &&
+          !element.hasAttribute("download") && (!element.target || element.target === "_self");
+        return safe ? { route: url.pathname, fragment: url.hash } : null;
+      });
+    const latestLink = await identifyLink(latest);
+    const categoryLink = await identifyLink(categories);
+    const isAnchor = link =>
+      link?.route === home.pathname && /^#[a-z][a-z0-9_-]{0,63}$/i.test(link.fragment);
+    const categoryTarget = isAnchor(categoryLink)
+      ? "home_anchor"
+      : categoryLink?.route === categoriesHome.pathname && !categoryLink.fragment
+        ? "category_index"
+        : null;
+    if (!isAnchor(latestLink) || !categoryTarget) {
+      return {
+        status: "home_targets_unverified",
+        dimensions,
+        requestedTheme,
+        latestInPage: isAnchor(latestLink),
+        latestSameDocument: latestLink?.route === home.pathname,
+        latestHasFragment: Boolean(latestLink?.fragment),
+        categoryInPage: isAnchor(categoryLink),
+        categoryIsIndex: categoryLink?.route === categoriesHome.pathname,
+        categorySameDocument: categoryLink?.route === home.pathname,
+        categoryHasFragment: Boolean(categoryLink?.fragment),
+        documentReceipts,
+      };
     }
+    const fragment = latestLink.fragment;
     const targetId = fragment.slice(1);
+    const waitForAnchor = async id =>
+      page.waitForFunction(anchorId => {
+        const box = document.getElementById(anchorId)?.getBoundingClientRect();
+        return box && box.height > 0 && box.top < innerHeight && box.bottom > 0;
+      }, id);
     const shownStats = await main.locator("dt").evaluateAll(labels => {
       const values = {};
       const expected = new Map([
@@ -1128,10 +1160,7 @@ async function observeHomeNavigation(browser, dimensions, requestedTheme) {
     step = "jump_to_latest";
     await latest.click();
     await page.waitForURL(new URL(fragment, home).href);
-    await page.waitForFunction(id => {
-      const box = document.getElementById(id)?.getBoundingClientRect();
-      return box && box.height > 0 && box.top < innerHeight && box.bottom > 0;
-    }, targetId);
+    await waitForAnchor(targetId);
     latestTarget = await page.evaluate(id => {
       const target = document.getElementById(id);
       const box = target.getBoundingClientRect();
@@ -1160,8 +1189,13 @@ async function observeHomeNavigation(browser, dimensions, requestedTheme) {
     categoryFocus = { focusVisible, outlineStyle, outlineWidth, fitsViewport };
     frames.push(await capture(page, "home_category_focused"));
     await page.keyboard.press("Enter");
-    await page.waitForURL(categoriesHome.href, { waitUntil: "domcontentloaded" });
-    await main.getByRole("heading", { level: 1 }).filter({ visible: true }).first().waitFor();
+    if (categoryTarget === "home_anchor") {
+      await page.waitForURL(new URL(categoryLink.fragment, home).href);
+      await waitForAnchor(categoryLink.fragment.slice(1));
+    } else {
+      await page.waitForURL(categoriesHome.href, { waitUntil: "domcontentloaded" });
+      await main.getByRole("heading", { level: 1 }).filter({ visible: true }).first().waitFor();
+    }
     frames.push(await capture(page, "home_category_open"));
 
     step = "return_from_categories";
@@ -1179,6 +1213,7 @@ async function observeHomeNavigation(browser, dimensions, requestedTheme) {
       requestedTheme,
       shownStats,
       latestTarget,
+      categoryTarget,
       categoryTabs,
       categoryFocus,
       returnFocus,
