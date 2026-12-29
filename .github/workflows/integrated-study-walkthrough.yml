@@ -299,7 +299,7 @@ jobs:
                 seen.add(frame.phase);
               }
               const interactionVerified = updatesArchive
-                ? typeof item.returnedToLatest === "boolean"
+                ? typeof item.returnedToLatest === "boolean" && typeof item.inLatestSection === "boolean"
                 : Number.isInteger(item.categoryTabs) && item.categoryFocus?.focusVisible === true &&
                   ["home_anchor", "category_index"].includes(item.categoryTarget);
               if (item.status === "observed" && (seen.size !== phases.size ||

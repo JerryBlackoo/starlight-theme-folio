@@ -48,7 +48,7 @@ test("F011 statistics and unavailable update dates survive palette choice and re
   await expect(page.locator("[data-folio-total]")).toHaveText(values);
   await expect(page.locator("html")).toHaveAttribute("data-theme", palette(testInfo));
   const updates = page.getByRole("region", { name: "Recent updates", exact: true });
-  const archiveLink = updates.getByRole("link", { name: "Browse the archive", exact: true });
+  const archiveLink = updates.getByRole("link", { name: "Browse the site archive", exact: true });
   await expect(updates.locator("[data-folio-update-state]")).toHaveText("Dates unavailable");
   await expect(archiveLink).toHaveAttribute("href", "/archives/");
   const updateDetail = async (target: Locator, phase: string) => {

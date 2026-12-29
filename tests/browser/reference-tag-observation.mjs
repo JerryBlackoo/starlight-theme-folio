@@ -1178,6 +1178,10 @@ async function observeHomeNavigation(browser, dimensions, requestedTheme) {
       step = "open_archive_from_latest";
       const link = main.getByRole("link", { name: "查看归档", exact: true });
       await link.waitFor();
+      const inLatestSection = await link.evaluate(
+        (anchor, id) => document.getElementById(id)?.contains(anchor) === true,
+        targetId
+      );
       const target = await identifyLink(link);
       if (![archive.pathname, archiveAlias.pathname].includes(target?.route) || target.fragment) {
         return {
@@ -1206,6 +1210,7 @@ async function observeHomeNavigation(browser, dimensions, requestedTheme) {
         requestedTheme,
         shownStats,
         latestTarget,
+        inLatestSection,
         returnedToLatest,
         frames,
         documentReceipts,
