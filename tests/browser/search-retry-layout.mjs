@@ -16,8 +16,24 @@ export function measureSearchRetryLayout(resultTitle) {
     [...(main?.querySelectorAll(selector) ?? [])].filter(element => rect(element));
   const inputs = visible('input:is([type="search"], [name="q"])');
   const input = inputs.length === 1 ? inputs[0] : null;
-  const status = visible('#folio-search-status, [role="status"], [aria-live="polite"]').filter(
-    element => element.textContent?.trim()
+  const statusCandidates = visible('#folio-search-status, [role="status"], [aria-live="polite"]');
+  const statusText = element => element.textContent?.trim().replace(/\s+/g, " ") ?? "";
+  const isPainted = element => {
+    for (let node = element; node; node = node.parentElement) {
+      if (getComputedStyle(node).opacity === "0") return false;
+    }
+    return true;
+  };
+  const readableStatus = statusCandidates.filter(element => {
+    const box = rect(element);
+    return statusText(element) && box && box.width > 1 && box.height > 1 && isPainted(element);
+  });
+  const status = readableStatus.filter(
+    element =>
+      !readableStatus.some(
+        other =>
+          other !== element && element.contains(other) && statusText(other) === statusText(element)
+      )
   );
   const titles = visible("a, h2, h3, h4, .folio-search-result-title").filter(
     element => element.textContent?.trim() === resultTitle
@@ -33,6 +49,7 @@ export function measureSearchRetryLayout(resultTitle) {
     inputCount: inputs.length,
     status: status.length === 1 ? rect(status[0]) : null,
     statusCount: status.length,
+    statusCandidateCount: statusCandidates.length,
     result: rect(card ?? title),
     resultAnchor: title ? (card ? "item" : "title") : null,
     filterOptionVisible: (main?.innerText ?? "").includes("fixture-note"),
