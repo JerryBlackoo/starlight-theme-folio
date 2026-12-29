@@ -32,7 +32,8 @@ const homeCardsKeyboard = process.argv[2] === "home-category-cards-keyboard";
 const observeHomeCards = process.argv[2] === "home-category-cards" || homeCardsKeyboard;
 const homeNavigation = process.argv[2] === "home-navigation";
 const searchShortcut = process.argv[2] === "search-shortcut";
-const searchPagination = process.argv[2] === "search-pagination";
+const searchPaginationKeyboard = process.argv[2] === "search-pagination-keyboard";
+const searchPagination = process.argv[2] === "search-pagination" || searchPaginationKeyboard;
 const observeSearch = searchShortcut || searchPagination;
 const observeHome =
   homeNavigation || observeHomeArchive || observeHomeCards || homeUpdatesKeyboard || observeSearch;
@@ -1309,10 +1310,42 @@ async function observeHomeNavigation(browser, dimensions, requestedTheme) {
         const summarize = paths => paths && { count: paths.length, unique: new Set(paths).size };
         const initial = await readResults();
         const before = summarize(initial.primaryPaths);
+        const visibleMore = more.filter({ visible: true });
+        let keyboard;
+        if (searchPaginationKeyboard) {
+          step = "tab_to_public_search_pagination";
+          await input.click();
+          for (let tabs = 1; tabs <= 96; tabs++) {
+            await page.keyboard.press("Tab");
+            const focus = await visibleMore.evaluate(element => ({
+              focused: element === document.activeElement,
+              focusVisible: element.matches(":focus-visible"),
+            }));
+            if (focus.focused) {
+              keyboard = { tabs, focusVisible: focus.focusVisible };
+              break;
+            }
+          }
+          if (!keyboard) {
+            return {
+              status: "incomplete",
+              dimensions,
+              requestedTheme,
+              step,
+              diagnostics: { tabLimit: 96 },
+              frames,
+              documentReceipts,
+            };
+          }
+        }
         frames.push(await capture(page, "search_pagination_before"));
 
         step = "load_more_public_search_results";
-        await more.filter({ visible: true }).click();
+        if (searchPaginationKeyboard) {
+          await page.keyboard.press("Enter");
+        } else {
+          await visibleMore.click();
+        }
         await results.nth(initial.paths.length).waitFor();
         const loaded = await readResults();
         const after = summarize(loaded.primaryPaths);
@@ -1320,9 +1353,31 @@ async function observeHomeNavigation(browser, dimensions, requestedTheme) {
           initial.primaryPaths?.every((path, index) => loaded.primaryPaths?.[index] === path)
         );
         const rawLinks = { before: summarize(initial.paths), after: summarize(loaded.paths) };
+        if (keyboard) {
+          keyboard.pagerVisibleAfter = await visibleMore.isVisible();
+          const pagerFocused =
+            keyboard.pagerVisibleAfter &&
+            (await visibleMore.evaluate(element => element === document.activeElement));
+          keyboard.activeRegionAfter = pagerFocused
+            ? "load_more"
+            : await main.evaluate(element => {
+                const active = document.activeElement;
+                if (active === document.body) return "body";
+                if (
+                  active instanceof HTMLAnchorElement &&
+                  element.contains(active) &&
+                  active.origin === location.origin &&
+                  active.pathname.startsWith("/posts/")
+                ) {
+                  return "post_link";
+                }
+                return "other";
+              });
+        }
         frames.push(await capture(page, "search_pagination_after"));
         return {
           status: orderPreserved ? "observed" : "primary_results_unverified",
+          ...(keyboard ? { keyboard } : {}),
           dimensions,
           requestedTheme,
           before,
@@ -2091,6 +2146,9 @@ await writeFile(
       candidateCommit: process.env.FOLIO_REFERENCE_TAG_COMMIT,
       ...(observeHomeCards
         ? { categoryCardActivation: homeCardsKeyboard ? "keyboard" : "pointer" }
+        : {}),
+      ...(searchPagination
+        ? { searchPaginationActivation: searchPaginationKeyboard ? "keyboard" : "pointer" }
         : {}),
       probeSha256: sourceHash,
       browser: "chromium",
