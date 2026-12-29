@@ -67,7 +67,7 @@
 
 本轮复测 `F001-CLOUD-KBD-01` 于 2026-12-26 11:43—11:45（UTC+8）在独立云浏览器完成。浏览器实际视口为 1363 × 936 CSS px、DPR 1、灰色主题。等待分类控件就绪后，从首页按 `Ctrl+K` 到达 `/search/`，页面就绪且存在输入框，活动元素为 `BODY`。在搜索页再次按键，活动元素仍为 `BODY`。
 
-在 Fork 的首页用 Ctrl+K 打开搜索，输入框获得焦点。在搜索页先用 Tab 离开输入框，再按 Ctrl+K，原查询和地址保持。Escape 清空查询并保留输入焦点，浏览器后退回首页。测试使用自有合成资料，覆盖灰色、深色及桌面、模拟移动视口的四种组合。独立复核检查了入口及输入框的原始截图。公开参考的四种配置均进入搜索页，输入框可见，活动元素记录为 BODY。公开回执包含八份截图元数据，真机与参考原图对照仍待核验。 [#120](https://github.com/JerryBlackoo/starlight-theme-folio/pull/120) [Fork 键盘检查](https://github.com/JerryBlackoo/starlight-theme-folio/actions/runs/52445729568) [公开参考回执](https://github.com/JerryBlackoo/starlight-theme-folio/actions/runs/52445729679/artifacts/18113481075)
+在 Fork 的首页用 Ctrl+K 打开搜索，输入框获得焦点。在搜索页先用 Tab 离开输入框，再按 Ctrl+K，输入框重新获得焦点，原查询和地址保持。Escape 清空查询并保留输入焦点，浏览器后退回首页。测试使用自有合成资料，覆盖灰色、深色及桌面、模拟移动视口的四种组合。独立复核检查了入口及输入框的原始截图。公开参考的四种配置均进入搜索页，输入框可见，活动元素记录为 BODY。公开回执包含八份截图元数据，真机与参考原图对照仍待核验。 [#120](https://github.com/JerryBlackoo/starlight-theme-folio/pull/120) [Fork 键盘检查](https://github.com/JerryBlackoo/starlight-theme-folio/actions/runs/52445729568) [公开参考回执](https://github.com/JerryBlackoo/starlight-theme-folio/actions/runs/52445729679/artifacts/18113481075)
 
 在 `/mistakes/collections` 打开备份菜单后，`aria-expanded=true` 且导出按钮可见。按 `Esc` 后等待按钮隐藏超时，触发器仍聚焦，导出按钮仍可见。再次点击触发器，菜单关闭，`aria-expanded=false`。截图调用超时，本轮图片为 0 张。阅读设置的键盘操作在按键发送前中止。复测只读当前会话界面。私有记录 SHA-256 为 `b28f6ddc5679d66714818cf13944d6046a7b26eb4f677e869de618b8de7dd23c`。
 
