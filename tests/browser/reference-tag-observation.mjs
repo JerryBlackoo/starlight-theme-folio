@@ -1600,7 +1600,44 @@ async function observePublicBlankFilterRetry(page, frames) {
     status = "first_initialization_after_enter";
   }
   await capturePhase("search_retry_blank_after_enter");
-  return { status, before, after, optionVisible };
+
+  const namedClear = page
+    .locator("main form")
+    .filter({ has: page.locator(publicSearchInput) })
+    .getByRole("button", { name: /^(?:Clear(?: search)?|清空(?:搜索)?|清除(?:搜索)?)$/i })
+    .filter({ visible: true });
+  const waitForQuery = present =>
+    page
+      .waitForURL(url => url.searchParams.has("q") === present, { timeout: 2000 })
+      .catch(error => {
+        if (error.name !== "TimeoutError") throw error;
+      });
+  await input.fill(searchRetryQuery);
+  await input.press("Enter");
+  await waitForQuery(true);
+  const beforeClear = {
+    ...(await readInput()),
+    namedClearButtons: await namedClear.count(),
+  };
+  await capturePhase("search_retry_blank_keyword");
+
+  const clearAction = beforeClear.namedClearButtons === 1 ? "named_button" : "escape";
+  if (clearAction === "named_button") await namedClear.click();
+  else await input.press("Escape");
+  await waitForQuery(false);
+  const afterClear = {
+    ...(await readInput()),
+    inputFocused: await input.evaluate(element => element === document.activeElement),
+    namedClearButtons: await namedClear.count(),
+  };
+  await capturePhase("search_retry_blank_cleared");
+  return {
+    status,
+    before,
+    after,
+    optionVisible,
+    clearObservation: { beforeClear, clearAction, afterClear },
+  };
 }
 
 async function observePublicSearchRetry(page, frames) {

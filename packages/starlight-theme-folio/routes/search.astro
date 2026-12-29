@@ -641,6 +641,7 @@ const categoryTree = folioConfig.categories
       schedule();
     });
     input.addEventListener("input", event => {
+      clear.hidden = input.value.trim().length === 0;
       if (event instanceof InputEvent) composing = event.isComposing;
       if (!composing) schedule();
     });
@@ -714,6 +715,10 @@ const categoryTree = folioConfig.categories
 
   .folio-search-form:has(.folio-search-clear:not([hidden])) .folio-search-input {
     padding-inline-end: 4.5rem;
+  }
+
+  .folio-search-page[data-folio-search-init="1"] .folio-search-input::-webkit-search-cancel-button {
+    display: none;
   }
 
   .folio-search-input:focus {

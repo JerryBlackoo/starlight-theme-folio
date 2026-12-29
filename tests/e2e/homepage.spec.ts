@@ -801,9 +801,13 @@ test("F030 retries filter loading without a keyword", async ({ page }, testInfo)
   await expect(html).toHaveAttribute("data-folio-fixture-blank-retry", JSON.stringify(filtered));
   await capture("filtered");
 
+  await page.clock.install({ time: new Date("2026-01-01T00:00:00Z") });
+  await page.clock.pauseAt(new Date("2026-01-01T00:01:00Z"));
   await input.fill("fixture keyword");
-  await input.press("Enter");
   await expect(clear).toBeVisible();
+  await expect(html).toHaveAttribute("data-folio-fixture-blank-retry", JSON.stringify(filtered));
+  await expect(page).toHaveURL(url => !url.searchParams.has("q"));
+  await input.press("Enter");
   await expect(result).toHaveCount(0);
   await expect(page).toHaveURL(url => url.searchParams.get("q") === "fixture keyword");
   const keywordEndPadding = await input.evaluate(element =>
@@ -816,9 +820,34 @@ test("F030 retries filter loading without a keyword", async ({ page }, testInfo)
   expect(clearBox.x).toBeGreaterThanOrEqual(inputBox.x + inputBox.width - keywordEndPadding);
   await capture("keyword");
 
+  // The Chromium cancel icon used to be immediately before the reserved Clear inset.
+  await page.mouse.click(
+    inputBox.x + inputBox.width - keywordEndPadding - 10,
+    inputBox.y + inputBox.height / 2
+  );
+  await expect(input).toHaveValue("fixture keyword");
+  await clear.click();
+  await expect(input).toHaveValue("");
+  await expect(input).toBeFocused();
+  await expect(clear).toBeHidden();
+  await expect(page).toHaveURL(url => !url.searchParams.has("q"));
+  await expect(chip).toHaveAttribute("aria-pressed", "true");
+  await expect(result).toHaveText(title);
+  const cleared = {
+    ...filtered,
+    searches: [
+      ...filtered.searches,
+      { id: 2, term: "fixture keyword", filters: { kind: { any: ["fixture-note"] } } },
+      ...filtered.searches,
+    ],
+  };
+  await expect(html).toHaveAttribute("data-folio-fixture-blank-retry", JSON.stringify(cleared));
+  await capture("cleared");
+  await page.clock.resume();
+
   const layout = { blankField, keywordEndPadding };
   process.stdout.write(
-    `F030_BLANK_RETRY ${JSON.stringify({ profile: testInfo.project.name, ...filtered, phases, layout })}\n`
+    `F030_BLANK_RETRY ${JSON.stringify({ profile: testInfo.project.name, ...cleared, phases, layout })}\n`
   );
 });
 
