@@ -239,7 +239,7 @@ test("F030 appends each delayed search result once", async ({ page }, testInfo) 
                       throw new Error("Original fixture temporary failure");
                     }
                     return {
-                      url: "/fixtures/search-pagination- + (index + 1) + "/",
+                      url: "/fixtures/search-pagination-" + (index + 1) + "/",
                       meta: { title: "Original result " + (index + 1) },
                       excerpt: "Original example for search pagination.",
                     };
