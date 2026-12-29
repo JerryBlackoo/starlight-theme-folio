@@ -4,9 +4,10 @@ import { activateArchive } from "../../scripts/import-archive.mjs";
 import { writePackage } from "./archive-import-fixture.mjs";
 import { homepageFixture } from "./homepage-fixture.mjs";
 
+const modes = ["available", "categories-only", "empty", "inactive"];
 const [directory, mode] = process.argv.slice(2);
-if (!directory || !["available", "categories-only", "empty", "inactive"].includes(mode)) {
-  throw new Error("Expected a fresh fixture directory and available, categories-only, empty or inactive mode");
+if (!directory || !modes.includes(mode)) {
+  throw new Error("Expected a fresh fixture directory and a known archive mode");
 }
 const root = resolve(directory);
 await fs.mkdir(root, { mode: 0o700 });

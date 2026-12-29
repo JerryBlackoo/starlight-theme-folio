@@ -8,8 +8,9 @@ import {
   capture,
 } from "../../../harness/tests/e2e/helpers.ts";
 
+const modes = ["available", "categories-only", "empty", "inactive", "unconfigured"];
 const mode = process.env.FOLIO_HOME_MODE;
-if (!mode || !["available", "categories-only", "empty", "inactive", "unconfigured"].includes(mode)) {
+if (!mode || !modes.includes(mode)) {
   throw new Error("A known original homepage fixture mode is required");
 }
 const state =
