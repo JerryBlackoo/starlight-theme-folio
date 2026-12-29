@@ -35,7 +35,7 @@ async function tabTo(page: Page, target: Locator) {
     await page.keyboard.press("Tab");
     if (await target.evaluate(link => link === document.activeElement)) return tabs;
   }
-  throw new Error("Keyboard focus did not reach the expected Home link");
+  throw new Error("Keyboard focus did not reach the expected element");
 }
 
 test("F011 opens the recent updates section directly from the Home hero by keyboard", async ({
@@ -351,7 +351,13 @@ test("F030 appends each delayed search result once", async ({ page }, testInfo) 
   await expect(links).toHaveCount(20);
   await expect(more).toBeEnabled();
 
-  await more.focus();
+  await input.click();
+  await expect(input).toBeFocused();
+  const tabsFromSearchInput = await tabTo(page, more);
+  await expect(more).toBeFocused();
+  await page.keyboard.press("Shift+Tab");
+  await expect(links.nth(19)).toBeFocused();
+  await page.keyboard.press("Tab");
   await expect(more).toBeFocused();
   await more.scrollIntoViewIfNeeded();
   await capture(more, "keyboard-before");
@@ -412,6 +418,10 @@ test("F030 appends each delayed search result once", async ({ page }, testInfo) 
 
   expect(focusAfterFinalPage).toBe("first-new-result");
   expect(finalFocusVisible).toBe(true);
+  await writeFile(
+    testInfo.outputPath(`F030-search-pagination-${testInfo.project.name}-keyboard.json`),
+    JSON.stringify({ tabsFromSearchInput, focusAfterFinalPage, finalFocusVisible }) + "\n"
+  );
 });
 
 test("F011 statistics and unavailable update dates survive palette choice and refresh", async ({
