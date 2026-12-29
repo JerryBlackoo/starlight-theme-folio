@@ -1103,8 +1103,11 @@ async function observeHomeNavigation(browser, dimensions, requestedTheme) {
     const identifyLink = link =>
       link.evaluate(element => {
         const url = new URL(element.href);
-        const safe = url.origin === location.origin && !url.search &&
-          !element.hasAttribute("download") && (!element.target || element.target === "_self");
+        const safe =
+          url.origin === location.origin &&
+          !url.search &&
+          !element.hasAttribute("download") &&
+          (!element.target || element.target === "_self");
         return safe ? { route: url.pathname, fragment: url.hash } : null;
       });
     const latestLink = await identifyLink(latest);
