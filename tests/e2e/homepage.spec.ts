@@ -86,7 +86,30 @@ test("F011 statistics and unavailable update dates survive palette choice and re
   expect(focus.outlineStyle).not.toBe("none");
   expect(focus.outlineWidth).toBeGreaterThan(0);
   await capture(page, testInfo, "F011.updates", `${mode}-archive-focused`, { fullPage: false });
-  await updateDetail(updates, "focused");
+  const focusClip = await archiveLink.evaluate(link => {
+    const box = link.getBoundingClientRect();
+    // Leave a gutter around the browser's actual outline.
+    const margin = 8;
+    const x = Math.floor(box.left - margin);
+    const y = Math.floor(box.top - margin);
+    return {
+      x,
+      y,
+      width: Math.ceil(box.right + margin) - x,
+      height: Math.ceil(box.bottom + margin) - y,
+    };
+  });
+  const viewport = page.viewportSize();
+  if (!viewport) throw Error("A fixed viewport is required for focus capture");
+  expect(focusClip.x).toBeGreaterThanOrEqual(0);
+  expect(focusClip.y).toBeGreaterThanOrEqual(0);
+  expect(focusClip.x + focusClip.width).toBeLessThanOrEqual(viewport.width);
+  expect(focusClip.y + focusClip.height).toBeLessThanOrEqual(viewport.height);
+  await page.screenshot({
+    path: testInfo.outputPath(`F011-update-${testInfo.project.name}-focused.png`),
+    clip: focusClip,
+    animations: "disabled",
+  });
 
   await page.keyboard.press("Enter");
   await expect(page).toHaveURL(url => url.pathname === "/archives/");
