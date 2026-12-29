@@ -1,7 +1,73 @@
 // Only original application fixtures on the loopback preview; no private learning records.
 import { writeFile } from "node:fs/promises";
-import type { Locator } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import { test, expect, capture, choosePalette, palette } from "./helpers";
+
+async function tabTo(page: Page, target: Locator) {
+  for (let tabs = 1; tabs <= 96; tabs++) {
+    await page.keyboard.press("Tab");
+    const focused = await target.evaluate(
+      element => document.activeElement === element && element.matches(":focus-visible")
+    );
+    if (focused) return tabs;
+  }
+  throw Error("The expected control did not receive sequential keyboard focus.");
+}
+
+test("F-011 home Study tools works with keyboard and Back", async ({ page }, info) => {
+  await page.goto("/");
+  const theme = palette(info);
+  await choosePalette(page, theme);
+  await page.reload();
+
+  const caption = page.locator(".folio-home-features > p");
+  const link = caption.getByRole("link", { name: "Open study tools", exact: true });
+  await expect(link).toHaveAttribute("href", "/fixtures/study-tools/");
+  await expect(link).not.toBeFocused();
+  await caption.scrollIntoViewIfNeeded();
+  await capture(page, info, "INTEGRATED-STUDY", "home-study-tools-before", { fullPage: false });
+
+  const tabs = await tabTo(page, link);
+  await expect(link).toBeFocused();
+  await expect(link).toBeInViewport({ ratio: 1 });
+  const focus = await link.evaluate(element => {
+    const style = getComputedStyle(element);
+    return {
+      visible: element.matches(":focus-visible"),
+      outlineStyle: style.outlineStyle,
+      outlineWidth: Number.parseFloat(style.outlineWidth),
+    };
+  });
+  expect(focus.visible).toBe(true);
+  expect(focus.outlineStyle).not.toBe("none");
+  expect(focus.outlineWidth).toBeGreaterThan(0);
+  await capture(page, info, "INTEGRATED-STUDY", "home-study-tools-focused", { fullPage: false });
+
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(url => url.pathname === "/fixtures/study-tools/");
+  const heading = page.getByRole("heading", { level: 1, name: "Study tools", exact: true });
+  await expect(heading).toBeVisible();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
+  await capture(page, info, "INTEGRATED-STUDY", "home-study-tools-destination", {
+    fullPage: false,
+  });
+
+  await page.goBack();
+  await expect(page).toHaveURL(url => url.pathname === "/" && !url.search && !url.hash);
+  await expect(page.locator("#folio-home-heading")).toBeVisible();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", theme);
+  await expect(link).toHaveAttribute("href", "/fixtures/study-tools/");
+  const returnFocus = await link.evaluate(element => {
+    if (element === document.activeElement) return "link";
+    return document.activeElement === document.body ? "body" : "other";
+  });
+  await caption.scrollIntoViewIfNeeded();
+  await capture(page, info, "INTEGRATED-STUDY", "home-study-tools-returned", { fullPage: false });
+  await writeFile(
+    info.outputPath("home-study-tools-keyboard.json"),
+    JSON.stringify({ profile: info.project.name, theme, tabs, focus, returnFocus }) + "\n"
+  );
+});
 
 test("Integrated study desk, practice, stable search and local note", async ({ page }, info) => {
   test.setTimeout(90_000);
@@ -239,17 +305,6 @@ test("F-013 category disclosure retains article links", async ({ page }, info) =
     );
   };
 
-  const tabTo = async (target: Locator) => {
-    for (let tabs = 1; tabs <= 96; tabs++) {
-      await page.keyboard.press("Tab");
-      const focused = await target.evaluate(
-        element => document.activeElement === element && element.matches(":focus-visible")
-      );
-      if (focused) return tabs;
-    }
-    throw Error("The expected control did not receive sequential keyboard focus.");
-  };
-
   await verify(false, "categories-initial");
   await expand.focus();
   await expect(expand).toBeFocused();
@@ -259,12 +314,12 @@ test("F-013 category disclosure retains article links", async ({ page }, info) =
   await verify(false, "categories-collapsed");
   await page.reload();
   await verify(false, "categories-reloaded");
-  const expandTabs = await tabTo(expand);
+  const expandTabs = await tabTo(page, expand);
   await page.keyboard.press("Enter");
   await expect(collapse).toBeEnabled();
   const readingLink = branches.locator('a[href="/fixtures/reading/"]');
   await expect(readingLink).toBeVisible();
-  const articleTabs = await tabTo(readingLink);
+  const articleTabs = await tabTo(page, readingLink);
   await writeFile(
     info.outputPath("category-disclosure-categories-keyboard.json"),
     JSON.stringify({ profile: info.project.name, expandTabs, articleTabs }) + "\n"
@@ -284,7 +339,7 @@ test("F-013 category disclosure retains article links", async ({ page }, info) =
   await expect(homeLink).toHaveAttribute("href", "/");
   await expect(homeLink).not.toBeFocused();
   await capture(page, info, "INTEGRATED-STUDY", "categories-masthead-before", { fullPage: false });
-  const titleTabs = await tabTo(homeLink);
+  const titleTabs = await tabTo(page, homeLink);
   await page.keyboard.press("Tab");
   await expect(homeLink).not.toBeFocused();
   await page.keyboard.press("Shift+Tab");
