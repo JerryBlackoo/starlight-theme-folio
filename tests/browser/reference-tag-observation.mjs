@@ -1178,7 +1178,9 @@ async function observeHomeNavigation(browser, dimensions, requestedTheme) {
         shownStats,
         latestTarget,
         categoryLinkIsLocal: Boolean(categoryLink),
-        categoryRoute: /^[a-z/-]{1,64}$/i.test(categoryLink?.route ?? "") ? categoryLink.route : null,
+        categoryRoute: /^[a-z/-]{1,64}$/i.test(categoryLink?.route ?? "")
+          ? categoryLink.route
+          : null,
         frames,
         documentReceipts,
       };
