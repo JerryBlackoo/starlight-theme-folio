@@ -1352,6 +1352,106 @@ test("F030 follows the URL on a persisted search route", async ({ page }, testIn
   });
 });
 
+test("F030 leaves pending search edits on Search", async ({ page }, testInfo) => {
+  test.skip(mode !== "available", "Original search fixture with an edit pending at departure");
+  await page.route("**/pagefind/pagefind.js", route =>
+    route.fulfill({
+      contentType: "text/javascript",
+      body: `
+        export function createInstance() {
+          return {
+            async init() {},
+            async filters() { return {}; },
+            async search() {
+              return { results: [{
+                async data() {
+                  return {
+                    url: "/",
+                    meta: { title: "Original search departure result" },
+                    excerpt: "Open the synthetic homepage from Search.",
+                  };
+                },
+              }] };
+            },
+          };
+        }
+      `,
+    })
+  );
+  await page.goto("/search/");
+  await choosePalette(page, palette(testInfo));
+  const root = page.locator("#folio-search-root");
+  const input = page.locator("#folio-search-input");
+  const result = page.getByRole("link", { name: "Original search departure result" });
+  const committed = "submitted fixture query";
+  const edit = "unsubmitted fixture edit";
+  const snapshot = () =>
+    page.evaluate(() => ({
+      query: new URLSearchParams(location.search).get("q"),
+      saved: sessionStorage.getItem("folio-search-back"),
+    }));
+  const screenshot = async (phase: string) => {
+    const viewport = page.viewportSize();
+    if (!viewport) throw new Error("Search fixture viewport is unavailable");
+    await page.screenshot({
+      path: testInfo.outputPath(`F030-search-departure-${testInfo.project.name}-${phase}.png`),
+      clip: { x: 0, y: 0, width: viewport.width, height: Math.min(620, viewport.height) },
+      animations: "disabled",
+    });
+  };
+
+  await input.fill(committed);
+  await input.press("Enter");
+  await expect(result).toBeVisible();
+  const before = await snapshot();
+  expect(before.query).toBe(committed);
+  await root.evaluate(element => {
+    const originalSetTimeout = window.setTimeout;
+    window.setTimeout = (handler, delay, ...args) => {
+      if (delay !== 220 || typeof handler !== "function") {
+        return originalSetTimeout(handler, delay, ...args);
+      }
+      window.setTimeout = originalSetTimeout;
+      const handle = originalSetTimeout(handler, 30_000, ...args);
+      element.setAttribute("data-folio-fixture-edit-queued", "true");
+      document.addEventListener(
+        "folio-fixture-release-search-edit",
+        () => {
+          clearTimeout(handle);
+          document.documentElement.dataset.folioFixtureEditReleased = "true";
+          handler(...args);
+        },
+        { once: true }
+      );
+      return handle;
+    };
+  });
+  await input.fill(edit);
+  await expect(root).toHaveAttribute("data-folio-fixture-edit-queued", "true");
+  expect(await snapshot()).toEqual(before);
+  await screenshot("queued");
+
+  await result.click();
+  await expect(page).toHaveURL(url => url.pathname === "/");
+  await expect(root).toHaveCount(0);
+  await page.evaluate(() => {
+    document.dispatchEvent(new Event("folio-fixture-release-search-edit"));
+  });
+  await expect(page.locator("html")).toHaveAttribute("data-folio-fixture-edit-released", "true");
+  const landed = await snapshot();
+  await screenshot("landed");
+
+  await page.goBack();
+  await expect(input).toHaveValue(committed);
+  await expect(result).toBeVisible();
+  await screenshot("back");
+  const returned = await snapshot();
+  const receipt = { profile: testInfo.project.name, before, landed, returned };
+  process.stdout.write(`F030_SEARCH_DEPARTURE ${JSON.stringify(receipt)}\n`);
+  expect(returned).toEqual(before);
+  expect(landed).toEqual({ query: edit, saved: "/?q=unsubmitted+fixture+edit" });
+});
+
 test("F030 keeps browser history state when a query changes", async ({ page }, testInfo) => {
   test.skip(mode !== "available", "Original search fixture with browser history state");
   await page.route("**/pagefind/pagefind.js", route =>
