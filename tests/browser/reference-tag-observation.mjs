@@ -186,7 +186,7 @@ function publicSearchOrderModule(originalUrl) {
     import * as original from ${JSON.stringify(originalUrl)};
     export * from ${JSON.stringify(originalUrl)};
     const terms = ${JSON.stringify(searchOrderQueries)};
-    const trace = { instanceCalls: 0, started: [], ready: [], finished: [] };
+    const trace = { instanceCalls: 0, calls: [], started: [], ready: [], finished: [] };
     const released = new Set();
     const pending = new Map();
     const publish = () => {
@@ -199,12 +199,17 @@ function publicSearchOrderModule(originalUrl) {
       for (const resume of pending.get(event.detail) ?? []) resume();
       pending.delete(event.detail);
     });
-    async function heldSearch(search, term, args) {
+    async function heldSearch(method, search, term, args) {
       const index = terms.indexOf(term);
+      if (trace.calls.length < 8) {
+        trace.calls.push({ method, query: index < 0 ? "other" : index });
+        publish();
+      }
       if (index < 0 || trace.started.length >= 6) return search(term, ...args);
       trace.started.push(index);
       publish();
       const result = await search(term, ...args);
+      if (!Array.isArray(result?.results)) return result;
       trace.ready.push(index);
       publish();
       if (!released.has(index)) {
@@ -218,21 +223,27 @@ function publicSearchOrderModule(originalUrl) {
       publish();
       return result;
     }
-    export async function createInstance(...args) {
+    export function createInstance(...args) {
       trace.instanceCalls++;
       publish();
-      const instance = await original.createInstance(...args);
+      const instance = original.createInstance(...args);
       return new Proxy(instance, {
         get(target, key) {
           const value = Reflect.get(target, key, target);
           if (typeof value !== "function") return value;
           const method = value.bind(target);
-          return key === "search" ? (term, ...args) => heldSearch(method, term, args) : method;
+          if (key === "search" || key === "debouncedSearch") {
+            return (term, ...args) => heldSearch(key, method, term, args);
+          }
+          return method;
         },
       });
     }
     export function search(term, ...args) {
-      return heldSearch(original.search, term, args);
+      return heldSearch("search", original.search, term, args);
+    }
+    export function debouncedSearch(term, ...args) {
+      return heldSearch("debouncedSearch", original.debouncedSearch, term, args);
     }
   `;
 }
@@ -1326,6 +1337,7 @@ async function observePublicSearchOrder(page, frames, assets) {
       return {
         moduleLoaded: Number.isInteger(value.instanceCalls),
         instanceCalls: value.instanceCalls ?? 0,
+        calls: Array.isArray(value.calls) ? value.calls.slice(0, 8) : [],
         started: phase("started"),
         ready: phase("ready"),
         finished: phase("finished"),
@@ -1338,8 +1350,8 @@ async function observePublicSearchOrder(page, frames, assets) {
     step = "submit_older_query";
     await input.fill(searchOrderQueries[0]);
     await input.press("Enter");
-    step = "wait_for_older_start";
-    await waitForPhase("started", 0);
+    step = "wait_for_older_response";
+    await waitForPhase("ready", 0);
     step = "submit_newer_query";
     await input.fill(selected);
     await input.press("Enter");
@@ -1351,8 +1363,6 @@ async function observePublicSearchOrder(page, frames, assets) {
     const before = await inspect();
     frames.push(await capture(page, "search_order_newer"));
 
-    step = "wait_for_older_response";
-    await waitForPhase("ready", 0);
     await release(0);
     step = "wait_for_older_delivery";
     await waitForPhase("finished", 0);
