@@ -1251,10 +1251,60 @@ async function observeHomeNavigation(browser, dimensions, requestedTheme) {
           .locator(`:is(${allowedResult}):not([download]):is(:not([target]), [target="_self"])`)
           .filter({ visible: true })
           .first();
-        await input.fill(searchHistoryQuery);
-        await input.press("Enter");
-        await target.waitFor();
+        const indexRequests = { responses: 0, failed: 0 };
+        const isSearchAsset = request => {
+          const url = new URL(request.url());
+          return url.origin === home.origin && url.pathname.includes("/pagefind/");
+        };
+        page.on("response", response => {
+          if (!isSearchAsset(response.request())) return;
+          indexRequests.responses++;
+          if (response.status() >= 400) indexRequests.failed++;
+        });
+        page.on("requestfailed", request => {
+          if (isSearchAsset(request)) indexRequests.failed++;
+        });
+
+        const attempts = [];
+        for (const entry of ["shortcut", "direct"]) {
+          try {
+            if (entry === "direct") {
+              step = "reopen_public_search_document";
+              await page.goto(new URL("/search/", home).href, {
+                waitUntil: "domcontentloaded",
+                timeout: 12000,
+              });
+            }
+            step = "submit_public_history_query";
+            await input.fill(searchHistoryQuery);
+            await input.press("Enter");
+            step = "wait_for_public_history_result";
+            await target.waitFor({ timeout: 12000 });
+            attempts.push({ entry, status: "result_visible", indexRequests: { ...indexRequests } });
+            break;
+          } catch (error) {
+            if (error.name !== "TimeoutError") throw error;
+            const urlMatchesQuery = new URL(page.url()).searchParams.get("q") === searchHistoryQuery;
+            attempts.push({
+              entry,
+              status: step,
+              urlMatchesQuery,
+              indexRequests: { ...indexRequests },
+            });
+          }
+        }
         const beforeMatchesQuery = new URL(page.url()).searchParams.get("q") === searchHistoryQuery;
+        if (attempts.at(-1).status !== "result_visible") {
+          return {
+            status: "incomplete",
+            step,
+            dimensions,
+            requestedTheme,
+            attempts,
+            frames,
+            documentReceipts,
+          };
+        }
         frames.push(await capture(page, "search_history_results"));
 
         step = "open_public_history_result";
@@ -1285,6 +1335,7 @@ async function observeHomeNavigation(browser, dimensions, requestedTheme) {
         return {
           status: "observed",
           beforeMatchesQuery,
+          attempts,
           after,
           dimensions,
           requestedTheme,
