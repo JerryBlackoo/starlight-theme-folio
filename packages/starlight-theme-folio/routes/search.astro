@@ -149,8 +149,24 @@ const categoryTree = folioConfig.categories
     return url.replace(/\/+$/, "") || "/";
   }
 
-  async function getInstance(root: HTMLElement): Promise<PagefindInstance> {
+  let pendingInstance: { lang: string; ready: Promise<PagefindInstance> } | undefined;
+
+  function getInstance(root: HTMLElement): Promise<PagefindInstance> {
     const lang = root.dataset.lang || document.documentElement.lang || "en";
+    if (pendingInstance?.lang === lang) return pendingInstance.ready;
+
+    const previous: Promise<unknown> = pendingInstance?.ready ?? Promise.resolve();
+    // Reuse initialization for a locale and let locale changes finish in order.
+    const ready = previous.catch(() => undefined).then(() => initializeInstance(root, lang));
+    pendingInstance = { lang, ready };
+    const clear = () => {
+      if (pendingInstance?.ready === ready) pendingInstance = undefined;
+    };
+    void ready.then(clear, clear);
+    return ready;
+  }
+
+  async function initializeInstance(root: HTMLElement, lang: string): Promise<PagefindInstance> {
     if (state.inst && state.instLang === lang) return state.inst;
 
     if (state.inst) {
