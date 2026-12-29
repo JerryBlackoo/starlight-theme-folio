@@ -1273,26 +1273,61 @@ async function observeHomeNavigation(browser, dimensions, requestedTheme) {
             documentReceipts,
           };
         }
-        const readPaths = () =>
-          results.evaluateAll(links => links.map(link => new URL(link.href).pathname));
-        const summarize = paths => ({ count: paths.length, unique: new Set(paths).size });
-        const initialPaths = await readPaths();
-        const before = summarize(initialPaths);
+        const readResults = () =>
+          results.evaluateAll(links => {
+            const post = link => {
+              const url = new URL(link.href);
+              return url.origin === location.origin && url.pathname.startsWith("/posts/")
+                ? url.pathname
+                : null;
+            };
+            const anchors = links.filter(link => post(link));
+            const paths = anchors.map(post);
+            for (
+              let item = anchors[0]?.parentElement;
+              item?.parentElement;
+              item = item.parentElement
+            ) {
+              const entries = Array.from(item.parentElement.children)
+                .map(element => ({
+                  tag: element.tagName,
+                  paths: anchors.filter(link => element.contains(link)).map(post),
+                }))
+                .filter(entry => entry.paths.length > 0);
+              if (
+                entries.length > 1 &&
+                entries.reduce((sum, entry) => sum + entry.paths.length, 0) === anchors.length &&
+                entries.every(
+                  entry => entry.tag === item.tagName && new Set(entry.paths).size === 1
+                )
+              ) {
+                return { paths, primaryPaths: entries.map(entry => entry.paths[0]) };
+              }
+            }
+            return { paths, primaryPaths: null };
+          });
+        const summarize = paths => paths && { count: paths.length, unique: new Set(paths).size };
+        const initial = await readResults();
+        const before = summarize(initial.primaryPaths);
         frames.push(await capture(page, "search_pagination_before"));
 
         step = "load_more_public_search_results";
-        await more.click();
-        await results.nth(before.count).waitFor();
-        const loadedPaths = await readPaths();
-        const after = summarize(loadedPaths);
-        const orderPreserved = initialPaths.every((path, index) => loadedPaths[index] === path);
+        await more.filter({ visible: true }).click();
+        await results.nth(initial.paths.length).waitFor();
+        const loaded = await readResults();
+        const after = summarize(loaded.primaryPaths);
+        const orderPreserved = Boolean(
+          initial.primaryPaths?.every((path, index) => loaded.primaryPaths?.[index] === path)
+        );
+        const rawLinks = { before: summarize(initial.paths), after: summarize(loaded.paths) };
         frames.push(await capture(page, "search_pagination_after"));
         return {
-          status: orderPreserved ? "observed" : "order_unverified",
+          status: orderPreserved ? "observed" : "primary_results_unverified",
           dimensions,
           requestedTheme,
           before,
           after,
+          rawLinks,
           orderPreserved,
           frames,
           documentReceipts,

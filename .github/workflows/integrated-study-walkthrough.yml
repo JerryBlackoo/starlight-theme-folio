@@ -358,7 +358,14 @@ jobs:
                 item.documentReceipts.every(receipt => ["/", "/search", "/search/"].includes(receipt.route));
               const paginationVerified = Number.isInteger(item.before?.count) && item.before.count > 0 &&
                 Number.isInteger(item.after?.count) && item.after.count > item.before.count &&
-                item.before.unique === item.before.count && item.after.unique === item.after.count;
+                item.before.unique === item.before.count && item.after.unique === item.after.count &&
+                item.orderPreserved === true &&
+                Number.isInteger(item.rawLinks?.before?.count) &&
+                Number.isInteger(item.rawLinks?.after?.count) &&
+                item.rawLinks.before.count >= item.before.count &&
+                item.rawLinks.after.count > item.rawLinks.before.count &&
+                item.rawLinks.before.unique === item.before.count &&
+                item.rawLinks.after.unique === item.after.count;
               const interactionVerified = searchPagination ? paginationVerified
                 : searchShortcut ? shortcutVerified : categoryCards
                 ? counts(item.before) && counts(item.after) && item.response === true && keyboardVerified
