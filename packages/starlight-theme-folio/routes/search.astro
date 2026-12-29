@@ -276,11 +276,20 @@ const categoryTree = folioConfig.categories
       frag.appendChild(li);
     }
 
+    const renderedCount = state.shown + loaded.length;
+    const reachedEnd = renderedCount >= state.results.length;
+    // The focused pagination button leaves the tab order on the final page.
+    const focusTarget =
+      reachedEnd && root.ownerDocument.activeElement === more
+        ? frag.querySelector<HTMLAnchorElement>(".folio-search-result-link")
+        : null;
+
     list.appendChild(frag);
-    state.shown += loaded.length;
-    more.hidden = state.shown >= state.results.length;
+    state.shown = renderedCount;
+    more.hidden = reachedEnd;
     const status = root.querySelector("#folio-search-status");
     if (status) status.textContent = resultSummary(root);
+    focusTarget?.focus();
   }
 
   async function runSearch(root: HTMLElement, term: string): Promise<void> {
