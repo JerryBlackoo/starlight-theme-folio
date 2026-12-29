@@ -653,7 +653,10 @@ test("F030 searches only the committed IME input", async ({ page }, testInfo) =>
   const receipt = { profile: testInfo.project.name, composing, committed, events };
   process.stdout.write(`F030_SEARCH_IME ${JSON.stringify(receipt)}\n`);
   expect(events).toContainEqual({ type: "compositionstart", trusted: true, composing: null });
-  expect(events).toContainEqual({ type: "input", trusted: true, composing: false });
+  expect(events).toContainEqual({ type: "input", trusted: true, composing: true });
+  expect(events).toEqual(
+    expect.arrayContaining([expect.objectContaining({ type: "compositionend" })])
+  );
   expect(composing).toEqual({ query: null, calls: [] });
   expect(committed).toEqual({ query: "中文", calls: ["中文"] });
 });

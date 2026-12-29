@@ -585,30 +585,48 @@ const categoryTree = folioConfig.categories
     if (!form || !input || !clear || !more) return;
 
     let timer: ReturnType<typeof setTimeout> | undefined;
+    let composing = false;
+    const cancelSearch = () => {
+      if (timer !== undefined) clearTimeout(timer);
+      timer = undefined;
+    };
     const schedule = () => {
-      if (timer) clearTimeout(timer);
+      cancelSearch();
       timer = setTimeout(() => {
+        timer = undefined;
         void runSearch(root, input.value);
       }, DEBOUNCE_MS);
     };
 
-    input.addEventListener("input", schedule);
+    input.addEventListener("compositionstart", () => {
+      composing = true;
+      cancelSearch();
+    });
+    input.addEventListener("compositionend", () => {
+      composing = false;
+      schedule();
+    });
+    input.addEventListener("input", event => {
+      if (event instanceof InputEvent) composing = event.isComposing;
+      if (!composing) schedule();
+    });
     form.addEventListener("submit", e => {
       e.preventDefault();
-      if (timer) clearTimeout(timer);
+      if (composing) return;
+      cancelSearch();
       void runSearch(root, input.value);
     });
 
     const resetInput = () => {
       input.value = "";
       input.focus();
-      if (timer) clearTimeout(timer);
+      cancelSearch();
       void runSearch(root, "");
     };
 
     clear.addEventListener("click", resetInput);
     input.addEventListener("keydown", e => {
-      if (e.key === "Escape") {
+      if (e.key === "Escape" && !composing && !e.isComposing) {
         e.preventDefault();
         resetInput();
       }
