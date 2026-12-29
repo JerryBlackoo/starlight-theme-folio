@@ -114,6 +114,7 @@ jobs:
             keyboard-home-updates-archive) scenario=(home-updates-archive) ;;
             keyboard-home-updates-jump) scenario=(home-updates-jump) ;;
             keyboard-search-shortcut) scenario=(search-shortcut) ;;
+            search-pagination) scenario=(search-pagination) ;;
             pointer-home-category-cards) scenario=(home-category-cards) ;;
             keyboard-home-category-cards) scenario=(home-category-cards-keyboard) ;;
             keyboard-category) scenario=(category) ;;
@@ -265,9 +266,12 @@ jobs:
           const updatesJump = fs.existsSync(updatesJumpObservation);
           const searchShortcutObservation = path.join(out, "reference-search-shortcut-observation.json");
           const searchShortcut = fs.existsSync(searchShortcutObservation);
+          const searchPaginationObservation = path.join(out, "reference-search-pagination-observation.json");
+          const searchPagination = fs.existsSync(searchPaginationObservation);
           const categoryCardsObservation = path.join(out, "reference-home-category-cards-observation.json");
           const categoryCards = fs.existsSync(categoryCardsObservation);
-          const homeObservation = searchShortcut ? searchShortcutObservation
+          const homeObservation = searchPagination ? searchPaginationObservation
+            : searchShortcut ? searchShortcutObservation
             : categoryCards ? categoryCardsObservation
             : updatesJump ? updatesJumpObservation
               : updatesArchive ? updatesArchiveObservation
@@ -282,7 +286,11 @@ jobs:
               throw Error("Home observation does not match its exact input");
             }
             const keyboardCards = categoryCards && reference.categoryCardActivation === "keyboard";
-            const phases = new Map(searchShortcut ? [
+            const phases = new Map(searchPagination ? [
+              ["search_shortcut_home", "/"],
+              ["search_pagination_before", "/search/"],
+              ["search_pagination_after", "/search/"],
+            ] : searchShortcut ? [
               ["search_shortcut_home", "/"],
               ["search_shortcut_arrived", "/search/"],
             ] : categoryCards ? [
@@ -318,7 +326,8 @@ jobs:
                 const expectedRoute = frame.phase === "home_category_open" && item.categoryTarget === "home_anchor"
                   ? "/"
                   : phases.get(frame.phase);
-                const actualRoute = searchShortcut && frame.route === "/search" ? "/search/" : frame.route;
+                const actualRoute = (searchShortcut || searchPagination) && frame.route === "/search"
+                  ? "/search/" : frame.route;
                 if (seen.has(frame.phase) || expectedRoute !== actualRoute ||
                     frame.frame?.width !== width || frame.frame?.height !== height ||
                     !/^[0-9a-f]{64}$/.test(frame.frame?.sha256)) {
@@ -347,14 +356,19 @@ jobs:
                 item.documentReceipts.every(receipt => receipt.route === "/");
               const shortcutVerified = ["search", "body", "other"].includes(item.result?.activeRegion) &&
                 item.documentReceipts.every(receipt => ["/", "/search", "/search/"].includes(receipt.route));
-              const interactionVerified = searchShortcut ? shortcutVerified : categoryCards
+              const paginationVerified = Number.isInteger(item.before?.count) && item.before.count > 0 &&
+                Number.isInteger(item.after?.count) && item.after.count > item.before.count &&
+                item.before.unique === item.before.count && item.after.unique === item.after.count;
+              const interactionVerified = searchPagination ? paginationVerified
+                : searchShortcut ? shortcutVerified : categoryCards
                 ? counts(item.before) && counts(item.after) && item.response === true && keyboardVerified
                 : updatesJump ? jumpVerified
                   : updatesArchive
                     ? typeof item.returnedToLatest === "boolean" && typeof item.inLatestSection === "boolean"
                     : Number.isInteger(item.categoryTabs) && item.categoryFocus?.focusVisible === true &&
                       ["home_anchor", "category_index"].includes(item.categoryTarget);
-              const inViewport = searchShortcut ? item.result?.inViewport
+              const inViewport = searchPagination ? paginationVerified
+                : searchShortcut ? item.result?.inViewport
                 : categoryCards ? item.visible : item.latestTarget?.inViewport;
               if (item.status === "observed" && (seen.size !== phases.size ||
                   inViewport !== true || !interactionVerified ||
@@ -586,6 +600,7 @@ jobs:
             ${{ env.INTEGRATION_REPORT }}/reference-home-updates-archive-observation.json
             ${{ env.INTEGRATION_REPORT }}/reference-home-updates-jump-observation.json
             ${{ env.INTEGRATION_REPORT }}/reference-search-shortcut-observation.json
+            ${{ env.INTEGRATION_REPORT }}/reference-search-pagination-observation.json
             ${{ env.INTEGRATION_REPORT }}/reference-home-category-cards-observation.json
             ${{ env.INTEGRATION_REPORT }}/tests/*/INTEGRATED-STUDY-*.png
             ${{ env.INTEGRATION_REPORT }}/tests/*/INTEGRATED-STUDY-*.json

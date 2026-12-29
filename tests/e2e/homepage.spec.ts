@@ -201,6 +201,114 @@ test("F030 keyboard search shortcut focuses the input and keeps the current quer
   await expect(page.locator("[data-folio-total]")).toHaveText(values);
 });
 
+test("F030 appends each delayed search result once", async ({ page }, testInfo) => {
+  test.skip(mode !== "available", "One original archive fixture with a delayed search index");
+  let finishBatch = () => {};
+  const batch = new Promise<void>(resolve => {
+    finishBatch = resolve;
+  });
+  let seeRequest = () => {};
+  const requested = new Promise<void>(resolve => {
+    seeRequest = resolve;
+  });
+  await page.route("**/folio-fixture-pagination-release", async route => {
+    seeRequest();
+    await batch;
+    await route.fulfill({ status: 204 });
+  });
+  await page.route("**/pagefind/pagefind.js", route =>
+    route.fulfill({
+      contentType: "text/javascript",
+      body: `
+        let pending;
+        export function createInstance() {
+          return {
+            async init() {},
+            async filters() { return {}; },
+            async search() {
+              return {
+                results: Array.from({ length: 26 }, (_, index) => ({
+                  async data() {
+                    if (index >= 10 && index < 20) {
+                      pending ??= fetch("/folio-fixture-pagination-release");
+                      await pending;
+                    }
+                    return {
+                      url: "/fixtures/search-pagination-" + (index + 1) + "/",
+                      meta: { title: "Original result " + (index + 1) },
+                      excerpt: "Original example for search pagination.",
+                    };
+                  },
+                })),
+              };
+            },
+          };
+        }
+      `,
+    })
+  );
+
+  await page.goto("/search/");
+  await choosePalette(page, palette(testInfo));
+  await expect(page.locator("html")).toHaveAttribute("data-theme", palette(testInfo));
+  const input = page.locator("#folio-search-input");
+  const links = page.locator("#folio-search-results .folio-search-result-link");
+  const more = page.locator("#folio-search-more");
+  await input.fill("pagination fixture");
+  await input.press("Enter");
+  await expect(links).toHaveCount(10);
+  await expect(more).toBeVisible();
+
+  const capture = async (target: Locator, phase: string) => {
+    const bounds = await target.boundingBox();
+    const viewport = page.viewportSize();
+    if (!bounds || !viewport) throw new Error("Search fixture viewport is unavailable");
+    const y = Math.max(0, Math.floor(bounds.y - 70));
+    const bottom = Math.min(viewport.height, Math.ceil(bounds.y + bounds.height + 120));
+    expect(bottom).toBeGreaterThan(y);
+    await page.screenshot({
+      path: testInfo.outputPath(`F030-search-pagination-${testInfo.project.name}-${phase}.png`),
+      clip: { x: 0, y, width: viewport.width, height: bottom - y },
+      animations: "disabled",
+    });
+  };
+
+  await more.scrollIntoViewIfNeeded();
+  await capture(more, "before");
+  const box = await more.boundingBox();
+  if (!box) throw new Error("Load more is missing from the fixture");
+  try {
+    await page.mouse.dblclick(box.x + box.width / 2, box.y + box.height / 2);
+    await requested;
+    await capture(more, "pending");
+  } finally {
+    finishBatch();
+  }
+
+  await expect.poll(() => links.count()).toBeGreaterThan(10);
+  await page.evaluate(async () => {
+    await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
+    await new Promise<void>(resolve => requestAnimationFrame(() => resolve()));
+  });
+  try {
+    await expect(links).toHaveCount(20, { timeout: 5000 });
+    const destinations = await links.evaluateAll(items => items.map(e => e.getAttribute("href")));
+    expect(new Set(destinations).size).toBe(20);
+  } finally {
+    const lastRequested = links.nth(19);
+    await lastRequested.evaluate(link =>
+      link.scrollIntoView({ block: "center", behavior: "instant" })
+    );
+    await capture(lastRequested, "settled");
+  }
+
+  await more.click();
+  await expect(links).toHaveCount(26);
+  await expect(more).toBeHidden();
+  const destinations = await links.evaluateAll(items => items.map(e => e.getAttribute("href")));
+  expect(new Set(destinations).size).toBe(26);
+});
+
 test("F011 statistics and unavailable update dates survive palette choice and refresh", async ({
   page,
 }, testInfo) => {

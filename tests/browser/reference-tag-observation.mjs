@@ -32,8 +32,10 @@ const homeCardsKeyboard = process.argv[2] === "home-category-cards-keyboard";
 const observeHomeCards = process.argv[2] === "home-category-cards" || homeCardsKeyboard;
 const homeNavigation = process.argv[2] === "home-navigation";
 const searchShortcut = process.argv[2] === "search-shortcut";
+const searchPagination = process.argv[2] === "search-pagination";
+const observeSearch = searchShortcut || searchPagination;
 const observeHome =
-  homeNavigation || observeHomeArchive || observeHomeCards || homeUpdatesKeyboard || searchShortcut;
+  homeNavigation || observeHomeArchive || observeHomeCards || homeUpdatesKeyboard || observeSearch;
 const categoryMastheadDark = process.argv[2] === "category-masthead-dark";
 const categoryDark = process.argv[2] === "category-dark" || categoryMastheadDark;
 const deepDark = process.argv[2] === "category-deep-dark";
@@ -63,7 +65,7 @@ const canonicalDestinations = new Map([
   [indexAlias.href, index.href],
   [categoriesHomeAlias.href, categoriesHome.href],
   [archiveAlias.href, archive.href],
-  ...(searchShortcut ? [[new URL("/search", home).href, new URL("/search/", home).href]] : []),
+  ...(observeSearch ? [[new URL("/search", home).href, new URL("/search/", home).href]] : []),
   [articleAlias.href, article.href],
   [graduateAlias.href, graduate.href],
   [mindmapCategoryAlias.href, mindmapCategory.href],
@@ -92,7 +94,7 @@ const documentPaths = new Set(
       ? [mindmapCategory.pathname, mindmapCategoryAlias.pathname, organizationCategory.pathname]
       : null,
     observePosts ? [posts.pathname, graduate.pathname, graduateAlias.pathname] : null,
-    searchShortcut ? [home.pathname, ...searchPagePaths] : null,
+    observeSearch ? [home.pathname, ...searchPagePaths] : null,
     homeUpdatesKeyboard ? [home.pathname] : null,
     observeHomeArchive ? [home.pathname, archive.pathname, archiveAlias.pathname] : null,
     observeHomeCards ? [home.pathname, graduate.pathname, graduateAlias.pathname] : null,
@@ -1217,7 +1219,7 @@ async function observeHomeNavigation(browser, dimensions, requestedTheme) {
       return { ...receipt, dimensions, requestedTheme, frames, documentReceipts };
     }
 
-    if (searchShortcut) {
+    if (observeSearch) {
       step = "open_search_with_shortcut";
       frames.push(await capture(page, "search_shortcut_home"));
       await page.keyboard.press("Control+k");
@@ -1226,6 +1228,41 @@ async function observeHomeNavigation(browser, dimensions, requestedTheme) {
       );
       const input = main.locator('input:is([type="search"], [name="q"])').filter({ visible: true });
       await input.waitFor();
+      if (searchPagination) {
+        step = "open_first_search_page";
+        const results = main.locator("#folio-search-results .folio-search-result-link");
+        const more = main.locator("#folio-search-more");
+        await input.fill("计算机");
+        await input.press("Enter");
+        await more.waitFor();
+        const countLinks = () =>
+          results.evaluateAll(links => ({
+            count: links.length,
+            unique: new Set(links.map(link => link.getAttribute("href"))).size,
+          }));
+        const before = await countLinks();
+        frames.push(await capture(page, "search_pagination_before"));
+
+        step = "load_more_public_search_results";
+        await more.click();
+        await page.waitForFunction(
+          count =>
+            document.querySelectorAll("#folio-search-results .folio-search-result-link").length >
+            count,
+          before.count
+        );
+        const after = await countLinks();
+        frames.push(await capture(page, "search_pagination_after"));
+        return {
+          status: "observed",
+          dimensions,
+          requestedTheme,
+          before,
+          after,
+          frames,
+          documentReceipts,
+        };
+      }
       const result = await input.evaluate(node => {
         const active = document.activeElement;
         const box = node.getBoundingClientRect();
@@ -1956,6 +1993,7 @@ const surfaces = [
   { enabled: observeCategory, name: "category", source: computerCategory },
   { enabled: observeCategoryDeep, name: "category-deep", source: organizationCategory },
   { enabled: observePosts, name: "posts", source: posts },
+  { enabled: searchPagination, name: "search-pagination", source: home },
   { enabled: searchShortcut, name: "search-shortcut", source: home },
   { enabled: homeUpdatesKeyboard, name: "home-updates-jump", source: home },
   { enabled: observeHomeArchive, name: "home-updates-archive", source: home },
