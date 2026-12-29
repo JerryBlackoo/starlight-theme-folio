@@ -8,22 +8,34 @@ const state = homepageDisplayState(view);
 const categories = available ? view.categories : [];
 const categoriesById = new Map(categories.map(category => [category.id, category]));
 const roots = categories.filter(category => category.parentId === null);
-const heading =
-  state === "available"
-    ? "A clear view of your study library"
-    : state === "empty"
-      ? "Your document collection is empty"
-      : state === "no-active-archive"
-        ? "No archive is active yet"
-        : "Your study desk is ready";
-const introduction =
-  state === "available"
-    ? "Explore the registered collection, then choose where to study next."
-    : state === "empty"
-      ? "This active archive has no registered documents, categories, occurrences or questions. Your original study samples are still available."
-      : state === "no-active-archive"
-        ? "A library store is connected, but no archive has been activated. Browse the original samples while you prepare your collection."
-        : "No library is connected to this site build. Start with an original reading sample; your archive totals will appear here when one is connected.";
+const homeCopy = {
+  available: {
+    heading: "A clear view of your study library",
+    introduction: "Explore the registered collection, then choose where to study next.",
+  },
+  "categories-only": {
+    heading: "Your categories are ready",
+    introduction:
+      "Your archive has no documents yet. Browse its categories or open the reading sample.",
+  },
+  empty: {
+    heading: "Your document collection is empty",
+    introduction:
+      "This active archive has no registered documents, categories, occurrences or questions. Your original study samples are still available.",
+  },
+  "no-active-archive": {
+    heading: "No archive is active yet",
+    introduction:
+      "A library store is connected, but no archive has been activated. Browse the original samples while you prepare your collection.",
+  },
+  "not-configured": {
+    heading: "Your study desk is ready",
+    introduction:
+      "No library is connected to this site build. Start with an original reading sample; your archive totals will appear here when one is connected.",
+  },
+};
+const categoriesOnly = available && view.totals.documents === 0 && view.totals.categories > 0;
+const { heading, introduction } = homeCopy[categoriesOnly ? "categories-only" : state];
 ---
 
 <div class="folio-home not-content" data-folio-home-state={state} data-pagefind-ignore>
@@ -697,6 +709,7 @@ const introduction =
 
   .folio-home-updates > a {
     justify-self: start;
+    scroll-margin-block: 1rem;
   }
 
   .folio-home-primary {
