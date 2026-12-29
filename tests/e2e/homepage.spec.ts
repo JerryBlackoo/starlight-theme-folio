@@ -227,6 +227,8 @@ test("F030 appends each delayed search result once", async ({ page }, testInfo) 
     });
     return release;
   };
+  const initializationPath = "**/folio-fixture-search-init";
+  const finishInitialization = await hold(initializationPath);
   const staleRequestPath = "**/folio-fixture-pagination-stale";
   const replacementRequestPath = "**/folio-fixture-pagination-replacement";
   const replacementFinalPath = "**/folio-fixture-pagination-replacement-final";
@@ -238,16 +240,28 @@ test("F030 appends each delayed search result once", async ({ page }, testInfo) 
     route.fulfill({
       contentType: "text/javascript",
       body: `
+        let initialization;
+        let instanceCount = 0;
         let pending;
         let stalePending;
         let replacementPending;
         let replacementFinalPending;
         let failLastPage = true;
         export function createInstance() {
+          const id = String(++instanceCount);
+          const root = document.documentElement;
+          root.dataset.folioFixtureSearchInstances = id;
           return {
-            async init() {},
-            async filters() { return {}; },
+            async init() {
+              initialization ??= fetch("/folio-fixture-search-init");
+              await initialization;
+            },
+            async filters() {
+              root.dataset.folioFixtureFilterInstance = id;
+              return {};
+            },
             async search(term) {
+              root.dataset.folioFixtureQueryInstance = id;
               const stale = term === "stale fixture";
               const replacement = term === "replacement fixture";
               return {
@@ -292,16 +306,10 @@ test("F030 appends each delayed search result once", async ({ page }, testInfo) 
     })
   );
 
-  await page.goto("/search/");
-  await choosePalette(page, palette(testInfo));
-  await expect(page.locator("html")).toHaveAttribute("data-theme", palette(testInfo));
+  const root = page.locator("html");
   const input = page.locator("#folio-search-input");
   const links = page.locator("#folio-search-results .folio-search-result-link");
   const more = page.locator("#folio-search-more");
-  await input.fill("pagination fixture");
-  await input.press("Enter");
-  await expect(links).toHaveCount(10);
-  await expect(more).toBeVisible();
 
   const capture = async (target: Locator, phase: string) => {
     const bounds = await target.boundingBox();
@@ -316,6 +324,23 @@ test("F030 appends each delayed search result once", async ({ page }, testInfo) 
       animations: "disabled",
     });
   };
+
+  const initialization = page.waitForRequest(initializationPath);
+  try {
+    await page.goto("/search/");
+    await initialization;
+    await choosePalette(page, palette(testInfo));
+    await expect(root).toHaveAttribute("data-theme", palette(testInfo));
+    await input.fill("pagination fixture");
+    await input.press("Enter");
+    await expect(page).toHaveURL(url => url.searchParams.get("q") === "pagination fixture");
+    await expect(links).toHaveCount(0);
+    await capture(input, "initializing");
+  } finally {
+    finishInitialization();
+  }
+  await expect(links).toHaveCount(10);
+  await expect(more).toBeVisible();
 
   await more.scrollIntoViewIfNeeded();
   await capture(more, "before");
@@ -474,6 +499,17 @@ test("F030 appends each delayed search result once", async ({ page }, testInfo) 
     testInfo.outputPath(`F030-search-pagination-${testInfo.project.name}-keyboard.json`),
     `${keyboardReceipt}\n`
   );
+
+  const initializationReceipt = JSON.stringify({
+    profile: testInfo.project.name,
+    instances: await root.getAttribute("data-folio-fixture-search-instances"),
+    filters: await root.getAttribute("data-folio-fixture-filter-instance"),
+    search: await root.getAttribute("data-folio-fixture-query-instance"),
+  });
+  process.stdout.write(`F030_SEARCH_INITIALIZATION ${initializationReceipt}\n`);
+  await expect(root).toHaveAttribute("data-folio-fixture-search-instances", "1");
+  await expect(root).toHaveAttribute("data-folio-fixture-filter-instance", "1");
+  await expect(root).toHaveAttribute("data-folio-fixture-query-instance", "1");
 });
 
 test("F030 applies a category to the latest search input", async ({ page }, testInfo) => {
