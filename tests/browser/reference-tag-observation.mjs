@@ -163,47 +163,6 @@ async function capture(page, phase, selectedUrls = allowedDetails) {
   };
 }
 
-async function capturePublicPaginationControl(button, pageWidth, palette, phase) {
-  if ((await button.count()) !== 1) return null;
-  const label = (await button.textContent())?.trim();
-  if (!/^(?:加载更多|显示更多|查看更多)(?:结果)?$|^Load more$/i.test(label ?? "")) return null;
-
-  await button.scrollIntoViewIfNeeded();
-  const box = await button.boundingBox();
-  if (!box || box.width > 360 || box.height > 96) return null;
-
-  // Export only the labeled control. Surrounding results and all generated content stay hidden.
-  await button.evaluate(node => node.setAttribute("data-folio-review-pagination", ""));
-  let png;
-  try {
-    png = await button.screenshot({
-      animations: "disabled",
-      omitBackground: true,
-      scale: "css",
-      style: `
-        *, *::before, *::after { visibility: hidden !important; }
-        [data-folio-review-pagination], [data-folio-review-pagination] span {
-          visibility: visible !important;
-          background-image: none !important;
-          border-image-source: none !important;
-        }
-      `,
-    });
-  } finally {
-    await button.evaluate(node => node.removeAttribute("data-folio-review-pagination"));
-  }
-
-  const filename = `reference-pagination-${pageWidth}-${palette}-${phase}.png`;
-  await writeFile(path.join(process.env.INTEGRATION_REPORT, filename), png);
-  return {
-    phase,
-    filename,
-    width: png.readUInt32BE(16),
-    height: png.readUInt32BE(20),
-    sha256: createHash("sha256").update(png).digest("hex"),
-  };
-}
-
 async function routeReadOnly(context, documentReceipts, homeRequests) {
   await context.routeWebSocket("**/*", socket => socket.close());
   await context.route("**/*", async route => {
@@ -1351,12 +1310,6 @@ async function observeHomeNavigation(browser, dimensions, requestedTheme) {
         const initial = await readResults();
         const before = summarize(initial.primaryPaths);
         frames.push(await capture(page, "search_pagination_before"));
-        const controlBefore = await capturePublicPaginationControl(
-          more.filter({ visible: true }),
-          dimensions.width,
-          requestedTheme,
-          "before"
-        );
 
         step = "load_more_public_search_results";
         await more.filter({ visible: true }).click();
@@ -1368,12 +1321,6 @@ async function observeHomeNavigation(browser, dimensions, requestedTheme) {
         );
         const rawLinks = { before: summarize(initial.paths), after: summarize(loaded.paths) };
         frames.push(await capture(page, "search_pagination_after"));
-        const controlAfter = await capturePublicPaginationControl(
-          more.filter({ visible: true }),
-          dimensions.width,
-          requestedTheme,
-          "after"
-        );
         return {
           status: orderPreserved ? "observed" : "primary_results_unverified",
           dimensions,
@@ -1382,7 +1329,6 @@ async function observeHomeNavigation(browser, dimensions, requestedTheme) {
           after,
           rawLinks,
           orderPreserved,
-          controlCaptures: [controlBefore, controlAfter].filter(Boolean),
           frames,
           documentReceipts,
         };
@@ -2152,9 +2098,7 @@ await writeFile(
       requestedViewport: viewport,
       requestedPalette: archiveDark || categoryDark || deepDark ? "dark" : undefined,
       archiveScenario: archiveUndated ? "undated" : undefined,
-      captures: searchPagination
-        ? "full frames are ephemeral; export only isolated, labeled pagination control crops"
-        : "ephemeral; only dimensions and hashes are exported",
+      captures: "ephemeral; only dimensions and hashes are exported",
       evidence,
     },
     null,

@@ -366,33 +366,6 @@ jobs:
                 item.rawLinks.after.count > item.rawLinks.before.count &&
                 item.rawLinks.before.unique === item.before.count &&
                 item.rawLinks.after.unique === item.after.count;
-              if (searchPagination) {
-                const expectedControls = new Set(["before", "after"]);
-                if (item.status !== "observed" || item.controlCaptures?.length !== 2) {
-                  throw Error("Missing observed public pagination control crops");
-                }
-                for (const crop of item.controlCaptures) {
-                  const name = `reference-pagination-${width}-${item.requestedTheme}-${crop.phase}.png`;
-                  if (crop.filename !== name || !expectedControls.delete(crop.phase)) {
-                    throw Error("Unexpected public pagination control filename");
-                  }
-                  const png = fs.readFileSync(path.join(out, name));
-                  const digest = sha(png);
-                  if (png.length < 24 || png.length > 64 * 1024 ||
-                      png.subarray(0, 8).toString("hex") !== "89504e470d0a1a0a" ||
-                      crop.width !== png.readUInt32BE(16) ||
-                      crop.height !== png.readUInt32BE(20) ||
-                      crop.width < 1 || crop.width > 360 ||
-                      crop.height < 1 || crop.height > 96 || crop.sha256 !== digest) {
-                    throw Error("Invalid isolated public pagination control");
-                  }
-                  console.log("FOLIO_PUBLIC_PAGINATION_CONTROL " + JSON.stringify({
-                    candidateCommit: source.sourceCommit,
-                    viewport: {width, height}, theme: item.requestedTheme,
-                    ...crop, data: png.toString("base64"),
-                  }));
-                }
-              }
               const interactionVerified = searchPagination ? paginationVerified
                 : searchShortcut ? shortcutVerified : categoryCards
                 ? counts(item.before) && counts(item.after) && item.response === true && keyboardVerified
@@ -635,7 +608,6 @@ jobs:
             ${{ env.INTEGRATION_REPORT }}/reference-home-updates-jump-observation.json
             ${{ env.INTEGRATION_REPORT }}/reference-search-shortcut-observation.json
             ${{ env.INTEGRATION_REPORT }}/reference-search-pagination-observation.json
-            ${{ env.INTEGRATION_REPORT }}/reference-pagination-*-*-*.png
             ${{ env.INTEGRATION_REPORT }}/reference-home-category-cards-observation.json
             ${{ env.INTEGRATION_REPORT }}/tests/*/INTEGRATED-STUDY-*.png
             ${{ env.INTEGRATION_REPORT }}/tests/*/INTEGRATED-STUDY-*.json
