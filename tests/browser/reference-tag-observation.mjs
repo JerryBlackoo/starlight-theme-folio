@@ -1476,43 +1476,40 @@ async function tabToCategoryControl(page, target) {
 }
 
 async function inspectLinkFocus(target, label = "title") {
-  return target.evaluate(
-    (link, targetLabel) => {
-      const box = link.getBoundingClientRect();
-      const style = getComputedStyle(link);
-      const active = document.activeElement;
-      const outlineWidth = Number.parseFloat(style.outlineWidth);
-      const outlineOffset = Number.parseFloat(style.outlineOffset);
-      const outlineReach = Math.max(0, outlineWidth + outlineOffset);
-      return {
-        focused: active === link,
-        focusVisible: active === link && link.matches(":focus-visible"),
-        activeRegion: active === link ? targetLabel : active === document.body ? "body" : "other",
-        outlineStyle: style.outlineStyle,
-        outlineWidth,
-        fitsViewport:
-          box.width > 0 &&
-          box.height > 0 &&
-          box.left >= 0 &&
-          box.top >= 0 &&
-          box.right <= innerWidth &&
-          box.bottom <= innerHeight,
-        ...(targetLabel === "card"
-          ? {
-              outlineOffset,
-              outlineFitsViewport:
-                style.outlineStyle !== "none" &&
-                outlineWidth > 0 &&
-                box.left - outlineReach >= 0 &&
-                box.top - outlineReach >= 0 &&
-                box.right + outlineReach <= innerWidth &&
-                box.bottom + outlineReach <= innerHeight,
-            }
-          : {}),
-      };
-    },
-    label
-  );
+  return target.evaluate((link, targetLabel) => {
+    const box = link.getBoundingClientRect();
+    const style = getComputedStyle(link);
+    const active = document.activeElement;
+    const outlineWidth = Number.parseFloat(style.outlineWidth);
+    const outlineOffset = Number.parseFloat(style.outlineOffset);
+    const outlineReach = Math.max(0, outlineWidth + outlineOffset);
+    return {
+      focused: active === link,
+      focusVisible: active === link && link.matches(":focus-visible"),
+      activeRegion: active === link ? targetLabel : active === document.body ? "body" : "other",
+      outlineStyle: style.outlineStyle,
+      outlineWidth,
+      fitsViewport:
+        box.width > 0 &&
+        box.height > 0 &&
+        box.left >= 0 &&
+        box.top >= 0 &&
+        box.right <= innerWidth &&
+        box.bottom <= innerHeight,
+      ...(targetLabel === "card"
+        ? {
+            outlineOffset,
+            outlineFitsViewport:
+              style.outlineStyle !== "none" &&
+              outlineWidth > 0 &&
+              box.left - outlineReach >= 0 &&
+              box.top - outlineReach >= 0 &&
+              box.right + outlineReach <= innerWidth &&
+              box.bottom + outlineReach <= innerHeight,
+          }
+        : {}),
+    };
+  }, label);
 }
 
 async function observeDisclosedMasthead(page, frames, homeRequests) {
