@@ -52,6 +52,13 @@ jobs:
           bun run check
           bunx astro check --tsconfig tsconfig.homepage.json
           bun run check:docs
+      - name: Report the reference probe formatting diff
+        if: failure()
+        shell: bash
+        run: |
+          probe=tests/browser/reference-tag-observation.mjs
+          bunx prettier "$probe" > "$RUNNER_TEMP/folio-reference-probe.mjs"
+          diff -u "$probe" "$RUNNER_TEMP/folio-reference-probe.mjs" || test "$?" -eq 1
       - name: Package and unconfigured application build
         run: |
           npm pack --dry-run --workspace packages/starlight-theme-folio
