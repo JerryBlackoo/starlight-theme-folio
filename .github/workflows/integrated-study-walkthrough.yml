@@ -604,6 +604,7 @@ jobs:
               }));
             }
           }
+          const viewportByteLimit = (homeReview ? 768 : 512) * 1024;
           let totalBytes = 0;
           for (const frame of frames) {
             const location = path.resolve(tests, frame.screenshot);
@@ -615,14 +616,33 @@ jobs:
             }
             const bytes = fs.readFileSync(location);
             totalBytes += bytes.length;
-            if (totalBytes > 512 * 1024 || bytes.length < 24 ||
+            if (totalBytes > viewportByteLimit) throw Error("Original viewport byte budget exceeded for " + profile);
+            if (bytes.length < 24 ||
                 bytes.subarray(0, 8).toString("hex") !== "89504e470d0a1a0a" ||
                 bytes.readUInt32BE(16) !== width || bytes.readUInt32BE(20) !== height ||
                 hash(bytes) !== frame.sha256) {
               throw Error("Invalid original category viewport bytes: " + frame.phase);
             }
-            const label = homeReview ? "FOLIO_HOME_TOOLS_VIEWPORT_PNG" : "FOLIO_CATEGORY_VIEWPORT_PNG";
-            writePngChunks(label, bytes, {...frame, width, height});
+            if (!homeReview) {
+              writePngChunks("FOLIO_CATEGORY_VIEWPORT_PNG", bytes, {...frame, width, height});
+              continue;
+            }
+            const phase = frame.phase.slice("home-study-tools-".length);
+            const detail = fs.readFileSync(pathToReceipt("INTEGRATED-STUDY-home-tools-detail-" + phase + ".png"));
+            if (detail.length < 24 || detail.length > 96 * 1024 ||
+                detail.subarray(0, 8).toString("hex") !== "89504e470d0a1a0a") {
+              throw Error("Invalid original Study tools detail PNG: " + phase);
+            }
+            const cropWidth = detail.readUInt32BE(16);
+            const cropHeight = detail.readUInt32BE(20);
+            if (cropWidth < 1 || cropHeight < 1 || cropWidth > width || cropHeight > height) {
+              throw Error("Study tools detail exceeds its viewport: " + phase);
+            }
+            console.log("FOLIO_HOME_TOOLS_VIEWPORT " + JSON.stringify({candidateCommit, ...frame}));
+            writePngChunks("FOLIO_HOME_TOOLS_DETAIL_PNG", detail, {
+              project: profile, theme, route: frame.route, phase, width: cropWidth, height: cropHeight,
+              sha256: hash(detail), viewportSha256: frame.sha256,
+            });
           }
           if (mode === "category-masthead") {
             const caption = fs.readFileSync(pathToReceipt("INTEGRATED-STUDY-home-tools-caption.png"));

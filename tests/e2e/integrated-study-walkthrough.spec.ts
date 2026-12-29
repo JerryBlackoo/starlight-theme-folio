@@ -22,10 +22,17 @@ test("F-011 home Study tools works with keyboard and Back", async ({ page }, inf
 
   const caption = page.locator(".folio-home-features > p");
   const link = caption.getByRole("link", { name: "Open study tools", exact: true });
+  const captureDetail = async (target: Locator, phase: string) => {
+    await target.screenshot({
+      path: info.outputPath(`INTEGRATED-STUDY-home-tools-detail-${phase}.png`),
+      animations: "disabled",
+    });
+  };
   await expect(link).toHaveAttribute("href", "/fixtures/study-tools/");
   await expect(link).not.toBeFocused();
   await caption.scrollIntoViewIfNeeded();
   await capture(page, info, "INTEGRATED-STUDY", "home-study-tools-before", { fullPage: false });
+  await captureDetail(caption, "before");
 
   const tabs = await tabTo(page, link);
   await expect(link).toBeFocused();
@@ -42,6 +49,7 @@ test("F-011 home Study tools works with keyboard and Back", async ({ page }, inf
   expect(focus.outlineStyle).not.toBe("none");
   expect(focus.outlineWidth).toBeGreaterThan(0);
   await capture(page, info, "INTEGRATED-STUDY", "home-study-tools-focused", { fullPage: false });
+  await captureDetail(caption, "focused");
 
   await page.keyboard.press("Enter");
   await expect(page).toHaveURL(url => url.pathname === "/fixtures/study-tools/");
@@ -51,6 +59,7 @@ test("F-011 home Study tools works with keyboard and Back", async ({ page }, inf
   await capture(page, info, "INTEGRATED-STUDY", "home-study-tools-destination", {
     fullPage: false,
   });
+  await captureDetail(heading, "destination");
 
   await page.goBack();
   await expect(page).toHaveURL(url => url.pathname === "/" && !url.search && !url.hash);
@@ -63,6 +72,7 @@ test("F-011 home Study tools works with keyboard and Back", async ({ page }, inf
   });
   await caption.scrollIntoViewIfNeeded();
   await capture(page, info, "INTEGRATED-STUDY", "home-study-tools-returned", { fullPage: false });
+  await captureDetail(caption, "returned");
   await writeFile(
     info.outputPath("home-study-tools-keyboard.json"),
     JSON.stringify({ profile: info.project.name, theme, tabs, focus, returnFocus }) + "\n"
