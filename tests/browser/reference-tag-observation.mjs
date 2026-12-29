@@ -36,11 +36,19 @@ const searchHistory = process.argv[2] === "search-history";
 const searchHistoryQuery = "线性代数";
 const searchIme = process.argv[2] === "search-ime";
 const searchImeDraft = "xianxingdaishu";
+const searchOrder = process.argv[2] === "search-order";
+const searchOrderQueries = ["红黑树", searchHistoryQuery];
+const allowedSearchQueries = new Set([
+  ...(searchHistory || searchIme ? [searchHistoryQuery] : []),
+  ...(searchIme ? [searchImeDraft] : []),
+  ...(searchOrder ? searchOrderQueries : []),
+]);
 const searchPaginationFinal = process.argv[2] === "search-pagination-final";
 const searchPaginationKeyboard =
   process.argv[2] === "search-pagination-keyboard" || searchPaginationFinal;
 const searchPagination = process.argv[2] === "search-pagination" || searchPaginationKeyboard;
-const observeSearch = searchShortcut || searchPagination || searchHistory || searchIme;
+const observeSearch =
+  searchShortcut || searchPagination || searchHistory || searchIme || searchOrder;
 const observeHome =
   homeNavigation || observeHomeArchive || observeHomeCards || homeUpdatesKeyboard || observeSearch;
 const categoryMastheadDark = process.argv[2] === "category-masthead-dark";
@@ -173,6 +181,60 @@ async function capture(page, phase, selectedUrls = allowedDetails) {
   };
 }
 
+function publicSearchOrderModule(originalUrl) {
+  return `
+    import * as original from ${JSON.stringify(originalUrl)};
+    export * from ${JSON.stringify(originalUrl)};
+    const terms = ${JSON.stringify(searchOrderQueries)};
+    const trace = { started: [], ready: [], finished: [] };
+    const released = new Set();
+    const pending = new Map();
+    const publish = () => {
+      document.documentElement.dataset.referenceSearchOrder = JSON.stringify(trace);
+    };
+    publish();
+    document.addEventListener("folio-reference-release-query", event => {
+      if (event.detail !== 0 && event.detail !== 1) return;
+      released.add(event.detail);
+      for (const resume of pending.get(event.detail) ?? []) resume();
+      pending.delete(event.detail);
+    });
+    async function heldSearch(search, term, args) {
+      const index = terms.indexOf(term);
+      if (index < 0 || trace.started.length >= 6) return search(term, ...args);
+      trace.started.push(index);
+      publish();
+      const result = await search(term, ...args);
+      trace.ready.push(index);
+      publish();
+      if (!released.has(index)) {
+        await new Promise(resolve => {
+          const list = pending.get(index) ?? [];
+          list.push(resolve);
+          pending.set(index, list);
+        });
+      }
+      trace.finished.push(index);
+      publish();
+      return result;
+    }
+    export async function createInstance(...args) {
+      const instance = await original.createInstance(...args);
+      return new Proxy(instance, {
+        get(target, key) {
+          const value = Reflect.get(target, key, target);
+          if (typeof value !== "function") return value;
+          const method = value.bind(target);
+          return key === "search" ? (term, ...args) => heldSearch(method, term, args) : method;
+        },
+      });
+    }
+    export function search(term, ...args) {
+      return heldSearch(original.search, term, args);
+    }
+  `;
+}
+
 async function routeReadOnly(context, documentReceipts, homeRequests) {
   await context.routeWebSocket("**/*", socket => socket.close());
   await context.route("**/*", async route => {
@@ -180,12 +242,10 @@ async function routeReadOnly(context, documentReceipts, homeRequests) {
     const url = new URL(request.url());
     const kind = request.resourceType();
     const homePhase = homeRequests?.phase;
-    const searchQuery = url.searchParams.get("q");
     const allowedSearchQuery =
       searchPagePaths.includes(url.pathname) &&
       url.searchParams.size === 1 &&
-      (((searchHistory || searchIme) && searchQuery === searchHistoryQuery) ||
-        (searchIme && searchQuery === searchImeDraft));
+      allowedSearchQueries.has(url.searchParams.get("q"));
     const allowedDocument =
       kind !== "document" ||
       (documentPaths.has(url.pathname) && (!url.search || allowedSearchQuery));
@@ -198,6 +258,20 @@ async function routeReadOnly(context, documentReceipts, homeRequests) {
       !allowedDocument
     ) {
       return route.abort("blockedbyclient");
+    }
+
+    if (
+      searchOrder &&
+      kind === "script" &&
+      url.pathname.endsWith("/pagefind/pagefind.js") &&
+      !url.search
+    ) {
+      const original = new URL(url);
+      original.searchParams.set("folio-observation-source", "1");
+      return route.fulfill({
+        contentType: "text/javascript; charset=utf-8",
+        body: publicSearchOrderModule(original.href),
+      });
     }
 
     let response;
@@ -1195,6 +1269,84 @@ async function observeHomeCategoryCards(page, main, homeHeading, frames, documen
   };
 }
 
+async function observePublicSearchOrder(page, frames) {
+  await page.goto(new URL("/search/", home).href, { waitUntil: "domcontentloaded" });
+  const main = page.locator("main");
+  const input = main.locator('input:is([type="search"], [name="q"])').filter({ visible: true });
+  const results = main.locator('a[href*="/posts/"]').filter({ visible: true });
+  const hrefs = [article.pathname, articleAlias.pathname, ...allowedArticles];
+  const target = main
+    .locator(hrefs.map(href => `a[href="${href}"]`).join(", "))
+    .filter({ visible: true })
+    .first();
+  const waitForPhase = (field, index) =>
+    page.waitForFunction(
+      ({ field, index }) => {
+        const trace = JSON.parse(document.documentElement.dataset.referenceSearchOrder ?? "{}");
+        return Array.isArray(trace[field]) && trace[field].includes(index);
+      },
+      { field, index },
+      { timeout: 8000 }
+    );
+  const release = index =>
+    page.evaluate(value => {
+      document.dispatchEvent(new CustomEvent("folio-reference-release-query", { detail: value }));
+    }, index);
+  const selected = searchOrderQueries[1];
+  const inspect = async () => {
+    const paths = await results.evaluateAll(links => {
+      const urls = links.map(link => new URL(link.href));
+      const paths = urls.filter(url => url.origin === location.origin).map(url => url.pathname);
+      return [...new Set(paths)];
+    });
+    return {
+      urlMatchesNewest: new URL(page.url()).searchParams.get("q") === selected,
+      inputMatchesNewest: (await input.inputValue()) === selected,
+      selectedResultVisible: await target.isVisible(),
+      visibleResultPaths: paths.length,
+      orderedResultSha256: createHash("sha256").update(JSON.stringify(paths)).digest("hex"),
+    };
+  };
+  const readTrace = () =>
+    page.evaluate(() => {
+      const value = JSON.parse(document.documentElement.dataset.referenceSearchOrder ?? "{}");
+      return Object.fromEntries(
+        ["started", "ready", "finished"].map(key => [
+          key,
+          Array.isArray(value[key]) ? value[key].slice(0, 6).filter(i => i === 0 || i === 1) : [],
+        ])
+      );
+    });
+
+  await input.fill(searchOrderQueries[0]);
+  await input.press("Enter");
+  await waitForPhase("started", 0);
+  await input.fill(selected);
+  await input.press("Enter");
+  await waitForPhase("ready", 1);
+  await release(1);
+  await target.waitFor({ timeout: 8000 });
+  const before = await inspect();
+  frames.push(await capture(page, "search_order_newer"));
+
+  await waitForPhase("ready", 0);
+  await release(0);
+  await waitForPhase("finished", 0);
+  const observationMs = 850;
+  await page.waitForTimeout(observationMs);
+  const after = await inspect();
+  const trace = await readTrace();
+  frames.push(await capture(page, "search_order_older_settled"));
+  const olderResponseLast = JSON.stringify(trace.finished) === "[1,0]";
+  return {
+    status: olderResponseLast ? "observed" : "response_order_unverified",
+    observationMs,
+    before,
+    after,
+    trace,
+  };
+}
+
 async function observePublicSearchIme(page, frames) {
   await page.goto(new URL("/search/", home).href, { waitUntil: "domcontentloaded" });
   const main = page.locator("main");
@@ -1312,6 +1464,12 @@ async function observeHomeNavigation(browser, dimensions, requestedTheme) {
         frames,
         documentReceipts
       );
+      return { ...receipt, dimensions, requestedTheme, frames, documentReceipts };
+    }
+
+    if (searchOrder) {
+      step = "observe_public_search_response_order";
+      const receipt = await observePublicSearchOrder(page, frames);
       return { ...receipt, dimensions, requestedTheme, frames, documentReceipts };
     }
 
@@ -2531,6 +2689,7 @@ const surfaces = [
   { enabled: observePosts, name: "posts", source: posts },
   { enabled: searchHistory, name: "search-history", source: home },
   { enabled: searchIme, name: "search-ime", source: home },
+  { enabled: searchOrder, name: "search-order", source: home },
   { enabled: searchPagination, name: "search-pagination", source: home },
   { enabled: searchShortcut, name: "search-shortcut", source: home },
   { enabled: homeUpdatesKeyboard, name: "home-updates-jump", source: home },
