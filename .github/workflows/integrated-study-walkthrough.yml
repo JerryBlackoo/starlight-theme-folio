@@ -116,6 +116,7 @@ jobs:
             keyboard-search-shortcut) scenario=(search-shortcut) ;;
             search-pagination) scenario=(search-pagination) ;;
             keyboard-search-pagination) scenario=(search-pagination-keyboard) ;;
+            keyboard-search-pagination-final) scenario=(search-pagination-final) ;;
             pointer-home-category-cards) scenario=(home-category-cards) ;;
             keyboard-home-category-cards) scenario=(home-category-cards-keyboard) ;;
             keyboard-category) scenario=(category) ;;
@@ -288,10 +289,11 @@ jobs:
             }
             const keyboardCards = categoryCards && reference.categoryCardActivation === "keyboard";
             const keyboardPagination = searchPagination && reference.searchPaginationActivation === "keyboard";
+            const terminalPagination = keyboardPagination && reference.searchPaginationBoundary === "terminal";
             const phases = new Map(searchPagination ? [
               ["search_shortcut_home", "/"],
-              ["search_pagination_before", "/search/"],
-              ["search_pagination_after", "/search/"],
+              [terminalPagination ? "search_pagination_final_before" : "search_pagination_before", "/search/"],
+              [terminalPagination ? "search_pagination_final_after" : "search_pagination_after", "/search/"],
             ] : searchShortcut ? [
               ["search_shortcut_home", "/"],
               ["search_shortcut_arrived", "/search/"],
@@ -372,7 +374,11 @@ jobs:
               const paginationKeyboardVerified = !keyboardPagination ||
                 Number.isInteger(pagerKeys?.tabs) && pagerKeys.tabs > 0 && pagerKeys.tabs <= 96 &&
                 pagerKeys.focusVisible === true && typeof pagerKeys.pagerVisibleAfter === "boolean" &&
-                ["load_more", "post_link", "body", "other"].includes(pagerKeys.activeRegionAfter);
+                ["load_more", "first_new_result", "post_link", "body", "other"].includes(pagerKeys.activeRegionAfter) &&
+                (!terminalPagination || pagerKeys.pagerVisibleAfter === false &&
+                  pagerKeys.activeRegionAfter !== "load_more" &&
+                  Number.isInteger(pagerKeys.activations) && pagerKeys.activations >= 1 && pagerKeys.activations <= 3 &&
+                  Number.isInteger(pagerKeys.queryIndex) && pagerKeys.queryIndex >= 0 && pagerKeys.queryIndex <= 2);
               const interactionVerified = searchPagination ? paginationVerified && paginationKeyboardVerified
                 : searchShortcut ? shortcutVerified : categoryCards
                 ? counts(item.before) && counts(item.after) && item.response === true && keyboardVerified

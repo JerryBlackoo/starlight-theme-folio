@@ -32,7 +32,9 @@ const homeCardsKeyboard = process.argv[2] === "home-category-cards-keyboard";
 const observeHomeCards = process.argv[2] === "home-category-cards" || homeCardsKeyboard;
 const homeNavigation = process.argv[2] === "home-navigation";
 const searchShortcut = process.argv[2] === "search-shortcut";
-const searchPaginationKeyboard = process.argv[2] === "search-pagination-keyboard";
+const searchPaginationFinal = process.argv[2] === "search-pagination-final";
+const searchPaginationKeyboard =
+  process.argv[2] === "search-pagination-keyboard" || searchPaginationFinal;
 const searchPagination = process.argv[2] === "search-pagination" || searchPaginationKeyboard;
 const observeSearch = searchShortcut || searchPagination;
 const observeHome =
@@ -1250,30 +1252,6 @@ async function observeHomeNavigation(browser, dimensions, requestedTheme) {
         page.on("requestfailed", request => {
           if (isSearchAsset(request)) indexRequests.failed++;
         });
-        await page.waitForLoadState("load");
-        await input.fill("计算机");
-        await input.press("Enter");
-
-        step = "await_public_initial_results";
-        try {
-          await more.waitFor();
-          await results.first().waitFor();
-        } catch {
-          const diagnostics = await main.evaluate(element => ({
-            hasResultList: Boolean(element.querySelector("#folio-search-results")),
-            publicPostLinks: element.querySelectorAll('a[href*="/posts/"]').length,
-            queryInUrl: new URL(location.href).searchParams.has("q"),
-          }));
-          return {
-            status: "incomplete",
-            dimensions,
-            requestedTheme,
-            step,
-            diagnostics: { ...diagnostics, indexRequests },
-            frames,
-            documentReceipts,
-          };
-        }
         const readResults = () =>
           results.evaluateAll(links => {
             const post = link => {
@@ -1308,6 +1286,145 @@ async function observeHomeNavigation(browser, dimensions, requestedTheme) {
             return { paths, primaryPaths: null };
           });
         const summarize = paths => paths && { count: paths.length, unique: new Set(paths).size };
+        if (searchPaginationFinal) {
+          const queries = ["红黑树", "布隆过滤器", "死锁检测"];
+          const visibleMore = more.filter({ visible: true });
+          const attempts = [];
+          for (const [index, query] of queries.entries()) {
+            step = "prepare_public_final_page_query";
+            await page.goto(new URL("/search/", home).href, { waitUntil: "load", timeout: 15000 });
+            await input.fill(query);
+            await input.press("Enter");
+            try {
+              await visibleMore.waitFor({ timeout: 5000 });
+              await results.first().waitFor({ timeout: 5000 });
+            } catch {
+              attempts.push({ queryIndex: index, status: "pager_unavailable" });
+              continue;
+            }
+
+            step = "tab_to_public_final_page_control";
+            await input.click();
+            let tabs;
+            for (let number = 1; number <= 96; number++) {
+              await page.keyboard.press("Tab");
+              if (await visibleMore.evaluate(node => node === document.activeElement)) {
+                tabs = number;
+                break;
+              }
+            }
+            if (tabs === undefined) {
+              attempts.push({ queryIndex: index, status: "tab_limit" });
+              continue;
+            }
+
+            let previous = await readResults();
+            for (let activations = 1; activations <= 3; activations++) {
+              step = "activate_public_final_page_control";
+              if (!previous.primaryPaths?.length || !(await visibleMore.isVisible())) break;
+              const focus = await visibleMore.evaluate(node => ({
+                active: node === document.activeElement,
+                visible: node.matches(":focus-visible"),
+              }));
+              if (!focus.active || !focus.visible) break;
+              const beforeFrame = await capture(page, "search_pagination_final_before");
+              await page.keyboard.press("Enter");
+              try {
+                await results.nth(previous.paths.length).waitFor({ timeout: 6000 });
+              } catch {
+                break;
+              }
+              await page.evaluate(
+                () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+              );
+              const next = await readResults();
+              const before = summarize(previous.primaryPaths);
+              const after = summarize(next.primaryPaths);
+              const orderPreserved = previous.primaryPaths.every(
+                (path, position) => next.primaryPaths?.[position] === path
+              );
+              if (!after || after.count === before.count || !orderPreserved) break;
+              if (await visibleMore.isVisible()) {
+                previous = next;
+                continue;
+              }
+
+              const firstNewPath = next.primaryPaths[previous.primaryPaths.length];
+              const activeRegionAfter = await main.evaluate((element, newPath) => {
+                const active = document.activeElement;
+                if (active === document.body) return "body";
+                if (
+                  active instanceof HTMLAnchorElement &&
+                  element.contains(active) &&
+                  active.origin === location.origin &&
+                  active.pathname.startsWith("/posts/")
+                ) {
+                  return active.pathname === newPath ? "first_new_result" : "post_link";
+                }
+                return "other";
+              }, firstNewPath);
+              const afterFrame = await capture(page, "search_pagination_final_after");
+              if (await visibleMore.isVisible()) {
+                previous = next;
+                continue;
+              }
+              frames.push(beforeFrame, afterFrame);
+              return {
+                status: "observed",
+                dimensions,
+                requestedTheme,
+                before,
+                after,
+                rawLinks: { before: summarize(previous.paths), after: summarize(next.paths) },
+                orderPreserved,
+                keyboard: {
+                  tabs,
+                  focusVisible: focus.visible,
+                  pagerVisibleAfter: false,
+                  activeRegionAfter,
+                  activations,
+                  queryIndex: index,
+                },
+                frames,
+                documentReceipts,
+              };
+            }
+            attempts.push({ queryIndex: index, status: "terminal_state_unverified" });
+          }
+          return {
+            status: "incomplete",
+            dimensions,
+            requestedTheme,
+            step,
+            diagnostics: { attempts },
+            frames,
+            documentReceipts,
+          };
+        }
+        await page.waitForLoadState("load");
+        await input.fill("计算机");
+        await input.press("Enter");
+
+        step = "await_public_initial_results";
+        try {
+          await more.waitFor();
+          await results.first().waitFor();
+        } catch {
+          const diagnostics = await main.evaluate(element => ({
+            hasResultList: Boolean(element.querySelector("#folio-search-results")),
+            publicPostLinks: element.querySelectorAll('a[href*="/posts/"]').length,
+            queryInUrl: new URL(location.href).searchParams.has("q"),
+          }));
+          return {
+            status: "incomplete",
+            dimensions,
+            requestedTheme,
+            step,
+            diagnostics: { ...diagnostics, indexRequests },
+            frames,
+            documentReceipts,
+          };
+        }
         const initial = await readResults();
         const before = summarize(initial.primaryPaths);
         const visibleMore = more.filter({ visible: true });
@@ -2148,7 +2265,10 @@ await writeFile(
         ? { categoryCardActivation: homeCardsKeyboard ? "keyboard" : "pointer" }
         : {}),
       ...(searchPagination
-        ? { searchPaginationActivation: searchPaginationKeyboard ? "keyboard" : "pointer" }
+        ? {
+            searchPaginationActivation: searchPaginationKeyboard ? "keyboard" : "pointer",
+            searchPaginationBoundary: searchPaginationFinal ? "terminal" : "one_page",
+          }
         : {}),
       probeSha256: sourceHash,
       browser: "chromium",
