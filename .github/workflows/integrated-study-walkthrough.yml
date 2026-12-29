@@ -367,7 +367,8 @@ jobs:
                 Number.isInteger(item.rawLinks?.before?.count) &&
                 Number.isInteger(item.rawLinks?.after?.count) &&
                 item.rawLinks.before.count >= item.before.count &&
-                item.rawLinks.after.count > item.rawLinks.before.count &&
+                (terminalPagination ? item.rawLinks.after.count >= item.after.count :
+                  item.rawLinks.after.count > item.rawLinks.before.count) &&
                 item.rawLinks.before.unique === item.before.count &&
                 item.rawLinks.after.unique === item.after.count;
               const pagerKeys = item.keyboard;

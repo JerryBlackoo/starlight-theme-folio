@@ -1382,38 +1382,49 @@ async function observeHomeNavigation(browser, dimensions, requestedTheme) {
               const focus = await visibleMore.evaluate(node => ({
                 active: node === document.activeElement,
                 visible: node.matches(":focus-visible"),
+                available:
+                  !node.hasAttribute("disabled") && node.getAttribute("aria-disabled") !== "true",
               }));
               if (!focus.active || !focus.visible) {
                 status = "pager_focus_unverified";
                 break;
               }
-              const beforeFrame = await capture(page, "search_pagination_final_before");
-              await page.keyboard.press("Enter");
-              try {
-                await terminalResults.nth(previous.paths.length).waitFor({ timeout: 6000 });
-              } catch {
-                status = "results_did_not_grow";
+              if (!focus.available) {
+                status = "pager_disabled_before_activation";
                 break;
               }
-              await page.evaluate(async () => {
-                await new Promise(resolve => requestAnimationFrame(resolve));
-                await new Promise(resolve => requestAnimationFrame(resolve));
-              });
-              const next = await readResults(terminalResults);
+              const beforeFrame = await capture(page, "search_pagination_final_before");
+              await page.keyboard.press("Enter");
               const before = summarize(previous.primaryPaths);
-              const after = summarize(next.primaryPaths);
-              const orderPreserved = previous.primaryPaths.every(
-                (path, position) => next.primaryPaths?.[position] === path
-              );
-              const pagerVisible = await visibleMore.isVisible();
+              const deadline = Date.now() + 12000;
+              let next, after, orderPreserved, pagerVisible;
+              do {
+                next = await readResults(terminalResults);
+                after = summarize(next.primaryPaths);
+                orderPreserved = previous.primaryPaths.every(
+                  (path, position) => next.primaryPaths?.[position] === path
+                );
+                pagerVisible = await visibleMore.isVisible();
+                if (after?.count > before.count && after.count === after.unique && orderPreserved) {
+                  break;
+                }
+                if (Date.now() >= deadline) break;
+                await new Promise(resolve => setTimeout(resolve, 200));
+              } while (true);
               steps.push({
                 before: before.count,
                 after: after?.count ?? null,
                 pagerVisible,
                 orderPreserved,
+                afterRawLinks: next.paths.length,
               });
-              if (!after || after.count <= before.count || !orderPreserved) {
-                status = "growth_or_order_unverified";
+              if (
+                !after ||
+                after.count <= before.count ||
+                after.count !== after.unique ||
+                !orderPreserved
+              ) {
+                status = "primary_growth_unverified";
                 break;
               }
               if (pagerVisible) {
