@@ -622,9 +622,10 @@ const categoryTree = folioConfig.categories
       timer = undefined;
     };
     const restoreFromUrl = (query: string) => {
+      const hadPendingEdit = timer !== undefined || composing;
       cancelSearch();
       composing = false;
-      if (input.value === query && state.term === query.trim()) return;
+      if (!hadPendingEdit && input.value === query && state.term === query.trim()) return;
       input.value = query;
       void runSearch(root, query);
     };

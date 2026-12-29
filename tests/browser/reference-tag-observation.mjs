@@ -1517,11 +1517,26 @@ async function observePublicBlankSearchNavigation(page, input, target, frames) {
   const allowed = url => url.origin === home.origin && searchPagePaths.includes(url.pathname);
   const paths = searchPagePaths.flatMap(pathname => [pathname, new URL(pathname, home).href]);
   const links = page
-    .locator(paths.map(pathname => `header a[href="${pathname}"]`).join(", "))
+    .locator(
+      paths
+        .map(
+          pathname =>
+            `header a[href="${pathname}"]:not([download]):is(:not([target]), [target="_self"])`
+        )
+        .join(", ")
+    )
     .filter({ visible: true });
   const visibleLinks = await links.count();
-  if (visibleLinks !== 1 || !allowed(new URL(page.url()))) {
-    return { status: "blank_link_not_observed", visibleLinks };
+  if (visibleLinks !== 1) return { status: "blank_link_not_observed", visibleLinks };
+
+  const before = new URL(page.url());
+  if (
+    !allowed(before) ||
+    before.searchParams.get("q") !== searchHistoryQuery ||
+    (await input.inputValue()) !== searchHistoryQuery ||
+    !(await target.isVisible())
+  ) {
+    return { status: "starting_query_not_observed", visibleLinks };
   }
   const link = links.first();
   await link.click();
@@ -1532,7 +1547,7 @@ async function observePublicBlankSearchNavigation(page, input, target, frames) {
       if (error.name !== "TimeoutError") throw error;
       return false;
     });
-  if (!blankRoute) return { status: "blank_navigation_not_observed", visibleLinks };
+  if (!blankRoute) return { status: "incomplete", step: "open_blank_search", visibleLinks };
 
   await input.waitFor();
   await page
@@ -1561,7 +1576,7 @@ async function observePublicBlankSearchNavigation(page, input, target, frames) {
       if (error.name !== "TimeoutError") throw error;
       return false;
     });
-  if (!returned) return { status: "blank_back_unrestored", visibleLinks, blank };
+  if (!returned) return { status: "incomplete", step: "return_to_query", visibleLinks, blank };
 
   const resultRestored = await target
     .waitFor({ timeout: 5000 })
@@ -1573,7 +1588,8 @@ async function observePublicBlankSearchNavigation(page, input, target, frames) {
   const inputRestored = (await input.inputValue()) === searchHistoryQuery;
   frames.push(await capture(page, "search_history_blank_back"));
   return {
-    status: inputRestored && resultRestored ? "blank_link_observed" : "blank_back_unrestored",
+    status: inputRestored && resultRestored ? "blank_link_observed" : "incomplete",
+    step: "verify_restored_query",
     visibleLinks,
     blank,
     inputRestored,
@@ -2062,9 +2078,7 @@ async function observeHomeNavigation(browser, dimensions, requestedTheme) {
           target,
           frames
         );
-        if (
-          ["blank_navigation_not_observed", "blank_back_unrestored"].includes(blankNavigation.status)
-        ) {
+        if (blankNavigation.status === "incomplete") {
           return {
             status: "incomplete",
             step: "return_from_public_blank_search",
