@@ -111,6 +111,7 @@ jobs:
             keyboard-archives-undated) scenario=(archives-undated) ;;
             keyboard-posts) scenario=(posts) ;;
             keyboard-home-navigation) scenario=(home-navigation) ;;
+            keyboard-home-updates-archive) scenario=(home-updates-archive) ;;
             keyboard-category) scenario=(category) ;;
             keyboard-category-dark) scenario=(category-dark) ;;
             keyboard-category-article) scenario=(category-article) ;;
@@ -254,7 +255,11 @@ jobs:
             console.log("Verified " + selected.length + " original " + surface + " screenshots across four browser profiles.");
           }
 
-          const homeObservation = path.join(out, "reference-home-navigation-observation.json");
+          const updatesArchiveObservation = path.join(out, "reference-home-updates-archive-observation.json");
+          const updatesArchive = fs.existsSync(updatesArchiveObservation);
+          const homeObservation = updatesArchive
+            ? updatesArchiveObservation
+            : path.join(out, "reference-home-navigation-observation.json");
           if (fs.existsSync(homeObservation)) {
             const reference = JSON.parse(fs.readFileSync(homeObservation, "utf8"));
             const scenarios = new Set(Object.values(profiles).map(p => p.width + "/" + p.theme));
@@ -264,7 +269,12 @@ jobs:
                 reference.evidence.length !== scenarios.size) {
               throw Error("Home observation does not match its exact input");
             }
-            const phases = new Map([
+            const phases = new Map(updatesArchive ? [
+              ["home_initial", "/"],
+              ["home_latest", "/"],
+              ["home_updates_archive", "/archives/"],
+              ["home_updates_returned", "/"],
+            ] : [
               ["home_initial", "/"],
               ["home_latest", "/"],
               ["home_category_focused", "/"],
@@ -288,10 +298,12 @@ jobs:
                 }
                 seen.add(frame.phase);
               }
+              const interactionVerified = updatesArchive
+                ? typeof item.returnedToLatest === "boolean" && typeof item.inLatestSection === "boolean"
+                : Number.isInteger(item.categoryTabs) && item.categoryFocus?.focusVisible === true &&
+                  ["home_anchor", "category_index"].includes(item.categoryTarget);
               if (item.status === "observed" && (seen.size !== phases.size ||
-                  item.latestTarget?.inViewport !== true || !Number.isInteger(item.categoryTabs) ||
-                  item.categoryFocus?.focusVisible !== true ||
-                  !["home_anchor", "category_index"].includes(item.categoryTarget) ||
+                  item.latestTarget?.inViewport !== true || !interactionVerified ||
                   item.frames.some(f => f.actualTheme !== item.requestedTheme))) {
                 throw Error("Incomplete successful Home reference interaction");
               }
@@ -507,6 +519,7 @@ jobs:
             ${{ env.INTEGRATION_REPORT }}/category-masthead-comparison.json
             ${{ env.INTEGRATION_REPORT }}/reference-posts-observation.json
             ${{ env.INTEGRATION_REPORT }}/reference-home-navigation-observation.json
+            ${{ env.INTEGRATION_REPORT }}/reference-home-updates-archive-observation.json
             ${{ env.INTEGRATION_REPORT }}/tests/*/INTEGRATED-STUDY-*.png
             ${{ env.INTEGRATION_REPORT }}/tests/*/INTEGRATED-STUDY-*.json
             ${{ env.INTEGRATION_REPORT }}/tests/*/capture-attempts/INTEGRATED-STUDY-*/**

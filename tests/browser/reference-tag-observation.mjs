@@ -6,6 +6,7 @@ import { chromium } from "@playwright/test";
 const index = new URL("https://bu.cnies.org/tags/");
 const home = new URL("/", index);
 const archive = new URL("/archives/", index);
+const archiveAlias = new URL(archive.pathname.slice(0, -1), index);
 const posts = new URL("/posts/", index);
 const categoriesHome = new URL("/categories/", index);
 const categoriesHomeAlias = new URL(categoriesHome.pathname.slice(0, -1), index);
@@ -24,7 +25,8 @@ const archiveDark = process.argv[2] === "archives-dark";
 const archiveUndated = process.argv[2] === "archives-undated";
 const observeArchives = process.argv[2] === "archives" || archiveDark || archiveUndated;
 const observePosts = process.argv[2] === "posts";
-const observeHome = process.argv[2] === "home-navigation";
+const observeHomeArchive = process.argv[2] === "home-updates-archive";
+const observeHome = process.argv[2] === "home-navigation" || observeHomeArchive;
 const categoryMastheadDark = process.argv[2] === "category-masthead-dark";
 const categoryDark = process.argv[2] === "category-dark" || categoryMastheadDark;
 const deepDark = process.argv[2] === "category-deep-dark";
@@ -53,6 +55,7 @@ const canonicalDestinations = new Map([
   [alternateAlias.href, alternate.href],
   [indexAlias.href, index.href],
   [categoriesHomeAlias.href, categoriesHome.href],
+  [archiveAlias.href, archive.href],
   [articleAlias.href, article.href],
   [graduateAlias.href, graduate.href],
   [mindmapCategoryAlias.href, mindmapCategory.href],
@@ -81,6 +84,7 @@ const documentPaths = new Set(
       ? [mindmapCategory.pathname, mindmapCategoryAlias.pathname, organizationCategory.pathname]
       : null,
     observePosts ? [posts.pathname, graduate.pathname, graduateAlias.pathname] : null,
+    observeHomeArchive ? [home.pathname, archive.pathname, archiveAlias.pathname] : null,
     observeHome ? [home.pathname, categoriesHome.pathname, categoriesHomeAlias.pathname] : null,
     observeArchives ? [archive.pathname, article.pathname, articleAlias.pathname] : null,
   ].find(Boolean) ?? tagDocumentPaths
@@ -1170,6 +1174,48 @@ async function observeHomeNavigation(browser, dimensions, requestedTheme) {
       };
     }, targetId);
     frames.push(await capture(page, "home_latest"));
+    if (observeHomeArchive) {
+      step = "open_archive_from_latest";
+      const link = main.getByRole("link", { name: "查看归档", exact: true });
+      await link.waitFor();
+      const inLatestSection = await link.evaluate(
+        (anchor, id) => document.getElementById(id)?.contains(anchor) === true,
+        targetId
+      );
+      const target = await identifyLink(link);
+      if (![archive.pathname, archiveAlias.pathname].includes(target?.route) || target.fragment) {
+        return {
+          status: "home_updates_archive_target_unverified",
+          dimensions,
+          requestedTheme,
+          latestTarget,
+          frames,
+          documentReceipts,
+        };
+      }
+      await link.click();
+      await page.waitForURL(archive.href, { waitUntil: "domcontentloaded" });
+      await main.getByRole("heading", { level: 1 }).filter({ visible: true }).first().waitFor();
+      frames.push(await capture(page, "home_updates_archive"));
+
+      step = "return_from_archive";
+      await page.goBack({ waitUntil: "domcontentloaded" });
+      await page.waitForURL(url => url.origin === home.origin && url.pathname === home.pathname);
+      await homeHeading.waitFor();
+      const returnedToLatest = await page.evaluate(hash => location.hash === hash, fragment);
+      frames.push(await capture(page, "home_updates_returned"));
+      return {
+        status: "observed",
+        dimensions,
+        requestedTheme,
+        shownStats,
+        latestTarget,
+        inLatestSection,
+        returnedToLatest,
+        frames,
+        documentReceipts,
+      };
+    }
     if (!categoryTarget) {
       return {
         status: "home_category_target_unverified",
@@ -1714,6 +1760,7 @@ const surfaces = [
   { enabled: observeCategory, name: "category", source: computerCategory },
   { enabled: observeCategoryDeep, name: "category-deep", source: organizationCategory },
   { enabled: observePosts, name: "posts", source: posts },
+  { enabled: observeHomeArchive, name: "home-updates-archive", source: home },
   { enabled: observeHome, name: "home-navigation", source: home },
   { enabled: observeArchives, name: "archive", source: archive },
 ];

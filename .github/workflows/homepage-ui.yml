@@ -135,6 +135,73 @@ jobs:
           node --check "$FOLIO_HOME_REPORT/homepage.config.mts"
       - name: Real four-view interaction assertions and original captures
         run: ../harness/node_modules/.bin/playwright test --config "$FOLIO_HOME_REPORT/homepage.config.mts"
+      - name: Export original recent updates review details
+        shell: bash
+        run: |
+          review="$(git show -s --format='%(trailers:key=Folio-Review-Home-Updates,valueonly)' HEAD)"
+          if [[ "$review" != yes ]]; then exit 0; fi
+          node --input-type=module <<'NODE'
+          import fs from "node:fs";
+          import path from "node:path";
+          import {createHash} from "node:crypto";
+
+          const root = process.env.FOLIO_HOME_REPORT;
+          const source = JSON.parse(fs.readFileSync(path.join(root, "source.json"), "utf8"));
+          const directory = path.join(root, "tests");
+          const phases = ["panel", "focused", "archive", "returned"];
+          const profiles = ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"];
+          if (source.mode !== process.env.FOLIO_HOME_MODE || source.runId !== process.env.GITHUB_RUN_ID ||
+              source.fixtureClass !== "original-public-synthetic") {
+            throw Error("Unexpected source identity for homepage details");
+          }
+          const found = new Set();
+          for (const item of fs.readdirSync(directory, {withFileTypes:true})) {
+            if (!item.isDirectory()) continue;
+            const location = path.join(directory, item.name);
+            for (const file of fs.readdirSync(location)) {
+              const match = /^F011-update-([a-z-]+)-(panel|focused|archive|returned)\.png$/.exec(file);
+              if (!match) continue;
+              const [, profile, phase] = match;
+              if (!profiles.includes(profile) || !phases.includes(phase) || found.has(profile + "/" + phase)) {
+                throw Error("Unexpected Home update capture " + file);
+              }
+              const bytes = fs.readFileSync(path.join(location, file));
+              if (bytes.length < 24 || bytes.length > 96 * 1024 ||
+                  bytes.subarray(0, 8).toString("hex") !== "89504e470d0a1a0a") {
+                throw Error("Invalid Home update capture " + file);
+              }
+              const width = bytes.readUInt32BE(16), height = bytes.readUInt32BE(20);
+              if (width < 1 || height < 1) throw Error("Invalid Home update capture dimensions " + file);
+              const data = bytes.toString("base64"), chunkSize = 4096;
+              const parts = Math.ceil(data.length / chunkSize);
+              const sha256 = createHash("sha256").update(bytes).digest("hex");
+              for (let part = 0; part < parts; part++) {
+                console.log("FOLIO_HOME_UPDATE_PNG " + JSON.stringify({
+                  sourceCommit: source.sourceCommit, sourceTree: source.sourceTree, mode: source.mode,
+                  profile, phase, width, height, bytes: bytes.length, sha256, part, parts,
+                  data: data.slice(part * chunkSize, (part + 1) * chunkSize),
+                }));
+              }
+              if (phase === "focused") {
+                const receipt = JSON.parse(fs.readFileSync(
+                  path.join(location, "F011-update-" + profile + "-keyboard.json"), "utf8"));
+                const theme = profile.endsWith("-dark") ? "dark" : "gray";
+                if (receipt.mode !== source.mode || receipt.theme !== theme ||
+                    !Number.isInteger(receipt.tabs) || receipt.tabs < 1 || receipt.tabs > 96 ||
+                    receipt.focus?.visible !== true || receipt.focus.outlineStyle === "none" ||
+                    !Number.isFinite(receipt.focus.outlineWidth) || receipt.focus.outlineWidth <= 0 ||
+                    !["link", "body", "other"].includes(receipt.returnFocus)) {
+                  throw Error("Unexpected Home update keyboard receipt for " + profile);
+                }
+                console.log("FOLIO_HOME_UPDATE_KEYBOARD " + JSON.stringify({
+                  ...receipt, profile, sourceCommit: source.sourceCommit, sourceTree: source.sourceTree,
+                }));
+              }
+              found.add(profile + "/" + phase);
+            }
+          }
+          if (found.size !== profiles.length * phases.length) throw Error("Missing Home update captures");
+          NODE
       - uses: actions/upload-artifact@v4
         if: always()
         with:
