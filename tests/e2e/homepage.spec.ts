@@ -1255,6 +1255,100 @@ test("F030 searches only the committed IME input", async ({ page }, testInfo) =>
   expect(committed).toEqual({ query: "中文", calls: ["中文"] });
 });
 
+test("F030 follows the URL on a persisted search route", async ({ page }, testInfo) => {
+  test.skip(mode !== "available", "Original search fixture with repeated search route navigation");
+  await page.route("**/pagefind/pagefind.js", route =>
+    route.fulfill({
+      contentType: "text/javascript",
+      body: `
+        export function createInstance() {
+          return {
+            async init() {},
+            async filters() { return {}; },
+            async search() {
+              return { results: [{
+                async data() {
+                  return {
+                    url: "/",
+                    meta: { title: "Original route history result" },
+                    excerpt: "An original result on the fixture search route.",
+                  };
+                },
+              }] };
+            },
+          };
+        }
+      `,
+    })
+  );
+  await page.goto("/search/");
+  await choosePalette(page, palette(testInfo));
+  const html = page.locator("html");
+  const root = page.locator("#folio-search-root");
+  const input = page.locator("#folio-search-input");
+  const clear = page.locator("#folio-search-clear");
+  const result = page.getByRole("link", { name: "Original route history result" });
+  const searchLink = page.locator("site-search a.folio-search-link").first();
+  const query = "route history fixture";
+  const onSearch = (url: URL) => url.pathname.replace(/\/$/, "") === "/search";
+  const capture = async (phase: string) => {
+    const viewport = page.viewportSize();
+    if (!viewport) throw new Error("Search fixture viewport is unavailable");
+    await page.screenshot({
+      path: testInfo.outputPath(`F030-search-route-${testInfo.project.name}-${phase}.png`),
+      clip: { x: 0, y: 0, width: viewport.width, height: Math.min(620, viewport.height) },
+      animations: "disabled",
+    });
+  };
+  const markNavigation = (phase: string) =>
+    page.evaluate(value => {
+      document.addEventListener(
+        "astro:page-load",
+        () => {
+          document.documentElement.dataset.folioSearchFixtureArrival = value;
+        },
+        { once: true }
+      );
+    }, phase);
+
+  await expect(html).toHaveAttribute("data-theme", palette(testInfo));
+  await expect(searchLink).toHaveAttribute("href", /\/search\/?$/);
+  await input.fill(query);
+  await input.press("Enter");
+  await expect(result).toBeVisible();
+  await expect(page).toHaveURL(url => onSearch(url) && url.searchParams.get("q") === query);
+  await root.evaluate(element => element.setAttribute("data-folio-fixture-persisted", "search"));
+  await capture("submitted");
+
+  await markNavigation("blank");
+  await searchLink.click();
+  await expect(page).toHaveURL(url => onSearch(url) && !url.searchParams.has("q"));
+  await expect(html).toHaveAttribute("data-folio-search-fixture-arrival", "blank");
+  const blank = {
+    retainedForm: (await root.getAttribute("data-folio-fixture-persisted")) === "search",
+    retainedQuery: (await input.inputValue()) === query,
+    resultVisible: await result.isVisible(),
+    clearVisible: await clear.isVisible(),
+  };
+  await capture("blank-route");
+
+  await markNavigation("back");
+  await page.goBack();
+  await expect(page).toHaveURL(url => onSearch(url) && url.searchParams.get("q") === query);
+  await expect(html).toHaveAttribute("data-folio-search-fixture-arrival", "back");
+  await expect(input).toHaveValue(query);
+  await expect(result).toBeVisible();
+  await capture("back");
+  const receipt = JSON.stringify({ profile: testInfo.project.name, blank });
+  process.stdout.write(`F030_SEARCH_ROUTE ${receipt}\n`);
+  expect(blank).toEqual({
+    retainedForm: true,
+    retainedQuery: true,
+    resultVisible: true,
+    clearVisible: true,
+  });
+});
+
 test("F030 keeps browser history state when a query changes", async ({ page }, testInfo) => {
   test.skip(mode !== "available", "Original search fixture with browser history state");
   await page.route("**/pagefind/pagefind.js", route =>
