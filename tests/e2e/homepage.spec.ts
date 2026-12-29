@@ -552,7 +552,12 @@ test("F030 applies a category to the latest search input", async ({ page }, test
   const rawCalls = await page.locator("html").getAttribute("data-folio-fixture-filter-calls");
   if (!rawCalls) throw new Error("Search filter fixture did not record any calls");
   const calls = JSON.parse(rawCalls);
-  const receipt = JSON.stringify({ profile: testInfo.project.name, immediateQuery, immediateTitle, calls });
+  const receipt = JSON.stringify({
+    profile: testInfo.project.name,
+    immediateQuery,
+    immediateTitle,
+    calls,
+  });
   process.stdout.write(`F030_FILTER_QUERY ${receipt}\n`);
   expect(immediateQuery).toBe("updated topic");
   expect(immediateTitle).toBe("updated topic filtered result");
