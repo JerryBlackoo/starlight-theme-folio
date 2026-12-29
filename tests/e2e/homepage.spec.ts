@@ -567,6 +567,98 @@ test("F030 applies a category to the latest search input", async ({ page }, test
   ]);
 });
 
+test("F030 keeps the latest query when an older search response finishes last", async ({
+  page,
+}, testInfo) => {
+  test.skip(mode !== "available", "Original search fixture for reordered query responses");
+  await page.route("**/pagefind/pagefind.js", route =>
+    route.fulfill({
+      contentType: "text/javascript",
+      body: `
+        const started = [];
+        const finished = [];
+        const pending = new Map();
+        document.addEventListener("folio-fixture-release-search", event => {
+          const release = pending.get(event.detail);
+          if (!release) return;
+          pending.delete(event.detail);
+          release();
+        });
+        export function createInstance() {
+          return {
+            async init() {},
+            async filters() { return {}; },
+            async search(term) {
+              started.push(term);
+              document.documentElement.dataset.fixtureSearchStarted = JSON.stringify(started);
+              await new Promise(resolve => pending.set(term, resolve));
+              finished.push(term);
+              document.documentElement.dataset.fixtureSearchFinished = JSON.stringify(finished);
+              return {
+                results: [{
+                  async data() {
+                    return {
+                      url: "/",
+                      meta: { title: term + " fixture result" },
+                      excerpt: "Original example for delayed query responses.",
+                    };
+                  },
+                }],
+              };
+            },
+          };
+        }
+      `,
+    })
+  );
+
+  await page.goto("/search/");
+  await choosePalette(page, palette(testInfo));
+  const root = page.locator("html");
+  await expect(root).toHaveAttribute("data-theme", palette(testInfo));
+  const input = page.locator("#folio-search-input");
+  const result = page.locator("#folio-search-results .folio-search-result-title");
+  const status = page.locator("#folio-search-status");
+  const earlier = "older fixture query";
+  const later = "newer fixture query";
+  const release = (term: string) =>
+    page.evaluate(value => {
+      document.dispatchEvent(new CustomEvent("folio-fixture-release-search", { detail: value }));
+    }, term);
+  const captureOrder = (phase: string) =>
+    page.screenshot({
+      path: testInfo.outputPath(`F030-search-order-${testInfo.project.name}-${phase}.png`),
+      animations: "disabled",
+    });
+
+  await input.fill(earlier);
+  await input.press("Enter");
+  await expect(root).toHaveAttribute("data-fixture-search-started", JSON.stringify([earlier]));
+  await input.fill(later);
+  await input.press("Enter");
+  const started = [earlier, later];
+  const finished = [later, earlier];
+  await expect(root).toHaveAttribute("data-fixture-search-started", JSON.stringify(started));
+  await release(later);
+  await expect(root).toHaveAttribute("data-fixture-search-finished", JSON.stringify([later]));
+  await expect(result).toHaveText(later + " fixture result");
+  const latestStatus = await status.textContent();
+  await captureOrder("newer");
+
+  await release(earlier);
+  await expect(root).toHaveAttribute("data-fixture-search-finished", JSON.stringify(finished));
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(resolve)));
+  await expect(input).toHaveValue(later);
+  await expect(page).toHaveURL(url => url.searchParams.get("q") === later);
+  await expect(result).toHaveText(later + " fixture result");
+  await expect(status).toHaveText(latestStatus ?? "");
+  await expect(root).toHaveAttribute("data-fixture-search-started", JSON.stringify(started));
+  await captureOrder("older-settled");
+
+  const receipt = { profile: testInfo.project.name, started, finished, visible: later };
+  process.stdout.write(`F030_SEARCH_ORDER ${JSON.stringify(receipt)}\n`);
+});
+
 test("F030 searches only the committed IME input", async ({ page }, testInfo) => {
   test.skip(mode !== "available", "Original search fixture for input composition");
   await page.route("**/pagefind/pagefind.js", route =>
