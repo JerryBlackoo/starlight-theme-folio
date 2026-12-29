@@ -104,7 +104,9 @@ const nonRootLocales = getNonRootLocaleCodes(folioConfig.site);
     kbdBound = true;
     window.addEventListener("keydown", e => {
       if ((e.metaKey === true || e.ctrlKey === true) && e.key.toLowerCase() === "k") {
-        const input = document.querySelector<HTMLInputElement>("#folio-search-input");
+        const input = document.querySelector<HTMLInputElement>(
+          "#folio-search-root input#folio-search-input"
+        );
         if (input) {
           e.preventDefault();
           input.focus();

@@ -157,12 +157,21 @@ test("F030 keyboard search shortcut focuses the input and keeps the current quer
   const openSearch = page.locator("site-search a.folio-search-link");
   await expect(openSearch).toBeVisible();
   await snapshot(openSearch, "before");
+  await page.locator("main").evaluate(main => {
+    const caption = document.createElement("h2");
+    caption.id = "folio-search-input";
+    caption.textContent = "Synthetic archive heading";
+    main.append(caption);
+  });
   await page.keyboard.press("Control+k");
   await expect(page).toHaveURL(url => /^\/search\/?$/.test(url.pathname));
   const input = page.locator("#folio-search-input");
   await expect(input).toBeVisible();
-  await snapshot(input, "arrived");
-  await expect(input, "Control+K must focus the search input after navigation").toBeFocused();
+  try {
+    await expect(input, "Control+K must focus the search input after navigation").toBeFocused();
+  } finally {
+    await snapshot(input, "arrived");
+  }
 
   await page.keyboard.insertText("Original");
   await expect(input).toHaveValue("Original");
