@@ -11,6 +11,7 @@ on:
       - "tests/homepage-view.test.ts"
       - "tests/fixtures/*homepage*"
       - "tests/e2e/homepage.spec.ts"
+      - "tests/browser/search-retry-layout.mjs"
       - "packages/starlight-theme-folio/components/Search.astro"
       - "packages/starlight-theme-folio/routes/search.astro"
       - "tsconfig.homepage.json"
@@ -126,7 +127,7 @@ jobs:
           const git=(cwd,...args)=>execFileSync('git',args,{cwd,encoding:'utf8'}).trim();
           const harnessCommit=git(harness,'rev-parse','HEAD');
           if(harnessCommit!=='5ddcf75ae142aec851d478121a8789b47d8fe6da') throw Error('Fixed harness mismatch');
-          const sourcePaths=['src/components/HomePage.astro','src/components/StudyStats.astro','src/lib/homepage-view.ts','src/lib/learning-home-data.ts','src/content/docs/index.mdx','tests/fixtures/homepage-fixture.mjs','tests/fixtures/prepare-homepage.mjs','tests/e2e/homepage.spec.ts','packages/starlight-theme-folio/components/Search.astro','packages/starlight-theme-folio/routes/search.astro'];
+          const sourcePaths=['src/components/HomePage.astro','src/components/StudyStats.astro','src/lib/homepage-view.ts','src/lib/learning-home-data.ts','src/content/docs/index.mdx','tests/fixtures/homepage-fixture.mjs','tests/fixtures/prepare-homepage.mjs','tests/e2e/homepage.spec.ts','tests/browser/search-retry-layout.mjs','packages/starlight-theme-folio/components/Search.astro','packages/starlight-theme-folio/routes/search.astro'];
           const hashes=Object.fromEntries(sourcePaths.map(p=>[p,createHash('sha256').update(fs.readFileSync(path.join(app,p))).digest('hex')]));
           const harnessHashes=Object.fromEntries(['playwright.config.ts','tests/e2e/helpers.ts'].map(p=>[p,createHash('sha256').update(fs.readFileSync(path.join(harness,p))).digest('hex')]));
           const overrides={testDir:path.join(app,'tests/e2e'),testMatch:'homepage.spec.ts',outputDir:path.join(out,'tests'),reporter:[['list'],['json',{outputFile:path.join(out,'results.json')}]]};

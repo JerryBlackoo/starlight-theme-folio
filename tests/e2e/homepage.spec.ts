@@ -1,5 +1,6 @@
 import { writeFile } from "node:fs/promises";
 import type { Locator, Page } from "@playwright/test";
+import { measureSearchRetryLayout } from "../browser/search-retry-layout.mjs";
 import {
   test,
   expect,
@@ -515,11 +516,13 @@ test("F030 appends each delayed search result once", async ({ page }, testInfo) 
 test("F030 retries a query after Pagefind initialization fails", async ({ page }, testInfo) => {
   test.skip(mode !== "available", "Original search fixture with a failing first initialization");
   const query = "fixture recovery query";
+  const resultTitle = "Recovered fixture result";
   await page.route("**/pagefind/pagefind.js", route =>
     route.fulfill({
       contentType: "text/javascript",
       body: `
         const calls = { initialized: [], searches: [] };
+        const filterReads = [];
         let instances = 0;
         const publish = () => {
           document.documentElement.dataset.folioFixtureRetry = JSON.stringify(calls);
@@ -536,7 +539,11 @@ test("F030 retries a query after Pagefind initialization fails", async ({ page }
               });
               throw new Error("Synthetic initialization failure");
             },
-            async filters() { return {}; },
+            async filters() {
+              filterReads.push(id);
+              document.documentElement.dataset.folioFixtureRetryFilterReads = JSON.stringify(filterReads);
+              return { kind: { "fixture-note": 1 } };
+            },
             async search(term) {
               calls.searches.push({ id, term });
               publish();
@@ -545,7 +552,7 @@ test("F030 retries a query after Pagefind initialization fails", async ({ page }
                   async data() {
                     return {
                       url: "/#fixture-search-recovered",
-                      meta: { title: "Recovered fixture result" },
+                      meta: { title: ${JSON.stringify(resultTitle)} },
                       excerpt: "Original example for search initialization recovery.",
                     };
                   },
@@ -567,6 +574,7 @@ test("F030 retries a query after Pagefind initialization fails", async ({ page }
   const result = page.locator("#folio-search-results .folio-search-result-title");
   const filters = page.locator("#folio-search-filter-panel");
   const more = page.locator("#folio-search-more");
+  const layouts: { phase: string; layout: ReturnType<typeof measureSearchRetryLayout> }[] = [];
   const phaseShot = async (phase: string) => {
     const viewport = page.viewportSize();
     if (!viewport) throw new Error("Search fixture viewport is unavailable");
@@ -575,6 +583,7 @@ test("F030 retries a query after Pagefind initialization fails", async ({ page }
       clip: { x: 0, y: 0, width: viewport.width, height: Math.min(620, viewport.height) },
       animations: "disabled",
     });
+    layouts.push({ phase, layout: await page.evaluate(measureSearchRetryLayout, resultTitle) });
   };
 
   await expect(html).toHaveAttribute("data-theme", palette(testInfo));
@@ -606,12 +615,22 @@ test("F030 retries a query after Pagefind initialization fails", async ({ page }
   await phaseShot("unavailable");
 
   await input.press("Enter");
-  await expect(result).toHaveText("Recovered fixture result");
+  await expect(result).toHaveText(resultTitle);
   await expect(input).toHaveValue(query);
   await expect(page).toHaveURL(url => url.searchParams.get("q") === query);
   const callsAfterRetry = { initialized: [1, 2], searches: [{ id: 2, term: query }] };
   await expect(html).toHaveAttribute("data-folio-fixture-retry", JSON.stringify(callsAfterRetry));
   await phaseShot("recovered");
+  const filterReadIds = await page.evaluate(() =>
+    JSON.parse(document.documentElement.dataset.folioFixtureRetryFilterReads ?? "[]")
+  );
+  const receipt = { profile: testInfo.project.name, filterReadIds, phases: layouts };
+  const layoutJson = JSON.stringify(receipt);
+  await writeFile(
+    testInfo.outputPath(`F030-search-retry-layout-${testInfo.project.name}.json`),
+    layoutJson + "\n"
+  );
+  process.stdout.write(`F030_SEARCH_RETRY_LAYOUT ${layoutJson}\n`);
   process.stdout.write(
     `F030_SEARCH_RETRY ${JSON.stringify({ profile: testInfo.project.name, ...callsAfterRetry })}\n`
   );

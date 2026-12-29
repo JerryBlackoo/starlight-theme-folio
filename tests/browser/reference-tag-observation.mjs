@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { chromium } from "@playwright/test";
+import { measureSearchRetryLayout } from "./search-retry-layout.mjs";
 
 const index = new URL("https://bu.cnies.org/tags/");
 const home = new URL("/", index);
@@ -1515,6 +1516,11 @@ async function observePublicSearchRetry(page, frames) {
     title: searchRetryTitle,
   };
   const inspect = () => page.evaluate(readPublicSearchRetryState, stateArgs);
+  const captureRetry = async phase => {
+    const frame = await capture(page, phase);
+    const layout = await page.evaluate(measureSearchRetryLayout, searchRetryTitle);
+    frames.push({ ...frame, layout });
+  };
   const readTrace = () =>
     page.evaluate(() => {
       const trace = JSON.parse(document.documentElement.dataset.folioReferenceSearchRetry ?? "{}");
@@ -1557,7 +1563,7 @@ async function observePublicSearchRetry(page, frames) {
         if (error.name !== "TimeoutError") throw error;
       });
     const initial = await inspect();
-    frames.push(await capture(page, "search_retry_initializing"));
+    await captureRetry("search_retry_initializing");
 
     step = "release_first_initialization_failure";
     await page.evaluate(() =>
@@ -1580,14 +1586,14 @@ async function observePublicSearchRetry(page, frames) {
       });
     const failure = await inspect();
     const beforeRetry = await readTrace();
-    frames.push(await capture(page, "search_retry_unavailable"));
+    await captureRetry("search_retry_unavailable");
 
     step = "retry_the_same_query";
     await input.press("Enter");
     await result.waitFor();
     const retry = await inspect();
     const afterRetry = await readTrace();
-    frames.push(await capture(page, "search_retry_recovered"));
+    await captureRetry("search_retry_recovered");
     const initialFailureObserved =
       initial.queryRetained &&
       initial.searching &&
