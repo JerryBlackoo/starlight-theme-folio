@@ -221,6 +221,7 @@ test("F030 appends each delayed search result once", async ({ page }, testInfo) 
       contentType: "text/javascript",
       body: `
         let pending;
+        let failLastPage = true;
         export function createInstance() {
           return {
             async init() {},
@@ -233,8 +234,12 @@ test("F030 appends each delayed search result once", async ({ page }, testInfo) 
                       pending ??= fetch("/folio-fixture-pagination-release");
                       await pending;
                     }
+                    if (index === 20 && failLastPage) {
+                      failLastPage = false;
+                      throw new Error("Original fixture temporary failure");
+                    }
                     return {
-                      url: "/fixtures/search-pagination-" + (index + 1) + "/",
+                      url: "/fixtures/search-pagination- + (index + 1) + "/",
                       meta: { title: "Original result " + (index + 1) },
                       excerpt: "Original example for search pagination.",
                     };
@@ -304,8 +309,18 @@ test("F030 appends each delayed search result once", async ({ page }, testInfo) 
     await capture(lastRequested, "settled");
   }
 
+  const status = page.locator("#folio-search-status");
+  const successfulSummary = await status.textContent();
+  const unavailable = await page.locator(".folio-search-page").getAttribute("data-unavailable");
+  expect(unavailable).toBeTruthy();
+  await more.click();
+  await expect(status).toHaveText(unavailable!);
+  await expect(links).toHaveCount(20);
+  await expect(more).toBeEnabled();
+
   await more.click();
   await expect(links).toHaveCount(26);
+  await expect(status).toHaveText(successfulSummary!);
   await expect(more).toBeHidden();
   const destinations = await links.evaluateAll(items => items.map(e => e.getAttribute("href")));
   expect(new Set(destinations).size).toBe(26);

@@ -212,6 +212,13 @@ const categoryTree = folioConfig.categories
     return hasAny ? out : undefined;
   }
 
+  function resultSummary(root: HTMLElement): string {
+    const template = root.dataset.resultTpl || "{count} results ({ms} ms)";
+    return template
+      .replace("{count}", String(state.results.length))
+      .replace("{ms}", String(state.cost));
+  }
+
   async function renderBatch(root: HTMLElement, token: number): Promise<void> {
     const list = root.querySelector<HTMLOListElement>("#folio-search-results");
     const more = root.querySelector<HTMLButtonElement>("#folio-search-more");
@@ -272,6 +279,8 @@ const categoryTree = folioConfig.categories
     list.appendChild(frag);
     state.shown += loaded.length;
     more.hidden = state.shown >= state.results.length;
+    const status = root.querySelector("#folio-search-status");
+    if (status) status.textContent = resultSummary(root);
   }
 
   async function runSearch(root: HTMLElement, term: string): Promise<void> {
@@ -311,12 +320,8 @@ const categoryTree = folioConfig.categories
       state.cost = Math.max(1, Math.round(performance.now() - started));
       state.results = res.results ?? [];
 
-      const tpl = root.dataset.resultTpl || "{count} results ({ms} ms)";
-      status.textContent = tpl
-        .replace("{count}", String(state.results.length))
-        .replace("{ms}", String(state.cost));
-
       if (state.results.length === 0) {
+        status.textContent = resultSummary(root);
         empty.hidden = false;
         more.hidden = true;
         return;
