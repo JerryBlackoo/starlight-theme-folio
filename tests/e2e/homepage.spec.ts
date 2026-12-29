@@ -339,6 +339,17 @@ test("F011 category cards retain sequential keyboard focus and open their detail
     });
     const viewport = page.viewportSize();
     if (!viewport) throw new Error("Fixed viewports are required for category focus captures");
+    const x = Math.max(clip.x, 0);
+    const y = Math.max(clip.y, 0);
+    const width = Math.min(clip.x + clip.width, viewport.width) - x;
+    const height = Math.min(clip.y + clip.height, viewport.height) - y;
+    if ((width < clip.width || height < clip.height) && width > 0 && height > 0) {
+      await page.screenshot({
+        path: file(`clipped-${phase}`),
+        clip: { x, y, width, height },
+        animations: "disabled",
+      });
+    }
     expect(clip.x).toBeGreaterThanOrEqual(0);
     expect(clip.y).toBeGreaterThanOrEqual(0);
     expect(clip.x + clip.width).toBeLessThanOrEqual(viewport.width);
