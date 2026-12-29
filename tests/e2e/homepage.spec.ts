@@ -614,6 +614,7 @@ test("F030 keeps the latest query when an older search response finishes last", 
         const started = [];
         const finished = [];
         const pending = new Map();
+        const pageReads = [];
         document.addEventListener("folio-fixture-release-search", event => {
           const release = pending.get(event.detail);
           if (!release) return;
@@ -630,16 +631,21 @@ test("F030 keeps the latest query when an older search response finishes last", 
               await new Promise(resolve => pending.set(term, resolve));
               finished.push(term);
               document.documentElement.dataset.fixtureSearchFinished = JSON.stringify(finished);
+              const paged = term === "paged fixture query";
               return {
-                results: [{
+                results: Array.from({ length: paged ? 11 : 1 }, (_, index) => ({
                   async data() {
+                    if (index >= 10) {
+                      pageReads.push(term);
+                      document.documentElement.dataset.fixtureSearchPageReads = JSON.stringify(pageReads);
+                    }
                     return {
-                      url: "/",
-                      meta: { title: term + " fixture result" },
+                      url: paged ? "/#fixture-result-" + (index + 1) : "/",
+                      meta: { title: term + " fixture result" + (paged ? " " + (index + 1) : "") },
                       excerpt: "Original example for delayed query responses.",
                     };
                   },
-                }],
+                })),
               };
             },
           };
@@ -648,6 +654,7 @@ test("F030 keeps the latest query when an older search response finishes last", 
     })
   );
 
+  await page.clock.install();
   await page.goto("/search/");
   await choosePalette(page, palette(testInfo));
   const root = page.locator("html");
@@ -693,6 +700,107 @@ test("F030 keeps the latest query when an older search response finishes last", 
 
   const receipt = { profile: testInfo.project.name, started, finished, visible: later };
   process.stdout.write(`F030_SEARCH_ORDER ${JSON.stringify(receipt)}\n`);
+
+  const pending = "pending fixture query";
+  const edited = "edited fixture query";
+  const startedWhilePending = [...started, pending];
+  await input.fill(pending);
+  await input.press("Enter");
+  await expect(root).toHaveAttribute(
+    "data-fixture-search-started",
+    JSON.stringify(startedWhilePending)
+  );
+  const pauseAt = await page.evaluate(() => Date.now() + 1000);
+  await page.clock.pauseAt(pauseAt);
+
+  try {
+    await input.fill(edited);
+    await expect(input).toHaveValue(edited);
+    await release(pending);
+    await page.clock.runFor(20);
+    await expect(root).toHaveAttribute(
+      "data-fixture-search-finished",
+      JSON.stringify([...finished, pending])
+    );
+    await expect(page).toHaveURL(url => url.searchParams.get("q") === pending);
+    await expect(root).toHaveAttribute(
+      "data-fixture-search-started",
+      JSON.stringify(startedWhilePending)
+    );
+    const visibleDuringDebounce = await result.allTextContents();
+    await captureOrder("before-debounce");
+
+    await page.clock.runFor(199);
+    await expect(root).toHaveAttribute(
+      "data-fixture-search-started",
+      JSON.stringify(startedWhilePending)
+    );
+    await page.clock.runFor(1);
+    await expect(root).toHaveAttribute(
+      "data-fixture-search-started",
+      JSON.stringify([...startedWhilePending, edited])
+    );
+    await expect(page).toHaveURL(url => url.searchParams.get("q") === edited);
+    await release(edited);
+    await expect(result).toHaveText(edited + " fixture result");
+    await captureOrder("debounced");
+
+    const visibleAfterDebounce = await result.allTextContents();
+
+    const paged = "paged fixture query";
+    const editedPage = "edited pagination query";
+    const more = page.locator("#folio-search-more");
+    const startedWhilePaged = [...startedWhilePending, edited, paged];
+    await input.fill(paged);
+    await input.press("Enter");
+    await expect(root).toHaveAttribute(
+      "data-fixture-search-started",
+      JSON.stringify(startedWhilePaged)
+    );
+    await release(paged);
+    await expect(result).toHaveCount(10);
+    await expect(more).toBeVisible();
+
+    await input.fill(editedPage);
+    await expect(input).toHaveValue(editedPage);
+    await more.press("Enter");
+    await page.clock.runFor(20);
+    await expect(page).toHaveURL(url => url.searchParams.get("q") === paged);
+    await expect(root).toHaveAttribute(
+      "data-fixture-search-started",
+      JSON.stringify(startedWhilePaged)
+    );
+    const additionalPagesDuringDebounce = JSON.parse(
+      (await root.getAttribute("data-fixture-search-page-reads")) ?? "[]"
+    );
+    const previousRowsDuringDebounce = await result.count();
+    await captureOrder("pager-before-debounce");
+
+    await page.clock.runFor(200);
+    await expect(root).toHaveAttribute(
+      "data-fixture-search-started",
+      JSON.stringify([...startedWhilePaged, editedPage])
+    );
+    await expect(page).toHaveURL(url => url.searchParams.get("q") === editedPage);
+    await release(editedPage);
+    await expect(result).toHaveText(editedPage + " fixture result");
+    await captureOrder("pager-debounced");
+
+    const debounceReceipt = {
+      profile: testInfo.project.name,
+      visibleDuringDebounce,
+      visibleAfterDebounce,
+      additionalPagesDuringDebounce,
+      previousRowsDuringDebounce,
+      visibleAfterPaginationQuery: await result.allTextContents(),
+    };
+    process.stdout.write(`F030_SEARCH_DEBOUNCE ${JSON.stringify(debounceReceipt)}\n`);
+    expect(visibleDuringDebounce).toEqual([]);
+    expect(additionalPagesDuringDebounce).toEqual([]);
+    expect(previousRowsDuringDebounce).toBe(10);
+  } finally {
+    await page.clock.resume();
+  }
 });
 
 test("F030 searches only the committed IME input", async ({ page }, testInfo) => {
