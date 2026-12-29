@@ -1,3 +1,5 @@
+import { writeFile } from "node:fs/promises";
+import type { Locator } from "@playwright/test";
 import {
   test,
   expect,
@@ -46,15 +48,71 @@ test("F011 statistics and unavailable update dates survive palette choice and re
   await expect(page.locator("[data-folio-total]")).toHaveText(values);
   await expect(page.locator("html")).toHaveAttribute("data-theme", palette(testInfo));
   const updates = page.getByRole("region", { name: "Recent updates", exact: true });
-  await expect(updates.locator("[data-folio-update-state]")).toHaveText("Dates unavailable");
   const archiveLink = updates.getByRole("link", { name: "Browse the archive", exact: true });
-  await expect(archiveLink).toHaveCount(0);
+  await expect(updates.locator("[data-folio-update-state]")).toHaveText("Dates unavailable");
+  await expect(archiveLink).toHaveAttribute("href", "/archives/");
+  const updateDetail = async (target: Locator, phase: string) => {
+    await target.screenshot({
+      path: testInfo.outputPath(`F011-update-${testInfo.project.name}-${phase}.png`),
+      animations: "disabled",
+    });
+  };
+  await expect(archiveLink).not.toBeFocused();
   await updates.scrollIntoViewIfNeeded();
   await capture(page, testInfo, "F011.updates", `${mode}-after-refresh`, { fullPage: false });
-  await updates.screenshot({
-    path: testInfo.outputPath(`F011-update-${testInfo.project.name}-panel.png`),
-    animations: "disabled",
+  await updateDetail(updates, "panel");
+
+  let tabs = 0;
+  for (let step = 1; step <= 96; step++) {
+    await page.keyboard.press("Tab");
+    const reached = await archiveLink.evaluate(link => link === document.activeElement);
+    if (reached) {
+      tabs = step;
+      break;
+    }
+  }
+  expect(tabs).toBeGreaterThan(0);
+  await expect(archiveLink).toBeFocused();
+  await expect(archiveLink).toBeInViewport({ ratio: 1 });
+  const focus = await archiveLink.evaluate(link => {
+    const style = getComputedStyle(link);
+    return {
+      visible: link.matches(":focus-visible"),
+      outlineStyle: style.outlineStyle,
+      outlineWidth: Number.parseFloat(style.outlineWidth),
+    };
   });
+  expect(focus.visible).toBe(true);
+  expect(focus.outlineStyle).not.toBe("none");
+  expect(focus.outlineWidth).toBeGreaterThan(0);
+  await capture(page, testInfo, "F011.updates", `${mode}-archive-focused`, { fullPage: false });
+  await updateDetail(updates, "focused");
+
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(url => url.pathname === "/archives/");
+  const archiveHeading = page.locator(".folio-archives-shell h1");
+  await expect(archiveHeading).toBeVisible();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", palette(testInfo));
+  await capture(page, testInfo, "F011.updates", `${mode}-archive-open`, { fullPage: false });
+  await updateDetail(archiveHeading, "archive");
+
+  await page.goBack();
+  await expect(page).toHaveURL(url => url.pathname === "/" && !url.search && !url.hash);
+  await expect(page.locator("html")).toHaveAttribute("data-theme", palette(testInfo));
+  await expect(page.locator("[data-folio-total]")).toHaveText(values);
+  await expect(updates.locator("[data-folio-update-state]")).toHaveText("Dates unavailable");
+  await expect(updates.locator("time")).toHaveCount(0);
+  const returnFocus = await archiveLink.evaluate(link => {
+    if (link === document.activeElement) return "link";
+    return document.activeElement === document.body ? "body" : "other";
+  });
+  await updates.scrollIntoViewIfNeeded();
+  await capture(page, testInfo, "F011.updates", `${mode}-archive-returned`, { fullPage: false });
+  await updateDetail(updates, "returned");
+  await writeFile(
+    testInfo.outputPath(`F011-update-${testInfo.project.name}-keyboard.json`),
+    JSON.stringify({ tabs, focus, returnFocus, theme: palette(testInfo), mode }) + "\n"
+  );
 });
 
 test("F011 original sample entry is real and is not labelled imported content", async ({
