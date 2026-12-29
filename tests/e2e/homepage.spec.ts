@@ -280,6 +280,7 @@ test("F030 appends each delayed search result once", async ({ page }, testInfo) 
   try {
     await page.mouse.dblclick(box.x + box.width / 2, box.y + box.height / 2);
     await requested;
+    await expect(more).toHaveAttribute("aria-disabled", "true");
     await capture(more, "pending");
   } finally {
     finishBatch();
@@ -292,6 +293,7 @@ test("F030 appends each delayed search result once", async ({ page }, testInfo) 
   });
   try {
     await expect(links).toHaveCount(20, { timeout: 5000 });
+    await expect(more).not.toHaveAttribute("aria-disabled", "true");
     const destinations = await links.evaluateAll(items => items.map(e => e.getAttribute("href")));
     expect(new Set(destinations).size).toBe(20);
   } finally {

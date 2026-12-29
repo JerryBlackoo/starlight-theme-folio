@@ -215,10 +215,19 @@ const categoryTree = folioConfig.categories
   async function renderBatch(root: HTMLElement, token: number): Promise<void> {
     const list = root.querySelector<HTMLOListElement>("#folio-search-results");
     const more = root.querySelector<HTMLButtonElement>("#folio-search-more");
-    if (!list || !more) return;
+    if (!list || !more || token !== state.token || more.getAttribute("aria-disabled") === "true") {
+      return;
+    }
 
     const slice = state.results.slice(state.shown, state.shown + PAGE_SIZE);
-    const loaded = await Promise.all(slice.map(r => r.data()));
+    if (slice.length === 0) return;
+    more.setAttribute("aria-disabled", "true");
+    let loaded: ResultData[];
+    try {
+      loaded = await Promise.all(slice.map(r => r.data()));
+    } finally {
+      if (token === state.token) more.removeAttribute("aria-disabled");
+    }
     if (token !== state.token) return;
 
     const frag = document.createDocumentFragment();
@@ -280,12 +289,13 @@ const categoryTree = folioConfig.categories
 
     const token = ++state.token;
     const filters = activeFilterObject();
+    state.results = [];
+    state.shown = 0;
+    list.replaceChildren();
+    empty.hidden = true;
+    more.hidden = true;
+    more.removeAttribute("aria-disabled");
     if (!trimmed && !filters) {
-      state.results = [];
-      state.shown = 0;
-      list.innerHTML = "";
-      empty.hidden = true;
-      more.hidden = true;
       status.textContent = "";
       return;
     }
@@ -300,8 +310,6 @@ const categoryTree = folioConfig.categories
 
       state.cost = Math.max(1, Math.round(performance.now() - started));
       state.results = res.results ?? [];
-      state.shown = 0;
-      list.innerHTML = "";
 
       const tpl = root.dataset.resultTpl || "{count} results ({ms} ms)";
       status.textContent = tpl
@@ -593,7 +601,12 @@ const categoryTree = folioConfig.categories
     });
 
     more.addEventListener("click", () => {
-      void renderBatch(root, state.token);
+      const token = state.token;
+      void renderBatch(root, token).catch(() => {
+        if (token !== state.token) return;
+        const status = root.querySelector("#folio-search-status");
+        if (status) status.textContent = root.dataset.unavailable || "Search unavailable.";
+      });
     });
 
     void initFilters(root);
@@ -951,6 +964,11 @@ const categoryTree = folioConfig.categories
     font: inherit;
     font-size: 0.875rem;
     cursor: pointer;
+  }
+
+  .folio-search-more[aria-disabled="true"] {
+    cursor: wait;
+    opacity: 0.65;
   }
 
   .folio-search-more:hover {
