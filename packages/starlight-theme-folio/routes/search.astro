@@ -703,13 +703,17 @@ const categoryTree = folioConfig.categories
 
   .folio-search-input {
     inline-size: 100%;
-    padding: 0.7rem 4.5rem 0.7rem 0.95rem;
+    padding: 0.7rem 0.95rem;
     border: 1px solid var(--sl-color-gray-5);
     border-radius: var(--folio-radius-control, 8px);
     background: var(--sl-color-bg);
     color: var(--sl-color-fg);
     font: inherit;
     font-size: 1rem;
+  }
+
+  .folio-search-form:has(.folio-search-clear:not([hidden])) .folio-search-input {
+    padding-inline-end: 4.5rem;
   }
 
   .folio-search-input:focus {

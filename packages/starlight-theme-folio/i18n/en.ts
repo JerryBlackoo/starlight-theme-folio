@@ -120,7 +120,7 @@ export const en = {
   "folio.search.title": "Search",
   "folio.search.description": "Search documentation and pages.",
   "folio.search.inputLabel": "Search this site",
-  "folio.search.placeholder": "Search titles, headings, or keywords…",
+  "folio.search.placeholder": "Search titles or keywords…",
   "folio.search.clear": "Clear",
   "folio.search.filters": "Filters",
   "folio.search.empty": "No matching results found.",

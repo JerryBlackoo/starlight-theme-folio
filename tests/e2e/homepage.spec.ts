@@ -724,6 +724,7 @@ test("F030 retries filter loading without a keyword", async ({ page }, testInfo)
   const html = page.locator("html");
   const input = page.locator("#folio-search-input");
   const panel = page.locator("#folio-search-filter-panel");
+  const clear = page.locator("#folio-search-clear");
   const status = page.locator("#folio-search-status");
   const result = page.locator("#folio-search-results .folio-search-result-title");
   const phases: { phase: string; layout: ReturnType<typeof measureSearchRetryLayout> }[] = [];
@@ -751,7 +752,28 @@ test("F030 retries filter loading without a keyword", async ({ page }, testInfo)
   await expect(input).toHaveValue("");
   await expect(status).toHaveText("");
   await expect(panel).toBeHidden();
+  await expect(clear).toBeHidden();
   await expect(result).toHaveCount(0);
+  const blankField = await input.evaluate(async element => {
+    await document.fonts.ready;
+    const field = element as HTMLInputElement;
+    const inputStyle = getComputedStyle(field);
+    const { fontStyle, fontWeight, fontSize, fontFamily, letterSpacing } = getComputedStyle(
+      field,
+      "::placeholder"
+    );
+    const context = document.createElement("canvas").getContext("2d");
+    if (!context) throw new Error("Cannot measure the search placeholder");
+    context.font = `${fontStyle} ${fontWeight} ${fontSize} ${fontFamily}`;
+    const spacing = Number.parseFloat(letterSpacing) || 0;
+    const endPadding = Number.parseFloat(inputStyle.paddingInlineEnd);
+    const contentWidth =
+      field.clientWidth - Number.parseFloat(inputStyle.paddingInlineStart) - endPadding;
+    const hint = field.placeholder;
+    const hintWidth = context.measureText(hint).width + hint.length * spacing;
+    return { contentWidth, endPadding, hintWidth };
+  });
+  expect(blankField.contentWidth).toBeGreaterThanOrEqual(blankField.hintWidth);
   await capture("unavailable");
 
   await input.press("Enter");
@@ -778,8 +800,25 @@ test("F030 retries filter loading without a keyword", async ({ page }, testInfo)
   };
   await expect(html).toHaveAttribute("data-folio-fixture-blank-retry", JSON.stringify(filtered));
   await capture("filtered");
+
+  await input.fill("fixture keyword");
+  await input.press("Enter");
+  await expect(clear).toBeVisible();
+  await expect(result).toHaveCount(0);
+  await expect(page).toHaveURL(url => url.searchParams.get("q") === "fixture keyword");
+  const keywordEndPadding = await input.evaluate(element =>
+    Number.parseFloat(getComputedStyle(element).paddingInlineEnd)
+  );
+  expect(keywordEndPadding).toBeGreaterThan(blankField.endPadding);
+  const inputBox = await input.boundingBox();
+  const clearBox = await clear.boundingBox();
+  if (!inputBox || !clearBox) throw new Error("Cannot measure the search Clear button");
+  expect(clearBox.x).toBeGreaterThanOrEqual(inputBox.x + inputBox.width - keywordEndPadding);
+  await capture("keyword");
+
+  const layout = { blankField, keywordEndPadding };
   process.stdout.write(
-    `F030_BLANK_RETRY ${JSON.stringify({ profile: testInfo.project.name, ...filtered, phases })}\n`
+    `F030_BLANK_RETRY ${JSON.stringify({ profile: testInfo.project.name, ...filtered, phases, layout })}\n`
   );
 });
 
