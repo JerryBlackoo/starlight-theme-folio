@@ -61,7 +61,11 @@ jobs:
         shell: bash
         run: |
           review="$(git show -s --format='%(trailers:key=Folio-Review-Category-PNG,valueonly)' HEAD)"
-          if [[ "$review" == disclosed-article || "$review" == category-masthead ]]; then
+          home_review="$(git show -s --format='%(trailers:key=Folio-Review-Home-Tools,valueonly)' HEAD)"
+          if [[ "$home_review" == yes ]]; then
+            review=home-study-tools
+          fi
+          if [[ "$review" == disclosed-article || "$review" == category-masthead || "$review" == home-study-tools ]]; then
             echo "artifact=folio-integrated-study-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
             echo "mode=$review" >> "$GITHUB_OUTPUT"
           fi
@@ -141,13 +145,13 @@ jobs:
           const sourcePaths=["tests/browser/reference-tag-observation.mjs","astro.config.mjs","packages/starlight-theme-folio/options.ts","packages/starlight-theme-folio/index.ts","packages/starlight-theme-folio/lib/categories.ts","tests/category-index.test.ts","tests/fixtures/category-route-collision.config.mjs","src/components/HomePage.astro","src/content/docs/fixtures/study-tools.md","src/config/learning-reader-appearance.mjs","src/config/learning-navigation.mjs","src/components/PracticeSession.astro","src/content/docs/fixtures/reading.mdx","src/components/QuestionSearch.astro","src/components/QuestionNote.astro","src/lib/learning/storage.ts","src/content/docs/fixtures/catalog-dated.md","src/content/docs/fixtures/catalog-undated.md","packages/starlight-theme-folio/routes/tags-index.astro","packages/starlight-theme-folio/components/TagDetailView.astro","packages/starlight-theme-folio/components/PostRows.astro","packages/starlight-theme-folio/lib/tags.ts","packages/starlight-theme-folio/routes/categories-branch.astro","packages/starlight-theme-folio/routes/categories-index.astro","packages/starlight-theme-folio/i18n/en.ts","packages/starlight-theme-folio/i18n/zh-cn.ts","packages/starlight-theme-folio/components/CategorySubTree.astro","packages/starlight-theme-folio/components/CategoryCard.astro","packages/starlight-theme-folio/components/Header.astro","src/content/docs/fixtures/practice.mdx","src/content/docs/depth-fixture/level-two/level-three/level-four/deep-note.md","tests/fixtures/category-assignment/assigned-note.txt","tests/fixtures/category-assignment/unassigned-note.txt",test];
           const sourceHashes=Object.fromEntries(sourcePaths.map(p=>[p,sha(fs.readFileSync(path.join(app,p)))]));
           const tagProjects=["desktop-light","desktop-dark","mobile-light","mobile-dark"];
-          const config=`import base from ${JSON.stringify(pathToFileURL(path.join(harness,"playwright.config.ts")).href)};\nconst names=${JSON.stringify(tagProjects)};\nconst projects=base.projects.filter(p=>names.includes(p.name)).map(p=>p.name==="desktop-light"?p:{...p,grep:/F-014 tag index|F-013 category disclosure/});\nif(projects.length!==names.length) throw Error("Missing tag browser project");\nexport default {...base,projects,testDir:${JSON.stringify(path.join(harness,"tests/e2e"))},testMatch:"integrated-study-walkthrough.spec.ts",outputDir:${JSON.stringify(path.join(out,"tests"))},reporter:[["list"],["json",{outputFile:${JSON.stringify(path.join(out,"results.json"))}}]],webServer:{...base.webServer,cwd:${JSON.stringify(app)}}};\n`;
+          const config=`import base from ${JSON.stringify(pathToFileURL(path.join(harness,"playwright.config.ts")).href)};\nconst names=${JSON.stringify(tagProjects)};\nconst projects=base.projects.filter(p=>names.includes(p.name)).map(p=>p.name==="desktop-light"?p:{...p,grep:/F-014 tag index|F-013 category disclosure|F-011 home Study tools/});\nif(projects.length!==names.length) throw Error("Missing tag browser project");\nexport default {...base,projects,testDir:${JSON.stringify(path.join(harness,"tests/e2e"))},testMatch:"integrated-study-walkthrough.spec.ts",outputDir:${JSON.stringify(path.join(out,"tests"))},reporter:[["list"],["json",{outputFile:${JSON.stringify(path.join(out,"results.json"))}}]],webServer:{...base.webServer,cwd:${JSON.stringify(app)}}};\n`;
           fs.writeFileSync(path.join(out,"integration.config.mts"),config);
           fs.writeFileSync(path.join(out,"source.json"),JSON.stringify({sourceCommit:git(app,"rev-parse","HEAD"),sourceTree:git(app,"rev-parse","HEAD^{tree}"),featureIds:["INTEGRATED-STUDY"],sourceHashes,scenarioSha256:sha(scenario),harnessCommit:git(harness,"rev-parse","HEAD"),configSha256:sha(config),fixtureClass:"original-public-synthetic",project:"desktop-light",tagProjects,runId:process.env.GITHUB_RUN_ID,runAttempt:process.env.GITHUB_RUN_ATTEMPT},null,2)+"\n");
           NODE
-      - name: Run the study walkthrough and four tag and category profiles
+      - name: Run the study walkthrough and four navigation profiles
         run: ../harness/node_modules/.bin/playwright test --config "$INTEGRATION_REPORT/integration.config.mts"
-      - name: Verify the tag and category screenshot matrices
+      - name: Verify the tag, category and Home screenshot matrices
         shell: bash
         run: |
           node --input-type=module <<'NODE'
@@ -165,6 +169,10 @@ jobs:
             "mobile-dark": {width: 390, height: 844, theme: "dark"},
           };
           const routesByPhase = {
+            "home-study-tools-before": "/",
+            "home-study-tools-focused": "/",
+            "home-study-tools-destination": "/fixtures/study-tools/",
+            "home-study-tools-returned": "/",
             "tags-index": "/tags/",
             "tags-detail": "/tags/study-catalog/",
             "tags-reloaded": "/tags/study-catalog/",
@@ -207,7 +215,7 @@ jobs:
           for (const directory of fs.readdirSync(tests, {withFileTypes: true})) {
             if (!directory.isDirectory()) continue;
             for (const filename of fs.readdirSync(path.join(tests, directory.name))) {
-              const match = /^INTEGRATED-STUDY-((?:tags|categories)-[a-z-]+)\.json$/.exec(filename);
+              const match = /^INTEGRATED-STUDY-((?:tags|categories|home-study-tools)-[a-z-]+)\.json$/.exec(filename);
               if (!match) continue;
               const metadata = JSON.parse(fs.readFileSync(path.join(tests, directory.name, filename), "utf8"));
               const profile = profiles[metadata.project];
@@ -237,7 +245,7 @@ jobs:
               if (!captures.has(project + "/" + phase)) throw Error("Missing capture: " + project + "/" + phase);
             }
           }
-          for (const [surface, prefix] of [["tag", "tags-"], ["category", "categories-"]]) {
+          for (const [surface, prefix] of [["tag", "tags-"], ["category", "categories-"], ["home-study-tools", "home-study-tools-"]]) {
             const selected = [...captures.values()].filter(capture => capture.phase.startsWith(prefix));
             fs.writeFileSync(path.join(out, surface + "-capture-matrix.json"),
               JSON.stringify({sourceCommit: source.sourceCommit, sourceTree: source.sourceTree,
@@ -434,8 +442,10 @@ jobs:
             ${{ env.INTEGRATION_REPORT }}/results.json
             ${{ env.INTEGRATION_REPORT }}/tag-capture-matrix.json
             ${{ env.INTEGRATION_REPORT }}/category-capture-matrix.json
+            ${{ env.INTEGRATION_REPORT }}/home-study-tools-capture-matrix.json
             ${{ env.INTEGRATION_REPORT }}/category-disclosure-comparison.json
             ${{ env.INTEGRATION_REPORT }}/tests/*/category-disclosure-categories-*.json
+            ${{ env.INTEGRATION_REPORT }}/tests/*/home-study-tools-keyboard.json
             ${{ env.INTEGRATION_REPORT }}/category-route-rejection.txt
             ${{ env.INTEGRATION_REPORT }}/category-review-*.jpg
             ${{ env.INTEGRATION_REPORT }}/assignment-review-*.jpg
@@ -487,7 +497,10 @@ jobs:
           const tests = path.join(root, "tests");
           const sourceBytes = fs.readFileSync(path.join(root, "source.json"));
           const source = JSON.parse(sourceBytes);
-          const matrix = JSON.parse(fs.readFileSync(path.join(root, "category-capture-matrix.json")));
+          const mode = process.env.FOLIO_REVIEW_MODE;
+          const homeReview = mode === "home-study-tools";
+          const matrixName = homeReview ? "home-study-tools-capture-matrix.json" : "category-capture-matrix.json";
+          const matrix = JSON.parse(fs.readFileSync(path.join(root, matrixName)));
           const candidateCommit = process.env.FOLIO_REVIEW_COMMIT;
           const profile = process.env.FOLIO_REVIEW_PROFILE;
           const hash = bytes => createHash("sha256").update(bytes).digest("hex");
@@ -502,11 +515,15 @@ jobs:
             throw Error("Unexpected source receipt for the original category viewports.");
           }
 
-          const mode = process.env.FOLIO_REVIEW_MODE;
-          if (!["disclosed-article", "category-masthead"].includes(mode)) {
+          if (!["disclosed-article", "category-masthead", "home-study-tools"].includes(mode)) {
             throw Error("Unrecognized category viewport review mode.");
           }
-          const routes = mode === "category-masthead" ? {
+          const routes = homeReview ? {
+            "home-study-tools-before": "/",
+            "home-study-tools-focused": "/",
+            "home-study-tools-destination": "/fixtures/study-tools/",
+            "home-study-tools-returned": "/",
+          } : mode === "category-masthead" ? {
             "categories-masthead-before": "/fixtures/reading/",
             "categories-masthead-focused": "/fixtures/reading/",
             "categories-masthead-home": "/",
@@ -530,28 +547,46 @@ jobs:
             if (!receipt.startsWith(tests + path.sep)) throw Error("Unexpected keyboard receipt path.");
             return receipt;
           };
-          const receiptPath = pathToReceipt("category-disclosure-categories-keyboard.json");
-          const keyboard = JSON.parse(fs.readFileSync(receiptPath));
-          if (keyboard.profile !== profile ||
-              ![keyboard.expandTabs, keyboard.articleTabs].every(n => Number.isInteger(n) && n > 0 && n <= 96)) {
-            throw Error("Unverified sequential keyboard focus for " + profile);
-          }
-          console.log("FOLIO_CATEGORY_KEYBOARD " + JSON.stringify({candidateCommit, ...keyboard}));
-          if (mode === "category-masthead") {
-            const title = JSON.parse(fs.readFileSync(
-              pathToReceipt("category-disclosure-categories-masthead-keyboard.json")));
-            if (title.profile !== profile || !Number.isInteger(title.titleTabs) ||
-                title.titleTabs < 1 || title.titleTabs > 96 || title.reverseFocus !== true ||
-                title.titleFocus?.visible !== true || typeof title.titleFocus.outlineStyle !== "string" ||
-                title.titleFocus.outlineStyle === "none" ||
-                !Number.isFinite(title.titleFocus.outlineWidth) || title.titleFocus.outlineWidth <= 0 ||
-                !["title", "body", "other"].includes(title.firstBackFocus)) {
-              throw Error("Unverified category-to-masthead focus for " + profile);
+          if (homeReview) {
+            const keyboard = JSON.parse(fs.readFileSync(
+              pathToReceipt("home-study-tools-keyboard.json")));
+            const expectedTheme = profile.endsWith("-dark") ? "dark" : "gray";
+            if (keyboard.profile !== profile || keyboard.theme !== expectedTheme ||
+                !Number.isInteger(keyboard.tabs) || keyboard.tabs < 1 || keyboard.tabs > 96 ||
+                keyboard.focus?.visible !== true || typeof keyboard.focus.outlineStyle !== "string" ||
+                keyboard.focus.outlineStyle === "none" ||
+                !Number.isFinite(keyboard.focus.outlineWidth) || keyboard.focus.outlineWidth <= 0 ||
+                !["link", "body", "other"].includes(keyboard.returnFocus)) {
+              throw Error("Unverified Home Study tools keyboard focus for " + profile);
             }
-            const before = frames.find(frame => frame.phase === "categories-masthead-before");
-            const focused = frames.find(frame => frame.phase === "categories-masthead-focused");
-            if (before.sha256 === focused.sha256) throw Error("Masthead focus did not change the captured pixels.");
-            console.log("FOLIO_CATEGORY_MASTHEAD " + JSON.stringify({candidateCommit, ...title}));
+            const before = frames.find(frame => frame.phase === "home-study-tools-before");
+            const focused = frames.find(frame => frame.phase === "home-study-tools-focused");
+            if (before.sha256 === focused.sha256) throw Error("Study tools focus did not change the captured pixels.");
+            console.log("FOLIO_HOME_TOOLS_KEYBOARD " + JSON.stringify({candidateCommit, ...keyboard}));
+          } else {
+            const receiptPath = pathToReceipt("category-disclosure-categories-keyboard.json");
+            const keyboard = JSON.parse(fs.readFileSync(receiptPath));
+            if (keyboard.profile !== profile ||
+                ![keyboard.expandTabs, keyboard.articleTabs].every(n => Number.isInteger(n) && n > 0 && n <= 96)) {
+              throw Error("Unverified sequential keyboard focus for " + profile);
+            }
+            console.log("FOLIO_CATEGORY_KEYBOARD " + JSON.stringify({candidateCommit, ...keyboard}));
+            if (mode === "category-masthead") {
+              const title = JSON.parse(fs.readFileSync(
+                pathToReceipt("category-disclosure-categories-masthead-keyboard.json")));
+              if (title.profile !== profile || !Number.isInteger(title.titleTabs) ||
+                  title.titleTabs < 1 || title.titleTabs > 96 || title.reverseFocus !== true ||
+                  title.titleFocus?.visible !== true || typeof title.titleFocus.outlineStyle !== "string" ||
+                  title.titleFocus.outlineStyle === "none" ||
+                  !Number.isFinite(title.titleFocus.outlineWidth) || title.titleFocus.outlineWidth <= 0 ||
+                  !["title", "body", "other"].includes(title.firstBackFocus)) {
+                throw Error("Unverified category-to-masthead focus for " + profile);
+              }
+              const before = frames.find(frame => frame.phase === "categories-masthead-before");
+              const focused = frames.find(frame => frame.phase === "categories-masthead-focused");
+              if (before.sha256 === focused.sha256) throw Error("Masthead focus did not change the captured pixels.");
+              console.log("FOLIO_CATEGORY_MASTHEAD " + JSON.stringify({candidateCommit, ...title}));
+            }
           }
           const sourceReceiptSha256 = hash(sourceBytes);
           const [width, height] = profile.startsWith("desktop-") ? [1440, 900] : [390, 844];
@@ -569,6 +604,7 @@ jobs:
               }));
             }
           }
+          const viewportByteLimit = (homeReview ? 768 : 512) * 1024;
           let totalBytes = 0;
           for (const frame of frames) {
             const location = path.resolve(tests, frame.screenshot);
@@ -580,13 +616,33 @@ jobs:
             }
             const bytes = fs.readFileSync(location);
             totalBytes += bytes.length;
-            if (totalBytes > 512 * 1024 || bytes.length < 24 ||
+            if (totalBytes > viewportByteLimit) throw Error("Original viewport byte budget exceeded for " + profile);
+            if (bytes.length < 24 ||
                 bytes.subarray(0, 8).toString("hex") !== "89504e470d0a1a0a" ||
                 bytes.readUInt32BE(16) !== width || bytes.readUInt32BE(20) !== height ||
                 hash(bytes) !== frame.sha256) {
               throw Error("Invalid original category viewport bytes: " + frame.phase);
             }
-            writePngChunks("FOLIO_CATEGORY_VIEWPORT_PNG", bytes, {...frame, width, height});
+            if (!homeReview) {
+              writePngChunks("FOLIO_CATEGORY_VIEWPORT_PNG", bytes, {...frame, width, height});
+              continue;
+            }
+            const phase = frame.phase.slice("home-study-tools-".length);
+            const detail = fs.readFileSync(pathToReceipt("INTEGRATED-STUDY-home-tools-detail-" + phase + ".png"));
+            if (detail.length < 24 || detail.length > 96 * 1024 ||
+                detail.subarray(0, 8).toString("hex") !== "89504e470d0a1a0a") {
+              throw Error("Invalid original Study tools detail PNG: " + phase);
+            }
+            const cropWidth = detail.readUInt32BE(16);
+            const cropHeight = detail.readUInt32BE(20);
+            if (cropWidth < 1 || cropHeight < 1 || cropWidth > width || cropHeight > height) {
+              throw Error("Study tools detail exceeds its viewport: " + phase);
+            }
+            console.log("FOLIO_HOME_TOOLS_VIEWPORT " + JSON.stringify({candidateCommit, ...frame}));
+            writePngChunks("FOLIO_HOME_TOOLS_DETAIL_PNG", detail, {
+              project: profile, theme, route: frame.route, phase, width: cropWidth, height: cropHeight,
+              sha256: hash(detail), viewportSha256: frame.sha256,
+            });
           }
           if (mode === "category-masthead") {
             const caption = fs.readFileSync(pathToReceipt("INTEGRATED-STUDY-home-tools-caption.png"));
@@ -604,5 +660,5 @@ jobs:
               width: cropWidth, height: cropHeight, sha256: hash(caption),
             });
           }
-          console.log("Exported " + size + " verified original category viewports for " + profile);
+          console.log("Exported " + size + " verified original viewports for " + profile);
           NODE
