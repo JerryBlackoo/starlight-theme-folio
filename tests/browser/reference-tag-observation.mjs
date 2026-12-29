@@ -63,6 +63,7 @@ const canonicalDestinations = new Map([
   [indexAlias.href, index.href],
   [categoriesHomeAlias.href, categoriesHome.href],
   [archiveAlias.href, archive.href],
+  ...(searchShortcut ? [[new URL("/search", home).href, new URL("/search/", home).href]] : []),
   [articleAlias.href, article.href],
   [graduateAlias.href, graduate.href],
   [mindmapCategoryAlias.href, mindmapCategory.href],
