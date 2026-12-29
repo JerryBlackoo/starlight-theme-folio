@@ -53,8 +53,8 @@ test("F011 opens the recent updates section directly from the Home hero by keybo
   const heading = updates.getByRole("heading", { level: 2, name: "Recent updates", exact: true });
   const file = (phase: string) =>
     testInfo.outputPath(`F011-jump-${testInfo.project.name}-${phase}.png`);
-  const captureActions = async (phase: string) => {
-    const box = await actions.boundingBox();
+  const captureArea = async (area: Locator, phase: string) => {
+    const box = await area.boundingBox();
     const viewport = page.viewportSize();
     if (!box || !viewport) throw new Error("The Home action group and viewport must be available");
     const padding = 8;
@@ -74,9 +74,15 @@ test("F011 opens the recent updates section directly from the Home hero by keybo
   };
 
   await actions.scrollIntoViewIfNeeded();
-  await captureActions("before");
+  await captureArea(actions, "before");
   expect(await jump.count(), "Home hero must expose a direct Recent updates link").toBe(1);
   await expect(jump).toHaveAttribute("href", "#folio-home-updates-heading");
+  if ((page.viewportSize()?.width ?? 0) >= 1280) {
+    const rows = await actions.getByRole("link").evaluateAll(links => {
+      return [...new Set(links.map(link => Math.round(link.getBoundingClientRect().top)))];
+    });
+    expect(rows).toHaveLength(1);
+  }
   const tabs = await tabTo(page, jump);
   await expect(jump).toBeFocused();
   const focus = await jump.evaluate(link => {
@@ -90,7 +96,11 @@ test("F011 opens the recent updates section directly from the Home hero by keybo
   expect(focus.visible).toBe(true);
   expect(focus.outlineStyle).not.toBe("none");
   expect(focus.outlineWidth).toBeGreaterThan(0);
-  await captureActions("focused");
+  await captureArea(actions, "focused");
+  await page.keyboard.press("Tab");
+  await expect(jump).not.toBeFocused();
+  await page.keyboard.press("Shift+Tab");
+  await expect(jump).toBeFocused();
 
   await page.keyboard.press("Enter");
   await expect(page).toHaveURL(/#folio-home-updates-heading$/);
@@ -98,7 +108,7 @@ test("F011 opens the recent updates section directly from the Home hero by keybo
   await expect(heading).toBeInViewport({ ratio: 1 });
   await expect(updates.getByText("Dates unavailable", { exact: true })).toBeVisible();
   await expect(updates.locator("time")).toHaveCount(0);
-  await updates.screenshot({ path: file("destination"), animations: "disabled" });
+  await captureArea(updates, "destination");
 
   await page.goBack();
   await expect(page).toHaveURL(url => url.pathname === "/" && !url.hash);
@@ -109,7 +119,7 @@ test("F011 opens the recent updates section directly from the Home hero by keybo
     return document.activeElement === document.body ? "body" : "other";
   });
   await actions.scrollIntoViewIfNeeded();
-  await captureActions("returned");
+  await captureArea(actions, "returned");
   await writeFile(
     testInfo.outputPath(`F011-jump-${testInfo.project.name}-keyboard.json`),
     JSON.stringify({ tabs, focus, returnFocus, theme: palette(testInfo), mode }) + "\n"

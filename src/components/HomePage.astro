@@ -660,6 +660,13 @@ const { heading, introduction } = homeCopy[categoriesOnly ? "categories-only" : 
     }
   }
 
+  @media (min-width: 80rem) {
+    .folio-home-hero-actions > a {
+      padding-inline: 0.65rem;
+      font-size: var(--sl-text-sm);
+    }
+  }
+
   @media (max-width: 48rem) {
     .folio-home .folio-home-hero,
     .folio-home-feature-grid {
@@ -711,7 +718,7 @@ const { heading, introduction } = homeCopy[categoriesOnly ? "categories-only" : 
   }
 
   .folio-home-updates-jump {
-    padding-inline: 0.6rem;
+    padding-inline: 0.35rem;
     font-size: var(--sl-text-sm);
     scroll-margin-block: 1rem;
   }
