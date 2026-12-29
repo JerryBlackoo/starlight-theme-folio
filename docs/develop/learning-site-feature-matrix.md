@@ -210,7 +210,7 @@ GitHub 托管 Chromium 在 390 × 844 模拟手机视口中实测参考站[标�
 
 [键盘路径 #113](https://github.com/JerryBlackoo/starlight-theme-folio/pull/113) 在同一原创合成首页复查内联学习工具链接。浅色、深色设置下，桌面按 12 次 Tab、移动视口按 8 次 Tab 聚焦链接，轮廓宽度为 1 px。Enter 打开学习工具页，后退返回首页并保留主题，焦点落在页面 `body`。独立复核逐张查看 16 张原始局部图，四种配置下的进入前和返回说明图均与 #112 对应原图逐字节一致。 [托管原图与键盘回执](https://github.com/JerryBlackoo/starlight-theme-folio/actions/runs/52416115273/artifacts/18099803925)
 
-[公开首页实测 #114](https://github.com/JerryBlackoo/starlight-theme-folio/pull/114) 在 390 × 844 和 1440 × 900 的灰色、深色浏览器视口中，点击最近更新后目标标题进入视口。移动按 5 次、桌面按 9 次 Tab 可聚焦分类入口，按 Enter 后从 `/categories` 经 307 到 `/categories/`，响应 200。后退返回首页并保持主题，焦点位于页面 `body`。页面统计标签显示文章 2.2k、分类 58、题目 30.6k、字数 48.5M。当前清单与日期仍需核对。公开参考仅保留动作、尺寸和截图摘要。 [托管交互回执](https://github.com/JerryBlackoo/starlight-theme-folio/actions/runs/52421920582/artifacts/18101674987)
+[公开首页实测 #114](https://github.com/JerryBlackoo/starlight-theme-folio/pull/114) 在 390 × 844 和 1440 × 900 的灰色、深色浏览器视口中，点击最近更新后，包含标题的目标区域进入视口。移动按 5 次、桌面按 9 次 Tab 可聚焦分类入口，按 Enter 后从 `/categories` 经 307 到 `/categories/`，响应 200。后退返回首页并保持主题，焦点位于页面 `body`。页面统计标签显示文章 2.2k、分类 58、题目 30.6k、字数 48.5M。当前清单与日期仍需核对。公开参考仅保留动作、尺寸和截图摘要。 [托管交互回执](https://github.com/JerryBlackoo/starlight-theme-folio/actions/runs/52421920582/artifacts/18101674987)
 
 | 功能与任务 | 路由或拟议测试环境 | 参考状态 | 证据 | 观察或待执行检查 | 后备方案 |
 | --- | --- | --- | --- | --- | --- |
