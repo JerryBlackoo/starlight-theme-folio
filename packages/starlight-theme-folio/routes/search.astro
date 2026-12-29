@@ -608,6 +608,8 @@ const categoryTree = folioConfig.categories
     };
     const schedule = () => {
       cancelSearch();
+      // A response for the old term can settle before the next search starts.
+      if (input.value.trim() !== state.term) state.token += 1;
       timer = setTimeout(() => {
         timer = undefined;
         void runSearch(root, input.value);
@@ -649,6 +651,7 @@ const categoryTree = folioConfig.categories
     });
 
     more.addEventListener("click", () => {
+      if (timer !== undefined && input.value.trim() !== state.term) return;
       const token = state.token;
       void renderBatch(root, token).catch(() => {
         if (token !== state.token) return;
