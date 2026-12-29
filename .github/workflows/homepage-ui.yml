@@ -313,10 +313,10 @@ jobs:
           if (source.mode !== "available" || source.runId !== process.env.GITHUB_RUN_ID ||
               source.fixtureClass !== "original-public-synthetic") throw Error("Unexpected search source");
           const pagination = process.env.SEARCH_PAGINATION_REVIEW === "yes";
-          const phases = pagination ? ["before", "pending", "settled", "replacement-waiting", "replacement-settled"] : process.env.SEARCH_SHORTCUT_REVIEW === "baseline"
+          const phases = pagination ? ["before", "pending", "settled", "replacement-waiting", "replacement-settled", "keyboard-before", "keyboard-final"] : process.env.SEARCH_SHORTCUT_REVIEW === "baseline"
             ? ["before", "arrived"] : ["before", "arrived", "refocused", "cleared"];
           const pattern = pagination
-            ? /^F030-search-pagination-(desktop-light|desktop-dark|mobile-light|mobile-dark)-(before|pending|settled|replacement-waiting|replacement-settled)\.png$/
+            ? /^F030-search-pagination-(desktop-light|desktop-dark|mobile-light|mobile-dark)-(before|pending|settled|replacement-waiting|replacement-settled|keyboard-before|keyboard-final)\.png$/
             : /^F030-search-shortcut-(desktop-light|desktop-dark|mobile-light|mobile-dark)-(before|arrived|refocused|cleared)\.png$/;
           const report = path.join(root, "tests");
           const found = new Set();

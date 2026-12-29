@@ -351,12 +351,22 @@ test("F030 appends each delayed search result once", async ({ page }, testInfo) 
   await expect(links).toHaveCount(20);
   await expect(more).toBeEnabled();
 
-  await more.click();
+  await more.focus();
+  await expect(more).toBeFocused();
+  await more.scrollIntoViewIfNeeded();
+  await capture(more, "keyboard-before");
+  await page.keyboard.press("Enter");
   await expect(links).toHaveCount(26);
   await expect(status).toHaveText(successfulSummary!);
   await expect(more).toBeHidden();
   const destinations = await links.evaluateAll(items => items.map(e => e.getAttribute("href")));
   expect(new Set(destinations).size).toBe(26);
+  const firstFinalResult = links.nth(20);
+  const focusAfterFinalPage = await firstFinalResult.evaluate(result =>
+    document.activeElement === result ? "first-new-result" : document.activeElement?.tagName
+  );
+  await firstFinalResult.scrollIntoViewIfNeeded();
+  await capture(firstFinalResult, "keyboard-final");
 
   try {
     await input.fill("stale fixture");
@@ -394,6 +404,8 @@ test("F030 appends each delayed search result once", async ({ page }, testInfo) 
     finishStale();
     finishReplacement();
   }
+
+  expect(focusAfterFinalPage).toBe("first-new-result");
 });
 
 test("F011 statistics and unavailable update dates survive palette choice and refresh", async ({
