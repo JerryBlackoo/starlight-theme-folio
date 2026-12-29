@@ -110,6 +110,7 @@ jobs:
             keyboard-archives-dark) scenario=(archives-dark) ;;
             keyboard-archives-undated) scenario=(archives-undated) ;;
             keyboard-posts) scenario=(posts) ;;
+            keyboard-home-navigation) scenario=(home-navigation) ;;
             keyboard-category) scenario=(category) ;;
             keyboard-category-dark) scenario=(category-dark) ;;
             keyboard-category-article) scenario=(category-article) ;;
@@ -251,6 +252,51 @@ jobs:
               JSON.stringify({sourceCommit: source.sourceCommit, sourceTree: source.sourceTree,
                               captures: selected}, null, 2) + "\n");
             console.log("Verified " + selected.length + " original " + surface + " screenshots across four browser profiles.");
+          }
+
+          const homeObservation = path.join(out, "reference-home-navigation-observation.json");
+          if (fs.existsSync(homeObservation)) {
+            const reference = JSON.parse(fs.readFileSync(homeObservation, "utf8"));
+            const scenarios = new Set(Object.values(profiles).map(p => p.width + "/" + p.theme));
+            if (reference.source !== "https://bu.cnies.org/" ||
+                reference.candidateCommit !== source.sourceCommit ||
+                reference.probeSha256 !== source.sourceHashes["tests/browser/reference-tag-observation.mjs"] ||
+                reference.evidence.length !== scenarios.size) {
+              throw Error("Home observation does not match its exact input");
+            }
+            const phases = new Map([
+              ["home_initial", "/"],
+              ["home_latest", "/"],
+              ["home_category_focused", "/"],
+              ["home_category_open", "/categories/"],
+              ["home_returned", "/"],
+            ]);
+            for (const item of reference.evidence) {
+              const {width, height} = item.dimensions;
+              if (!scenarios.delete(width + "/" + item.requestedTheme)) {
+                throw Error("Unexpected reference Home profile");
+              }
+              const seen = new Set();
+              for (const frame of item.frames ?? []) {
+                const expectedRoute = frame.phase === "home_category_open" && item.categoryTarget === "home_anchor"
+                  ? "/"
+                  : phases.get(frame.phase);
+                if (seen.has(frame.phase) || expectedRoute !== frame.route ||
+                    frame.frame?.width !== width || frame.frame?.height !== height ||
+                    !/^[0-9a-f]{64}$/.test(frame.frame?.sha256)) {
+                  throw Error("Invalid reference Home viewport receipt");
+                }
+                seen.add(frame.phase);
+              }
+              if (item.status === "observed" && (seen.size !== phases.size ||
+                  item.latestTarget?.inViewport !== true || !Number.isInteger(item.categoryTabs) ||
+                  item.categoryFocus?.focusVisible !== true ||
+                  !["home_anchor", "category_index"].includes(item.categoryTarget) ||
+                  item.frames.some(f => f.actualTheme !== item.requestedTheme))) {
+                throw Error("Incomplete successful Home reference interaction");
+              }
+            }
+            console.log("Verified reference Home phase and screenshot metadata for four profiles.");
           }
 
           const referencePath = path.join(out, "reference-category-observation.json");
@@ -460,6 +506,7 @@ jobs:
             ${{ env.INTEGRATION_REPORT }}/reference-category-masthead-observation.json
             ${{ env.INTEGRATION_REPORT }}/category-masthead-comparison.json
             ${{ env.INTEGRATION_REPORT }}/reference-posts-observation.json
+            ${{ env.INTEGRATION_REPORT }}/reference-home-navigation-observation.json
             ${{ env.INTEGRATION_REPORT }}/tests/*/INTEGRATED-STUDY-*.png
             ${{ env.INTEGRATION_REPORT }}/tests/*/INTEGRATED-STUDY-*.json
             ${{ env.INTEGRATION_REPORT }}/tests/*/capture-attempts/INTEGRATED-STUDY-*/**

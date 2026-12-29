@@ -7,6 +7,8 @@ const index = new URL("https://bu.cnies.org/tags/");
 const home = new URL("/", index);
 const archive = new URL("/archives/", index);
 const posts = new URL("/posts/", index);
+const categoriesHome = new URL("/categories/", index);
+const categoriesHomeAlias = new URL(categoriesHome.pathname.slice(0, -1), index);
 const graduate = new URL("/categories/graduate-entrance/", index);
 const graduateAlias = new URL(graduate.href.slice(0, -1));
 const computerCategory = new URL("408/", graduate);
@@ -22,6 +24,7 @@ const archiveDark = process.argv[2] === "archives-dark";
 const archiveUndated = process.argv[2] === "archives-undated";
 const observeArchives = process.argv[2] === "archives" || archiveDark || archiveUndated;
 const observePosts = process.argv[2] === "posts";
+const observeHome = process.argv[2] === "home-navigation";
 const categoryMastheadDark = process.argv[2] === "category-masthead-dark";
 const categoryDark = process.argv[2] === "category-dark" || categoryMastheadDark;
 const deepDark = process.argv[2] === "category-deep-dark";
@@ -49,6 +52,7 @@ const canonicalDestinations = new Map([
   [detailAlias.href, detail.href],
   [alternateAlias.href, alternate.href],
   [indexAlias.href, index.href],
+  [categoriesHomeAlias.href, categoriesHome.href],
   [articleAlias.href, article.href],
   [graduateAlias.href, graduate.href],
   [mindmapCategoryAlias.href, mindmapCategory.href],
@@ -77,6 +81,7 @@ const documentPaths = new Set(
       ? [mindmapCategory.pathname, mindmapCategoryAlias.pathname, organizationCategory.pathname]
       : null,
     observePosts ? [posts.pathname, graduate.pathname, graduateAlias.pathname] : null,
+    observeHome ? [home.pathname, categoriesHome.pathname, categoriesHomeAlias.pathname] : null,
     observeArchives ? [archive.pathname, article.pathname, articleAlias.pathname] : null,
   ].find(Boolean) ?? tagDocumentPaths
 );
@@ -1062,6 +1067,191 @@ async function observePostsHub(browser, dimensions) {
   }
 }
 
+async function observeHomeNavigation(browser, dimensions, requestedTheme) {
+  const context = await newViewportContext(browser, dimensions);
+  const frames = [];
+  const documentReceipts = [];
+  let step = "open_home";
+  let selectedTheme;
+  let latestTarget;
+  let categoryTabs;
+  let categoryFocus;
+  try {
+    await routeReadOnly(context, documentReceipts);
+    const page = await context.newPage();
+    page.setDefaultTimeout(8000);
+    const response = await page.goto(home.href, { waitUntil: "domcontentloaded", timeout: 15000 });
+    if (!response?.ok() || page.url() !== home.href) {
+      return { status: "home_unavailable", dimensions, requestedTheme, documentReceipts };
+    }
+    const main = page.locator("main");
+    const homeHeading = main.getByRole("heading", { level: 1 }).filter({ visible: true }).first();
+    await homeHeading.waitFor();
+    if (requestedTheme === "dark") {
+      step = "select_home_dark_palette";
+      selectedTheme = await selectDarkTheme(page);
+      if (selectedTheme !== "dark_selected") {
+        return { status: "dark_palette_unverified", dimensions, requestedTheme, selectedTheme };
+      }
+      await page.reload({ waitUntil: "domcontentloaded" });
+      await page.waitForFunction(() => document.documentElement.dataset.theme === "dark");
+    }
+
+    step = "locate_home_links";
+    const latest = main.getByRole("link", { name: "看看最新更新", exact: true });
+    const categories = main.getByRole("link", { name: "按分类开始浏览", exact: true });
+    await latest.waitFor();
+    await categories.waitFor();
+    const identifyLink = link =>
+      link.evaluate(element => {
+        const url = new URL(element.href);
+        const safe =
+          url.origin === location.origin &&
+          !url.search &&
+          !element.hasAttribute("download") &&
+          (!element.target || element.target === "_self");
+        return safe ? { route: url.pathname, fragment: url.hash } : null;
+      });
+    const latestLink = await identifyLink(latest);
+    const categoryLink = await identifyLink(categories);
+    const isAnchor = link =>
+      link?.route === home.pathname && /^#[a-z][a-z0-9_-]{0,63}$/i.test(link.fragment);
+    const categoryRoutes = [categoriesHome.pathname, categoriesHomeAlias.pathname];
+    const categoryTarget = isAnchor(categoryLink)
+      ? "home_anchor"
+      : categoryRoutes.includes(categoryLink?.route) && !categoryLink.fragment
+        ? "category_index"
+        : null;
+    if (!isAnchor(latestLink)) {
+      return {
+        status: "home_latest_target_unverified",
+        dimensions,
+        requestedTheme,
+        documentReceipts,
+      };
+    }
+    const fragment = latestLink.fragment;
+    const targetId = fragment.slice(1);
+    const waitForAnchor = async id =>
+      page.waitForFunction(anchorId => {
+        const box = document.getElementById(anchorId)?.getBoundingClientRect();
+        return box && box.height > 0 && box.top < innerHeight && box.bottom > 0;
+      }, id);
+    const shownStats = await main.locator("dt").evaluateAll(labels => {
+      const values = {};
+      const expected = new Map([
+        ["总文章", "documents"],
+        ["总分类", "categories"],
+        ["总题目", "questions"],
+        ["总字数", "words"],
+      ]);
+      for (const label of labels) {
+        const field = expected.get(label.textContent?.trim());
+        const value = label.nextElementSibling?.textContent?.trim();
+        if (field && label.nextElementSibling?.tagName === "DD" && /^[\d,.]+[kKmM]?$/.test(value)) {
+          values[field] = value;
+        }
+      }
+      return values;
+    });
+    frames.push(await capture(page, "home_initial"));
+
+    step = "jump_to_latest";
+    await latest.click();
+    await page.waitForURL(new URL(fragment, home).href);
+    await waitForAnchor(targetId);
+    latestTarget = await page.evaluate(id => {
+      const target = document.getElementById(id);
+      const box = target.getBoundingClientRect();
+      return {
+        inViewport: box.top < innerHeight && box.bottom > 0,
+        hasHeading: Boolean(target.querySelector("h2, h3") || target.matches("h2, h3")),
+        datedLinks: target.querySelectorAll("a[href] time[datetime]").length,
+      };
+    }, targetId);
+    frames.push(await capture(page, "home_latest"));
+    if (!categoryTarget) {
+      return {
+        status: "home_category_target_unverified",
+        dimensions,
+        requestedTheme,
+        shownStats,
+        latestTarget,
+        categoryLinkIsLocal: Boolean(categoryLink),
+        categoryRoute: /^[a-z/-]{1,64}$/i.test(categoryLink?.route ?? "")
+          ? categoryLink.route
+          : null,
+        frames,
+        documentReceipts,
+      };
+    }
+
+    step = "restore_home_before_keyboard";
+    await page.goBack({ waitUntil: "domcontentloaded" });
+    await page.waitForURL(home.href);
+    await page.reload({ waitUntil: "domcontentloaded" });
+    await homeHeading.waitFor();
+    await categories.waitFor();
+
+    step = "open_category_index_by_keyboard";
+    categoryTabs = await tabToCategoryControl(page, categories);
+    if (!categoryTabs) {
+      return { status: "home_category_focus_unobserved", dimensions, requestedTheme, frames };
+    }
+    const { focusVisible, outlineStyle, outlineWidth, fitsViewport } =
+      await inspectMastheadFocus(categories);
+    categoryFocus = { focusVisible, outlineStyle, outlineWidth, fitsViewport };
+    frames.push(await capture(page, "home_category_focused"));
+    await page.keyboard.press("Enter");
+    if (categoryTarget === "home_anchor") {
+      await page.waitForURL(new URL(categoryLink.fragment, home).href);
+      await waitForAnchor(categoryLink.fragment.slice(1));
+    } else {
+      await page.waitForURL(categoriesHome.href, { waitUntil: "domcontentloaded" });
+      await main.getByRole("heading", { level: 1 }).filter({ visible: true }).first().waitFor();
+    }
+    frames.push(await capture(page, "home_category_open"));
+
+    step = "return_from_categories";
+    await page.goBack({ waitUntil: "domcontentloaded" });
+    await page.waitForURL(home.href, { waitUntil: "domcontentloaded" });
+    await homeHeading.waitFor();
+    const returnFocus = await categories.evaluate(link => {
+      if (link === document.activeElement) return "link";
+      return document.activeElement === document.body ? "body" : "other";
+    });
+    frames.push(await capture(page, "home_returned"));
+    return {
+      status: "observed",
+      dimensions,
+      requestedTheme,
+      shownStats,
+      latestTarget,
+      categoryTarget,
+      categoryTabs,
+      categoryFocus,
+      returnFocus,
+      frames,
+      documentReceipts,
+    };
+  } catch (error) {
+    return {
+      status: "incomplete",
+      dimensions,
+      requestedTheme,
+      step,
+      error: error.name,
+      latestTarget,
+      categoryTabs,
+      categoryFocus,
+      frames,
+      documentReceipts,
+    };
+  } finally {
+    await context.close();
+  }
+}
+
 async function captureCategory(page, phase) {
   const frame = await capture(page, phase);
   const categoryMetrics = await page.evaluate(() => {
@@ -1489,7 +1679,13 @@ const browser = await chromium.launch();
 const browserVersion = browser.version();
 const evidence = [];
 try {
-  if (observeArchives || observePosts || observeCategory || observeCategoryDeep) {
+  if (observeHome) {
+    for (const dimensions of [viewport, { width: 1440, height: 900 }]) {
+      for (const theme of ["gray", "dark"]) {
+        evidence.push(await observeHomeNavigation(browser, dimensions, theme));
+      }
+    }
+  } else if (observeArchives || observePosts || observeCategory || observeCategoryDeep) {
     const observe = observeCategoryDeep
       ? observeDeepCategory
       : observeCategory
@@ -1518,6 +1714,7 @@ const surfaces = [
   { enabled: observeCategory, name: "category", source: computerCategory },
   { enabled: observeCategoryDeep, name: "category-deep", source: organizationCategory },
   { enabled: observePosts, name: "posts", source: posts },
+  { enabled: observeHome, name: "home-navigation", source: home },
   { enabled: observeArchives, name: "archive", source: archive },
 ];
 const { name: surface, source } = surfaces.find(candidate => candidate.enabled) ?? {
