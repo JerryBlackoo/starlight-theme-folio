@@ -218,7 +218,7 @@ GitHub 托管 Chromium 在 390 × 844 模拟手机视口中实测参考站[标�
 
 [首页分类卡片 #117](https://github.com/JerryBlackoo/starlight-theme-folio/pull/117) 已合入 Fork 集成分支。公开参考在桌面 1440 × 900 和移动视口 390 × 844 的灰色、深色配置中，均实际点击首页分类导航区的考研卡片。路径先返回 307，规范地址返回 200 并显示对应标题。浏览器后退回到首页，四种配置均保留配色，脚本再次将卡片滚入视口。前后测量的分类导航区中，各配置均匹配到 18 条不同的根分类路由，子分类路由移动视口为 51 条、桌面为 50 条。这些数值来自当次 DOM 路由去重，整站分类、文章与题数仍待按数据版本核算。独立复核核对四次交互及 12 个公开 viewport 截图摘要。 [托管回执](https://github.com/JerryBlackoo/starlight-theme-folio/actions/runs/52434032319/artifacts/18109155124)
 
-首页考研分类卡片在公开参考的 1440 × 900 和 390 × 844 视口、灰色和深色配置中，以 Tab 聚焦、下一次 Tab 离开、Shift+Tab 回到卡片，再按 Enter。两次焦点轮廓均完整落在视口内。规范地址返回 200 并显示对应标题，返回首页保留配色，滚动恢复未独立测量。Fork 用自有合成资料在有文章和仅分类两种状态中做了八次对应键盘回归，复核焦点全框及分类详情截图。独立复核另核对四组公开参考交互及 20 份截图摘要。其他卡片、公开原图对照、真机及其余视口和配色仍待核验。 [Fork 合并](https://github.com/JerryBlackoo/starlight-theme-folio/pull/118) [合成界面实测](https://github.com/JerryBlackoo/starlight-theme-folio/actions/runs/52437873231) [公开参考回执](https://github.com/JerryBlackoo/starlight-theme-folio/actions/runs/52437873200/artifacts/18110495747)
+首页考研分类卡片在公开参考的 1440 × 900 和 390 × 844 视口、灰色和深色配置中，以 Tab 聚焦、下一次 Tab 离开、Shift+Tab 回到卡片，再按 Enter。两次聚焦时按 CSS 计算的轮廓边界均在视口内。规范地址返回 200 并显示对应标题，返回首页保留配色，滚动恢复未独立测量。Fork 用自有合成资料在有文章和仅分类两种状态中做了八次对应键盘回归，复核焦点全框及分类详情截图。独立复核另核对四组公开参考交互及 20 份截图摘要。其他卡片、公开原图对照、真机及其余视口和配色仍待核验。 [Fork 合并](https://github.com/JerryBlackoo/starlight-theme-folio/pull/118) [合成界面实测](https://github.com/JerryBlackoo/starlight-theme-folio/actions/runs/52437873231) [公开参考回执](https://github.com/JerryBlackoo/starlight-theme-folio/actions/runs/52437873200/artifacts/18110495747)
 
 | 功能与任务 | 路由或拟议测试环境 | 参考状态 | 证据 | 观察或待执行检查 | 后备方案 |
 | --- | --- | --- | --- | --- | --- |
