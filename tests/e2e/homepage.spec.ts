@@ -229,6 +229,8 @@ test("F030 appends each delayed search result once", async ({ page }, testInfo) 
   };
   const staleRequestPath = "**/folio-fixture-pagination-stale";
   const replacementRequestPath = "**/folio-fixture-pagination-replacement";
+  const replacementFinalPath = "**/folio-fixture-pagination-replacement-final";
+  const finishReplacementFinal = await hold(replacementFinalPath);
   const finishStale = await hold(staleRequestPath);
   const finishReplacement = await hold(replacementRequestPath);
 
@@ -239,6 +241,7 @@ test("F030 appends each delayed search result once", async ({ page }, testInfo) 
         let pending;
         let stalePending;
         let replacementPending;
+        let replacementFinalPending;
         let failLastPage = true;
         export function createInstance() {
           return {
@@ -250,7 +253,10 @@ test("F030 appends each delayed search result once", async ({ page }, testInfo) 
               return {
                 results: Array.from({ length: replacement ? 13 : 26 }, (_, index) => ({
                   async data() {
-                    if (replacement) {
+                    if (replacement && index >= 10) {
+                      replacementFinalPending ??= fetch("/folio-fixture-pagination-replacement-final");
+                      await replacementFinalPending;
+                    } else if (replacement) {
                       replacementPending ??= fetch("/folio-fixture-pagination-replacement");
                       await replacementPending;
                     } else if (stale && index >= 10) {
@@ -424,6 +430,39 @@ test("F030 appends each delayed search result once", async ({ page }, testInfo) 
 
   expect(focusAfterFinalPage).toBe("first-new-result");
   expect(finalFocusVisible).toBe(true);
+
+  await input.click();
+  const retainedTabs = await tabTo(page, more);
+  await expect(more).toBeFocused();
+  const replacementFinal = page.waitForRequest(replacementFinalPath);
+  try {
+    await page.keyboard.press("Enter");
+    await replacementFinal;
+    await expect(more).toHaveAttribute("aria-disabled", "true");
+    await page.keyboard.press("Control+k");
+    await expect(input).toBeFocused();
+    await expect(input).toHaveValue("replacement fixture");
+    await expect(links).toHaveCount(10);
+    await capture(input, "focus-retained-pending");
+  } finally {
+    finishReplacementFinal();
+  }
+  await expect(links).toHaveCount(13);
+  await expect(links.last()).toContainText("Replacement result 13");
+  await expect(more).toBeHidden();
+  await expect(input).toBeFocused();
+  await expect(input).toHaveValue("replacement fixture");
+  await expect(page).toHaveURL(url => url.searchParams.get("q") === "replacement fixture");
+  await capture(input, "focus-retained-settled");
+  const retainedReceipt = JSON.stringify({
+    profile: testInfo.project.name,
+    tabsFromSearchInput: retainedTabs,
+    pendingCount: 10,
+    settledCount: await links.count(),
+    focusAfterFinalPage: "search-input",
+  });
+  process.stdout.write(`F030_PAGINATION_FOCUS_RETAINED ${retainedReceipt}\n`);
+
   const keyboardReceipt = JSON.stringify({
     profile: testInfo.project.name,
     tabsFromSearchInput,
