@@ -36,19 +36,23 @@ const searchHistory = process.argv[2] === "search-history";
 const searchHistoryQuery = "线性代数";
 const searchIme = process.argv[2] === "search-ime";
 const searchImeDraft = "xianxingdaishu";
+const searchRetry = process.argv[2] === "search-retry";
+const searchRetryQuery = "fixture recovery query";
+const searchRetryTitle = "Recovered reference fixture result";
 const searchOrder = process.argv[2] === "search-order";
 const searchOrderQueries = ["红黑树", searchHistoryQuery];
 const allowedSearchQueries = new Set([
   ...(searchHistory || searchIme ? [searchHistoryQuery] : []),
   ...(searchIme ? [searchImeDraft] : []),
   ...(searchOrder ? searchOrderQueries : []),
+  ...(searchRetry ? [searchRetryQuery] : []),
 ]);
 const searchPaginationFinal = process.argv[2] === "search-pagination-final";
 const searchPaginationKeyboard =
   process.argv[2] === "search-pagination-keyboard" || searchPaginationFinal;
 const searchPagination = process.argv[2] === "search-pagination" || searchPaginationKeyboard;
 const observeSearch =
-  searchShortcut || searchPagination || searchHistory || searchIme || searchOrder;
+  searchShortcut || searchPagination || searchHistory || searchIme || searchOrder || searchRetry;
 const observeHome =
   homeNavigation || observeHomeArchive || observeHomeCards || homeUpdatesKeyboard || observeSearch;
 const categoryMastheadDark = process.argv[2] === "category-masthead-dark";
@@ -248,6 +252,54 @@ function publicSearchOrderModule(originalUrl) {
   `;
 }
 
+function publicSearchRetryModule() {
+  return `
+    const term = ${JSON.stringify(searchRetryQuery)};
+    const title = ${JSON.stringify(searchRetryTitle)};
+    const trace = { initializations: [], failures: [], filterReads: [], searches: [] };
+    let instanceCount = 0;
+    let manualRetry = false;
+    let release;
+    const gate = new Promise(resolve => { release = resolve; });
+    document.addEventListener("folio-reference-release-init-failure", () => release(), { once: true });
+    document.addEventListener("keydown", event => {
+      if (event.isTrusted && event.key === "Enter" && event.target?.id === "folio-search-input") {
+        manualRetry = true;
+      }
+    }, true);
+    const emit = () => {
+      document.documentElement.dataset.folioReferenceSearchRetry = JSON.stringify(trace);
+    };
+    export function createInstance() {
+      const id = ++instanceCount;
+      return {
+        async init() {
+          trace.initializations.push(id);
+          emit();
+          if (manualRetry) return;
+          await gate;
+          trace.failures.push(id);
+          emit();
+          throw new Error("Synthetic initialization failure");
+        },
+        async filters() {
+          trace.filterReads.push(id);
+          emit();
+          return { kind: { "fixture-note": 1 } };
+        },
+        async search(value) {
+          trace.searches.push({ id, sameQuery: value === term });
+          emit();
+          if (value !== term) return { results: [] };
+          return { results: [{ async data() {
+            return { url: "/search/#fixture-recovery", meta: { title }, excerpt: "Synthetic example." };
+          } }] };
+        },
+      };
+    }
+  `;
+}
+
 async function routeReadOnly(context, documentReceipts, homeRequests, searchOrderAssets) {
   await context.routeWebSocket("**/*", socket => socket.close());
   await context.route("**/*", async route => {
@@ -271,6 +323,16 @@ async function routeReadOnly(context, documentReceipts, homeRequests, searchOrde
       !allowedDocument
     ) {
       return route.abort("blockedbyclient");
+    }
+
+    if (searchRetry && url.pathname.includes("/pagefind/")) {
+      if (kind !== "script" || !url.pathname.endsWith("/pagefind/pagefind.js") || url.search) {
+        return route.abort("blockedbyclient");
+      }
+      return route.fulfill({
+        contentType: "text/javascript; charset=utf-8",
+        body: publicSearchRetryModule(),
+      });
     }
 
     const isOrderModule = searchOrderAssets && url.pathname.endsWith("/pagefind/pagefind.js");
@@ -1398,6 +1460,118 @@ async function observePublicSearchOrder(page, frames, assets) {
   }
 }
 
+async function observePublicSearchRetry(page, frames) {
+  const search = new URL("/search/", home);
+  search.searchParams.set("q", searchRetryQuery);
+  const root = page.locator("#folio-search-root");
+  const status = root.locator("#folio-search-status");
+  const input = root.locator("#folio-search-input");
+  const panel = root.locator("#folio-search-filter-panel");
+  const result = root.getByText(searchRetryTitle, { exact: true });
+  const readTrace = () =>
+    page.evaluate(() => {
+      const trace = JSON.parse(document.documentElement.dataset.folioReferenceSearchRetry ?? "{}");
+      const ids = values =>
+        Array.isArray(values) ? values.slice(0, 8).filter(Number.isSafeInteger) : [];
+      return {
+        initializationIds: ids(trace.initializations),
+        failedIds: ids(trace.failures),
+        filterReadIds: ids(trace.filterReads),
+        searches: Array.isArray(trace.searches)
+          ? trace.searches
+              .slice(0, 8)
+              .filter(entry => Number.isSafeInteger(entry?.id))
+              .map(entry => ({ id: entry.id, sameQuery: entry.sameQuery === true }))
+          : [],
+      };
+    });
+  const inspect = async () => {
+    const state = await status.textContent();
+    return {
+      queryRetained:
+        (await input.inputValue()) === searchRetryQuery &&
+        new URL(page.url()).searchParams.get("q") === searchRetryQuery,
+      searching: state === (await root.getAttribute("data-searching")),
+      unavailable: state === (await root.getAttribute("data-unavailable")),
+      resultVisible: await result.isVisible(),
+      filtersVisible: await panel.isVisible(),
+    };
+  };
+  let step = "open_search";
+  try {
+    const response = await page.goto(search.href, { waitUntil: "domcontentloaded" });
+    if (!response?.ok()) return { status: "search_unavailable" };
+    step = "wait_for_first_initialization";
+    await page.waitForFunction(
+      () =>
+        JSON.parse(document.documentElement.dataset.folioReferenceSearchRetry ?? "{}")
+          .initializations?.length > 0
+    );
+    await page.waitForFunction(() => {
+      const root = document.getElementById("folio-search-root");
+      const label = root?.getAttribute("data-searching");
+      return Boolean(label && root?.querySelector("#folio-search-status")?.textContent === label);
+    });
+    const initial = await inspect();
+    frames.push(await capture(page, "search_retry_initializing"));
+    step = "fail_initialization";
+    await page.evaluate(() =>
+      document.dispatchEvent(new Event("folio-reference-release-init-failure"))
+    );
+    step = "wait_for_unavailable_status";
+    await page.waitForFunction(() => {
+      const root = document.getElementById("folio-search-root");
+      const label = root?.getAttribute("data-unavailable");
+      return Boolean(label && root?.querySelector("#folio-search-status")?.textContent === label);
+    });
+    const failure = await inspect();
+    const beforeRetry = await readTrace();
+    frames.push(await capture(page, "search_retry_unavailable"));
+
+    step = "retry_the_same_query";
+    await input.press("Enter");
+    await result.waitFor();
+    const retry = await inspect();
+    const afterRetry = await readTrace();
+    frames.push(await capture(page, "search_retry_recovered"));
+    const initialFailureObserved =
+      initial.queryRetained &&
+      initial.searching &&
+      !initial.resultVisible &&
+      failure.queryRetained &&
+      failure.unavailable &&
+      !failure.resultVisible &&
+      beforeRetry.failedIds.length > 0 &&
+      beforeRetry.searches.length === 0;
+    const manualRecoveryObserved =
+      retry.queryRetained &&
+      retry.resultVisible &&
+      !retry.unavailable &&
+      afterRetry.searches.some(
+        ({ id, sameQuery }) =>
+          sameQuery &&
+          afterRetry.initializationIds.includes(id) &&
+          !beforeRetry.initializationIds.includes(id) &&
+          !afterRetry.failedIds.includes(id)
+      );
+    return {
+      status: initialFailureObserved && manualRecoveryObserved ? "observed" : "retry_unverified",
+      initial,
+      failure,
+      retry,
+      beforeRetry,
+      afterRetry,
+    };
+  } catch (error) {
+    return {
+      status: "incomplete",
+      step,
+      error: error.name,
+      trace: await readTrace().catch(() => null),
+    };
+  }
+}
+
 async function observePublicSearchIme(page, frames) {
   await page.goto(new URL("/search/", home).href, { waitUntil: "domcontentloaded" });
   const main = page.locator("main");
@@ -1522,6 +1696,12 @@ async function observeHomeNavigation(browser, dimensions, requestedTheme) {
     if (searchOrder) {
       step = "observe_public_search_response_order";
       const receipt = await observePublicSearchOrder(page, frames, searchOrderAssets);
+      return { ...receipt, dimensions, requestedTheme, frames, documentReceipts };
+    }
+
+    if (searchRetry) {
+      step = "observe_public_search_initialization_retry";
+      const receipt = await observePublicSearchRetry(page, frames);
       return { ...receipt, dimensions, requestedTheme, frames, documentReceipts };
     }
 
@@ -2742,6 +2922,7 @@ const surfaces = [
   { enabled: searchHistory, name: "search-history", source: home },
   { enabled: searchIme, name: "search-ime", source: home },
   { enabled: searchOrder, name: "search-order", source: home },
+  { enabled: searchRetry, name: "search-retry", source: home },
   { enabled: searchPagination, name: "search-pagination", source: home },
   { enabled: searchShortcut, name: "search-shortcut", source: home },
   { enabled: homeUpdatesKeyboard, name: "home-updates-jump", source: home },
