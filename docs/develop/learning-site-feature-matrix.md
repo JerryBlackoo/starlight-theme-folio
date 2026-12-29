@@ -214,6 +214,8 @@ GitHub 托管 Chromium 在 390 × 844 模拟手机视口中实测参考站[标�
 
 [归档入口 #115](https://github.com/JerryBlackoo/starlight-theme-folio/pull/115) 已合入 Fork 的集成分支。托管 Chromium 在四种归档数据状态、两种视口和两种配色共 16 个组合中，通过 Tab 聚焦归档入口，核对完整的 2 px 焦点轮廓，按 Enter 打开归档页。浏览器后退后，首页配色、计数和 `Dates unavailable` 提示保持，焦点位于 `body`。独立复核核验 16 张基线图和 64 张候选原图。公开参考的四种视口与配色组合中，实测点击最近更新区内的归档链接，经 `/archives` 的 307 跳转至返回 200 的 `/archives/`，后退恢复原片段和配色。返回后的滚动位置随配置变化。公开测量仅保留交互数据和截图摘要。参考原图对照、真机及日期排序仍待核验。 [基线截图](https://github.com/JerryBlackoo/starlight-theme-folio/actions/runs/52425475708) [候选截图](https://github.com/JerryBlackoo/starlight-theme-folio/actions/runs/52426950246) [公开交互回执](https://github.com/JerryBlackoo/starlight-theme-folio/actions/runs/52426950018/artifacts/18105715852)
 
+[仅有分类的归档 #116](https://github.com/JerryBlackoo/starlight-theme-folio/pull/116) 已合入 Fork 集成分支。原创夹具仅登记两个分类，文档、出现次数和登记题目均为零。桌面、移动视口的两种配色中，均核对首页提示、实际计数、父子分类导航及浏览器后退。基线有两个移动视口键盘检查失败，浏览器报告归档链接进入视口的比例约为 99.26%。候选的 4 个配置均通过整个链接及 8 px 截图留边的视口检查，聚焦轮廓完整可见。独立核验 12 张基线与 16 张候选原图。移动端较高的首页局部图顶部被固定页眉遮住少量眉标，标题、提示和统计可读。公开参考未取得对应空文档状态。 [基线原图](https://github.com/JerryBlackoo/starlight-theme-folio/actions/runs/52429632664/artifacts/18106132523) [候选原图和回执](https://github.com/JerryBlackoo/starlight-theme-folio/actions/runs/52430935225/artifacts/18106043139)
+
 | 功能与任务 | 路由或拟议测试环境 | 参考状态 | 证据 | 观察或待执行检查 | 后备方案 |
 | --- | --- | --- | --- | --- | --- |
 | [`F-011.home`](https://github.com/JerryBlackoo/starlight-theme-folio/issues/12) | `/` | `OBSERVED_PARTIAL` | IDX-01 + [#114](https://github.com/JerryBlackoo/starlight-theme-folio/pull/114) + [#115](https://github.com/JerryBlackoo/starlight-theme-folio/pull/115) | 已核对最近更新跳转、分类入口键盘操作及归档入口点击与返回。介绍、分类卡片、数据版本计数和更新日期顺序仍待核对。 | 用含重复题位的合成清单分别统计题目与出现次数。 |
