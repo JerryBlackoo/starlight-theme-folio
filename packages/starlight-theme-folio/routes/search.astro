@@ -151,8 +151,12 @@ const categoryTree = folioConfig.categories
 
   let pendingInstance: { lang: string; ready: Promise<PagefindInstance> } | undefined;
 
+  function searchLanguage(root: HTMLElement): string {
+    return root.dataset.lang || document.documentElement.lang || "en";
+  }
+
   function getInstance(root: HTMLElement): Promise<PagefindInstance> {
-    const lang = root.dataset.lang || document.documentElement.lang || "en";
+    const lang = searchLanguage(root);
     if (pendingInstance?.lang === lang) return pendingInstance.ready;
 
     const previous: Promise<unknown> = pendingInstance?.ready ?? Promise.resolve();
@@ -338,6 +342,7 @@ const categoryTree = folioConfig.categories
     try {
       const inst = await getInstance(root);
       if (token !== state.token) return;
+      void initFilters(root, inst);
       const started = performance.now();
       const res = await inst.search(trimmed || null, filters ? { filters } : {});
       if (token !== state.token) return;
@@ -518,19 +523,27 @@ const categoryTree = folioConfig.categories
     return sec;
   }
 
-  async function initFilters(root: HTMLElement): Promise<void> {
+  const filterLoads = new WeakMap<HTMLElement, { lang: string }>();
+
+  async function initFilters(root: HTMLElement, instance?: PagefindInstance): Promise<void> {
     const panel = root.querySelector<HTMLElement>("#folio-search-filter-panel");
     const host = root.querySelector<HTMLElement>("#folio-search-filters");
     const details = root.querySelector<HTMLDetailsElement>(".folio-search-filter-details");
     if (!panel || !host) return;
+
+    const load = { lang: searchLanguage(root) };
+    if (filterLoads.get(root)?.lang === load.lang) return;
+    filterLoads.set(root, load);
 
     if (details && matchMedia("(max-width: 49.99rem)").matches) {
       details.open = false;
     }
 
     try {
-      const inst = await getInstance(root);
+      const inst = await (instance ?? getInstance(root));
+      if (filterLoads.get(root) !== load) return;
       const raw = await inst.filters();
+      if (filterLoads.get(root) !== load) return;
       const entries = Object.entries(raw).filter(([, map]) => Object.keys(map).length > 0);
       if (entries.length === 0) {
         panel.hidden = true;
@@ -564,6 +577,8 @@ const categoryTree = folioConfig.categories
       }
       panel.hidden = host.childElementCount === 0;
     } catch {
+      if (filterLoads.get(root) !== load) return;
+      filterLoads.delete(root);
       panel.hidden = true;
     }
   }
@@ -578,7 +593,7 @@ const categoryTree = folioConfig.categories
 
     // If persisted across navigations, sync new ?q= query and ensure locale matches.
     if (root.dataset.folioSearchInit === "1") {
-      const pageLang = root.dataset.lang || document.documentElement.lang || "en";
+      const pageLang = searchLanguage(root);
       if (state.instLang && state.instLang !== pageLang) {
         state.filters = {};
         void initFilters(root);

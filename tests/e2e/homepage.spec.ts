@@ -513,10 +513,11 @@ test("F030 appends each delayed search result once", async ({ page }, testInfo) 
   await expect(root).toHaveAttribute("data-folio-fixture-query-instance", "1");
 });
 
-test("F030 retries a query after Pagefind initialization fails", async ({ page }, testInfo) => {
+test("F030 restores filters after Pagefind initialization fails", async ({ page }, testInfo) => {
   test.skip(mode !== "available", "Original search fixture with a failing first initialization");
   const query = "fixture recovery query";
   const resultTitle = "Recovered fixture result";
+  const filteredTitle = "Filtered recovered fixture result";
   await page.route("**/pagefind/pagefind.js", route =>
     route.fulfill({
       contentType: "text/javascript",
@@ -544,15 +545,17 @@ test("F030 retries a query after Pagefind initialization fails", async ({ page }
               document.documentElement.dataset.folioFixtureRetryFilterReads = JSON.stringify(filterReads);
               return { kind: { "fixture-note": 1 } };
             },
-            async search(term) {
-              calls.searches.push({ id, term });
+            async search(term, options) {
+              const filters = options.filters;
+              const selected = filters?.kind?.any?.includes("fixture-note");
+              calls.searches.push(filters ? { id, term, filters } : { id, term });
               publish();
               return {
                 results: [{
                   async data() {
                     return {
                       url: "/#fixture-search-recovered",
-                      meta: { title: ${JSON.stringify(resultTitle)} },
+                      meta: { title: selected ? ${JSON.stringify(filteredTitle)} : ${JSON.stringify(resultTitle)} },
                       excerpt: "Original example for search initialization recovery.",
                     };
                   },
@@ -583,10 +586,12 @@ test("F030 retries a query after Pagefind initialization fails", async ({ page }
       clip: { x: 0, y: 0, width: viewport.width, height: Math.min(620, viewport.height) },
       animations: "disabled",
     });
-    layouts.push({
-      phase,
-      layout: await page.evaluate(measureSearchRetryLayout, { resultTitle, phase }),
-    });
+    if (phase !== "filtered") {
+      layouts.push({
+        phase,
+        layout: await page.evaluate(measureSearchRetryLayout, { resultTitle, phase }),
+      });
+    }
   };
 
   await expect(html).toHaveAttribute("data-theme", palette(testInfo));
@@ -623,7 +628,33 @@ test("F030 retries a query after Pagefind initialization fails", async ({ page }
   await expect(page).toHaveURL(url => url.searchParams.get("q") === query);
   const callsAfterRetry = { initialized: [1, 2], searches: [{ id: 2, term: query }] };
   await expect(html).toHaveAttribute("data-folio-fixture-retry", JSON.stringify(callsAfterRetry));
+  await expect(filters).toBeVisible();
+  await expect(html).toHaveAttribute("data-folio-fixture-retry-filter-reads", "[2]");
+  const details = filters.locator(".folio-search-filter-details");
+  if (!(await details.evaluate(element => (element as HTMLDetailsElement).open))) {
+    await details.locator("summary").click();
+  }
+  const chip = filters.locator('[data-filter-group="kind"][data-filter-value="fixture-note"]');
+  await expect(chip).toBeVisible();
+  await expect(chip).toHaveAttribute("aria-pressed", "false");
   await phaseShot("recovered");
+
+  await chip.click();
+  await expect(chip).toHaveAttribute("aria-pressed", "true");
+  await expect(result).toHaveText(filteredTitle);
+  await expect(input).toHaveValue(query);
+  await expect(page).toHaveURL(url => url.searchParams.get("q") === query);
+  const callsAfterFilter = {
+    initialized: [1, 2],
+    searches: [
+      ...callsAfterRetry.searches,
+      { id: 2, term: query, filters: { kind: { any: ["fixture-note"] } } },
+    ],
+  };
+  await expect(html).toHaveAttribute("data-folio-fixture-retry", JSON.stringify(callsAfterFilter));
+  await expect(html).toHaveAttribute("data-folio-fixture-retry-filter-reads", "[2]");
+  await phaseShot("filtered");
+
   const filterReadIds = await page.evaluate(() =>
     JSON.parse(document.documentElement.dataset.folioFixtureRetryFilterReads ?? "[]")
   );
@@ -635,7 +666,7 @@ test("F030 retries a query after Pagefind initialization fails", async ({ page }
   );
   process.stdout.write(`F030_SEARCH_RETRY_LAYOUT ${layoutJson}\n`);
   process.stdout.write(
-    `F030_SEARCH_RETRY ${JSON.stringify({ profile: testInfo.project.name, ...callsAfterRetry })}\n`
+    `F030_SEARCH_RETRY ${JSON.stringify({ profile: testInfo.project.name, ...callsAfterFilter, filterReadIds })}\n`
   );
 });
 
