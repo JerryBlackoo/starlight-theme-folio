@@ -203,7 +203,9 @@ jobs:
                   profile, phase, width, height, bytes: bytes.length, sha256, part, parts,
                   data: data.slice(part * chunkSize, (part + 1) * chunkSize),
                 });
-                fs.writeSync(1, output + "\n");
+                await new Promise((resolve, reject) => {
+                  process.stdout.write(output + "\n", error => error ? reject(error) : resolve());
+                });
               }
               if (phase === "focused" || phase === "archive-focus") {
                 const direction = keyCapture ? "F011-category-keys-" : "F011-update-";
