@@ -8,18 +8,27 @@ import {
   capture,
 } from "../../../harness/tests/e2e/helpers.ts";
 
+const modes = ["available", "categories-only", "empty", "inactive", "unconfigured"];
 const mode = process.env.FOLIO_HOME_MODE;
-if (!mode || !["available", "empty", "inactive", "unconfigured"].includes(mode)) {
+if (!mode || !modes.includes(mode)) {
   throw new Error("A known original homepage fixture mode is required");
 }
 const state =
-  mode === "inactive" ? "no-active-archive" : mode === "unconfigured" ? "not-configured" : mode;
+  mode === "inactive"
+    ? "no-active-archive"
+    : mode === "unconfigured"
+      ? "not-configured"
+      : mode === "categories-only"
+        ? "available"
+        : mode;
 const values =
   mode === "available"
     ? ["6", "5", "3", "1"]
     : mode === "empty"
       ? ["0", "0", "0", "0"]
-      : ["—", "—", "—", "—"];
+      : mode === "categories-only"
+        ? ["0", "2", "0", "0"]
+        : ["—", "—", "—", "—"];
 
 test("F011 statistics and unavailable update dates survive palette choice and refresh", async ({
   page,
@@ -32,7 +41,7 @@ test("F011 statistics and unavailable update dates survive palette choice and re
   );
   await expect(page.locator("[data-folio-total]")).toHaveText(values);
   await expect(page.locator("[data-folio-update-state]")).toHaveText("Dates unavailable");
-  if (mode === "available") {
+  if (state === "available") {
     await expect(page.locator("[data-folio-snapshot-version]")).toHaveAttribute(
       "data-folio-snapshot-version",
       "original-home-v1"
@@ -170,6 +179,51 @@ test("F011 real category navigation preserves child, overlap, empty and unclassi
   // the viewport. A viewport capture must show the category cards themselves.
   await overview.evaluate(node => node.scrollIntoView({ block: "start", behavior: "instant" }));
   await expect(overview).toBeInViewport();
+  if (mode === "categories-only") {
+    const hero = page.locator(".folio-home-intro");
+    const ready = hero.getByRole("heading", { level: 1, name: "Your categories are ready" });
+    await expect(ready).toBeVisible();
+    const status = hero.getByText("No documents have been registered", { exact: false });
+    await expect(status).toBeVisible();
+    await expect(hero.locator("[data-folio-total]")).toHaveText(values);
+    await expect(hero.locator("[data-folio-snapshot-version]")).toHaveAttribute(
+      "data-folio-snapshot-version",
+      "original-home-v1"
+    );
+    const details = async (target: Locator, phase: string) => {
+      await target.screenshot({
+        path: testInfo.outputPath(`F011-categories-only-${testInfo.project.name}-${phase}.png`),
+        animations: "disabled",
+      });
+    };
+    await details(hero, "hero");
+
+    const rootLink = page.locator('[data-folio-root-category="cat-original"]');
+    const original = page.locator('[data-folio-category="cat-original"]');
+    const addition = page.locator('[data-folio-category="cat-addition"]');
+    await expect(page.locator("[data-folio-root-category]")).toHaveCount(1);
+    await expect(page.locator("[data-folio-category]")).toHaveCount(2);
+    await expect(page.locator("[data-folio-unclassified-entry]")).toHaveCount(0);
+    await expect(rootLink.locator("[data-folio-root-total]")).toHaveText(["0", "0", "0"]);
+    await details(rootLink, "card");
+    await rootLink.click();
+    await expect(page).toHaveURL(/#folio-home-cat-original$/);
+    await expect(original).toBeFocused();
+    await expect(original.locator("[data-folio-empty-category]")).toBeVisible();
+    await expect(original.locator("[data-folio-subtree-total]")).toHaveText(["0", "0", "0"]);
+    await details(original, "detail");
+    await original.locator('[data-folio-child-category="cat-addition"]').click();
+    await expect(page).toHaveURL(/#folio-home-cat-addition$/);
+    await expect(addition).toBeFocused();
+    await expect(addition.locator("[data-folio-empty-category]")).toBeVisible();
+    await page.goBack();
+    await expect(page).toHaveURL(/#folio-home-cat-original$/);
+    await page.goBack();
+    await expect(page).toHaveURL(url => url.pathname === "/" && !url.hash);
+    await expect(hero.locator("[data-folio-total]")).toHaveText(values);
+    await expect(page.locator("html")).toHaveAttribute("data-theme", palette(testInfo));
+    return;
+  }
   if (mode !== "available") {
     await expect(page.locator("[data-folio-root-category]")).toHaveCount(0);
     await expect(page.locator("[data-folio-category]")).toHaveCount(0);

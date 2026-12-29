@@ -71,7 +71,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        mode: [available, empty, inactive, unconfigured]
+        mode: [available, categories-only, empty, inactive, unconfigured]
     defaults:
       run:
         working-directory: application
@@ -135,11 +135,12 @@ jobs:
           node --check "$FOLIO_HOME_REPORT/homepage.config.mts"
       - name: Real four-view interaction assertions and original captures
         run: ../harness/node_modules/.bin/playwright test --config "$FOLIO_HOME_REPORT/homepage.config.mts"
-      - name: Export original recent updates review details
+      - name: Export original homepage review details
+        if: ${{ !cancelled() }}
         shell: bash
         run: |
           review="$(git show -s --format='%(trailers:key=Folio-Review-Home-Updates,valueonly)' HEAD)"
-          if [[ "$review" != yes ]]; then exit 0; fi
+          if [[ "$review" != yes && "$FOLIO_HOME_MODE" != categories-only ]]; then exit 0; fi
           node --input-type=module <<'NODE'
           import fs from "node:fs";
           import path from "node:path";
@@ -148,7 +149,12 @@ jobs:
           const root = process.env.FOLIO_HOME_REPORT;
           const source = JSON.parse(fs.readFileSync(path.join(root, "source.json"), "utf8"));
           const directory = path.join(root, "tests");
-          const phases = ["panel", "focused", "archive", "returned"];
+          const categoriesOnly = source.mode === "categories-only";
+          const phases = categoriesOnly ? ["hero", "card", "detail", "archive-focus"] : ["panel", "focused", "archive", "returned"];
+          const stem = categoriesOnly ? "F011-categories-only-" : "F011-update-";
+          const label = categoriesOnly ? "FOLIO_HOME_CATEGORIES_PNG" : "FOLIO_HOME_UPDATE_PNG";
+          const pattern = new RegExp("^" + stem + "([a-z-]+)-(" + phases.join("|") + ")\\.png$");
+          const archiveFocus = /^F011-update-([a-z-]+)-focused\.png$/;
           const profiles = ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"];
           if (source.mode !== process.env.FOLIO_HOME_MODE || source.runId !== process.env.GITHUB_RUN_ID ||
               source.fixtureClass !== "original-public-synthetic") {
@@ -159,9 +165,11 @@ jobs:
             if (!item.isDirectory()) continue;
             const location = path.join(directory, item.name);
             for (const file of fs.readdirSync(location)) {
-              const match = /^F011-update-([a-z-]+)-(panel|focused|archive|returned)\.png$/.exec(file);
+              const categoryFocus = categoriesOnly ? archiveFocus.exec(file) : null;
+              const match = categoryFocus ?? pattern.exec(file);
               if (!match) continue;
-              const [, profile, phase] = match;
+              const [, profile, capturedPhase] = match;
+              const phase = categoryFocus ? "archive-focus" : capturedPhase;
               if (!profiles.includes(profile) || !phases.includes(phase) || found.has(profile + "/" + phase)) {
                 throw Error("Unexpected Home update capture " + file);
               }
@@ -176,13 +184,13 @@ jobs:
               const parts = Math.ceil(data.length / chunkSize);
               const sha256 = createHash("sha256").update(bytes).digest("hex");
               for (let part = 0; part < parts; part++) {
-                console.log("FOLIO_HOME_UPDATE_PNG " + JSON.stringify({
+                console.log(label + " " + JSON.stringify({
                   sourceCommit: source.sourceCommit, sourceTree: source.sourceTree, mode: source.mode,
                   profile, phase, width, height, bytes: bytes.length, sha256, part, parts,
                   data: data.slice(part * chunkSize, (part + 1) * chunkSize),
                 }));
               }
-              if (phase === "focused") {
+              if (phase === "focused" || phase === "archive-focus") {
                 const receipt = JSON.parse(fs.readFileSync(
                   path.join(location, "F011-update-" + profile + "-keyboard.json"), "utf8"));
                 const theme = profile.endsWith("-dark") ? "dark" : "gray";
@@ -200,7 +208,7 @@ jobs:
               found.add(profile + "/" + phase);
             }
           }
-          if (found.size !== profiles.length * phases.length) throw Error("Missing Home update captures");
+          if (found.size !== profiles.length * phases.length) throw Error("Missing homepage review captures");
           NODE
       - uses: actions/upload-artifact@v4
         if: always()
