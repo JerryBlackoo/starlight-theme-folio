@@ -1236,11 +1236,41 @@ async function observeHomeNavigation(browser, dimensions, requestedTheme) {
           .locator("#folio-search-more")
           .or(main.getByRole("button", { name: moreName }))
           .filter({ visible: true });
+        const indexRequests = { responses: 0, failed: 0 };
+        const isSearchAsset = request => {
+          const url = new URL(request.url());
+          return url.origin === home.origin && url.pathname.includes("/pagefind/");
+        };
+        page.on("response", response => {
+          if (!isSearchAsset(response.request())) return;
+          indexRequests.responses++;
+          if (response.status() >= 400) indexRequests.failed++;
+        });
+        page.on("requestfailed", request => {
+          if (isSearchAsset(request)) indexRequests.failed++;
+        });
         await input.fill("计算机");
         await input.press("Enter");
 
         step = "await_public_initial_results";
-        await results.first().waitFor();
+        try {
+          await results.first().waitFor();
+        } catch {
+          const diagnostics = await main.evaluate(element => ({
+            hasResultList: Boolean(element.querySelector("#folio-search-results")),
+            resultLinks: element.querySelectorAll("#folio-search-results a[href]").length,
+            queryInUrl: new URL(location.href).searchParams.has("q"),
+          }));
+          return {
+            status: "incomplete",
+            dimensions,
+            requestedTheme,
+            step,
+            diagnostics: { ...diagnostics, indexRequests },
+            frames,
+            documentReceipts,
+          };
+        }
         step = "find_public_load_more";
         await more.waitFor();
         const countLinks = () =>
