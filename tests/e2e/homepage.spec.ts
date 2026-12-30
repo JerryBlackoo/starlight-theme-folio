@@ -448,7 +448,7 @@ test("F030 retries a failed fragment from the generated search index", async ({
   process.stdout.write("F030_GENERATED_FRAGMENT_RETRY " + JSON.stringify(receipt) + "\n");
 });
 
-test("F030 combines inclusive tracks and material filters in the generated index", async ({ page }, testInfo) => {
+test("F030 intersects Pagefind filter groups", async ({ page }, testInfo) => {
   test.skip(mode !== "available", "Use the built pagination corpus in the available fixture");
   const query = "Copper Kite Workshop";
   const input = page.locator("#folio-search-input");
