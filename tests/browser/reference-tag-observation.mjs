@@ -2019,6 +2019,51 @@ async function observePublicSearchCategoryTree(page, frames) {
   const selected = await observeResultState("math");
   frames.push(await capture(page, "search_category_selected"));
 
+  const mathBeforeComputer = await readCheckboxes(math);
+  const computerBeforePress = await readCheckboxes(computer);
+  const searchURL = new URL(page.url());
+  const readyForReverse =
+    beforeMath.control?.state === "false" &&
+    mathBeforeComputer.control?.state === "true" &&
+    mathBeforeComputer.control.disabled === false &&
+    computerBeforePress.control?.state === "mixed" &&
+    computerBeforePress.control.disabled === false &&
+    selected.stableSample &&
+    selected.queryRetained &&
+    selected.visiblePostPaths > 0 &&
+    searchURL.origin === home.origin &&
+    searchPagePaths.includes(searchURL.pathname) &&
+    searchURL.searchParams.get("q") === categorySearchQuery &&
+    (await math.and(computer).count()) === 0;
+  if (readyForReverse) {
+    await computer.press("Space");
+    const result = await observeResultState("math_then_computer");
+    const mathAfterComputer = await readCheckboxes(math);
+    const computerAfterPress = await readCheckboxes(computer);
+    const beforePaths = samples.get("math");
+    const afterPaths = samples.get("math_then_computer");
+    const pathChanges =
+      beforePaths && afterPaths
+        ? {
+            retained: [...beforePaths].filter(path => afterPaths.has(path)).length,
+            removed: [...beforePaths].filter(path => !afterPaths.has(path)).length,
+            added: [...afterPaths].filter(path => !beforePaths.has(path)).length,
+          }
+        : null;
+    frames.push(await capture(page, "search_category_leaf_reverse"));
+    return {
+      ...receipt,
+      status: "reverse_leaf_activation_observed",
+      selected,
+      reverse: {
+        before: { math: mathBeforeComputer, computer: computerBeforePress },
+        after: { math: mathAfterComputer, computer: computerAfterPress },
+        result,
+        pathChanges,
+      },
+    };
+  }
+
   await math.press(key);
   await expect.poll(selection).toBe("false");
   const deselected = await observeResultState("baseline_restored");
