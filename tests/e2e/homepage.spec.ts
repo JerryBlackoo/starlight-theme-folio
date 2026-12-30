@@ -258,6 +258,51 @@ test("F030 opens a result from the generated index and returns to its query", as
   await snapshot(result, "returned");
 });
 
+test("F030 records Pagefind section links beneath a result", async ({ page }, testInfo) => {
+  test.skip(mode !== "available", "Original generated index with a real section link");
+  await page.goto("/");
+  await choosePalette(page, palette(testInfo));
+  await page.goto("/search/?q=Reading%20sample");
+  const result = page
+    .locator("#folio-search-results .folio-search-result-link")
+    .filter({ hasText: "Reading sample" });
+  const card = result.locator("..");
+  const sublinks = card.locator(".folio-search-subresult-link");
+  const duplicate = sublinks.filter({
+    has: page.locator(".folio-search-subresult-title", { hasText: /^Reading sample$/ }),
+  });
+  const section = sublinks.filter({
+    has: page.locator(".folio-search-subresult-title", { hasText: /^Small table$/ }),
+  });
+  const captureLinks = (phase: string) => {
+    const file = "F030-search-section-links-" + testInfo.project.name + "-" + phase + ".png";
+    return page.screenshot({ path: testInfo.outputPath(file), animations: "disabled" });
+  };
+
+  await expect(result).toHaveAttribute("href", "/fixtures/reading/");
+  await expect(duplicate).toHaveAttribute("href", "/fixtures/reading/#_top");
+  await expect(section).toHaveAttribute("href", "/fixtures/reading/#small-table");
+  await tabTo(page, result);
+  await expect(result).toBeFocused();
+  await captureLinks("results");
+
+  await page.keyboard.press("Tab");
+  await expect(duplicate).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(section).toBeFocused();
+  await captureLinks("section-focus");
+
+  const links = await sublinks.evaluateAll(nodes => nodes.map(node => node.getAttribute("href")));
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(
+    url => url.pathname === "/fixtures/reading/" && url.hash === "#small-table"
+  );
+  await expect(page.getByRole("heading", { name: "Small table", exact: true })).toBeVisible();
+  await captureLinks("section-opened");
+  const receipt = { profile: testInfo.project.name, links };
+  process.stdout.write("F030_SECTION_LINKS " + JSON.stringify(receipt) + "\n");
+});
+
 test("F030 searches and restores a Chinese generated index", async ({ page }, testInfo) => {
   test.skip(mode !== "available", "Use the original Chinese content from the actual build");
   const query = "岩盐校准";
