@@ -250,16 +250,16 @@ if (before) {
       await filters.locator("summary").click();
     }
     const tree = page.locator(".folio-search-cat-tree");
-    const opened: string[] = [];
-    for (const name of ["Nested samples", "Research collection", "Notes collection"]) {
-      const toggle = tree.getByRole("button", { name, exact: true });
-      if (!(await toggle.isVisible())) break;
-      await toggle.press("Enter");
-      await expect(toggle).toHaveAttribute("aria-expanded", "true");
-      opened.push(name);
-    }
     const leafPath = "depth-fixture/level-two/level-three/level-four";
     const leaf = tree.locator(`[data-filter-group="category"][data-filter-value="${leafPath}"]`);
+    const opened = ["Nested samples", "Research collection", "Notes collection"];
+    for (const name of opened) {
+      const toggle = tree.getByRole("button", { name, exact: true });
+      await expect(toggle).toBeVisible();
+      await expect(leaf).toBeHidden();
+      await toggle.press("Enter");
+      await expect(toggle).toHaveAttribute("aria-expanded", "true");
+    }
     await expect(leaf).toBeVisible();
     const layout = await leaf.evaluate(element => {
       let depth = 0;
@@ -272,6 +272,7 @@ if (before) {
         depth,
       };
     });
+    expect(layout).toEqual({ label: "Leaf collection", fallback: false, depth: 3 });
     await capture(page, testInfo, "F009.render", "search-tree-expanded", { fullPage: false });
 
     await leaf.press("Enter");
@@ -285,6 +286,10 @@ if (before) {
     await leaf.press("Enter");
     await expect(leaf).toHaveAttribute("aria-pressed", "false");
     await expect(matches).toHaveCount(0);
+    const rootToggle = tree.getByRole("button", { name: "Nested samples", exact: true });
+    await rootToggle.press("Enter");
+    await expect(rootToggle).toHaveAttribute("aria-expanded", "false");
+    await expect(leaf).toBeHidden();
     const categoryReceipt = { project: testInfo.project.name, opened, ...layout };
     process.stdout.write(`F030_SEARCH_CATEGORY_TREE ${JSON.stringify(categoryReceipt)}\n`);
     await testInfo.attach("built-search-index-and-query-results", {

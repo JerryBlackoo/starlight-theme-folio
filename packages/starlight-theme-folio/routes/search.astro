@@ -452,19 +452,25 @@ const categoryTree = folioConfig.categories
 
     const consumed = new Set<string>();
 
-    for (const node of tree) {
-      const topCount = values[node.path] ?? 0;
-      const visibleChildren = (node.children ?? []).filter(ch => (values[ch.path] ?? 0) > 0);
-      if (topCount <= 0 && visibleChildren.length === 0) continue;
+    const renderBranch = (node: CategoryTreeNode, depth: number): HTMLElement | null => {
+      const count = values[node.path] ?? 0;
+      const children = (node.children ?? [])
+        .map(child => renderBranch(child, depth + 1))
+        .filter(child => child !== null);
+      if (count <= 0 && children.length === 0) return null;
 
       consumed.add(node.path);
+      if (depth > 0 && children.length === 0) {
+        return createChipButton(root, "category", node.path, node.name, count, true);
+      }
+
       const branch = document.createElement("div");
       branch.className = "folio-search-cat-branch";
-
       const row = document.createElement("div");
       row.className = "folio-search-cat-row";
+      branch.appendChild(row);
 
-      if (visibleChildren.length > 0) {
+      if (children.length > 0) {
         const expBtn = document.createElement("button");
         expBtn.type = "button";
         expBtn.className = "folio-search-cat-toggle";
@@ -474,21 +480,9 @@ const categoryTree = folioConfig.categories
 
         const subWrap = document.createElement("div");
         subWrap.className = "folio-search-cat-children";
+        if (depth >= 3) subWrap.classList.add("folio-search-cat-children--compact");
         subWrap.hidden = true;
-
-        for (const child of visibleChildren) {
-          consumed.add(child.path);
-          subWrap.appendChild(
-            createChipButton(
-              root,
-              "category",
-              child.path,
-              child.name,
-              values[child.path] ?? 0,
-              true
-            )
-          );
-        }
+        subWrap.append(...children);
 
         expBtn.addEventListener("click", () => {
           const open = expBtn.getAttribute("aria-expanded") === "true";
@@ -497,27 +491,28 @@ const categoryTree = folioConfig.categories
         });
 
         row.appendChild(expBtn);
-        row.appendChild(
-          createChipButton(
-            root,
-            "category",
-            node.path,
-            node.name,
-            topCount || visibleChildren.length
-          )
-        );
-        branch.appendChild(row);
         branch.appendChild(subWrap);
       } else {
         const spacer = document.createElement("span");
         spacer.className = "folio-search-cat-spacer";
         spacer.setAttribute("aria-hidden", "true");
         row.appendChild(spacer);
-        row.appendChild(createChipButton(root, "category", node.path, node.name, topCount));
-        branch.appendChild(row);
       }
 
-      list.appendChild(branch);
+      if (count > 0) {
+        row.appendChild(createChipButton(root, "category", node.path, node.name, count, depth > 0));
+      } else {
+        const label = document.createElement("span");
+        label.className = "folio-search-cat-label";
+        label.textContent = node.name;
+        row.appendChild(label);
+      }
+      return branch;
+    };
+
+    for (const node of tree) {
+      const branch = renderBranch(node, 0);
+      if (branch) list.appendChild(branch);
     }
 
     // Fallback for any category keys present in the index that were not in the configured tree.
@@ -892,6 +887,21 @@ const categoryTree = folioConfig.categories
     flex-wrap: wrap;
     gap: 0.3rem;
     padding-inline-start: 1.55rem;
+  }
+
+  .folio-search-cat-children--compact {
+    padding-inline-start: 0;
+  }
+
+  .folio-search-cat-children > .folio-search-cat-branch {
+    flex: 1 1 100%;
+    min-inline-size: 0;
+  }
+
+  .folio-search-cat-label {
+    color: var(--sl-color-gray-2);
+    font-size: 0.78rem;
+    overflow-wrap: anywhere;
   }
 
   .folio-search-cat-children[hidden] {
