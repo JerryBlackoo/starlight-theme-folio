@@ -590,7 +590,8 @@ const categoryTree = folioConfig.categories
   }
 
   function revealSelectedCategoryBranches(root: HTMLElement): void {
-    for (const children of root.querySelectorAll<HTMLElement>(".folio-search-cat-children[hidden]")) {
+    const branches = root.querySelectorAll<HTMLElement>(".folio-search-cat-children[hidden]");
+    for (const children of branches) {
       if (!children.querySelector('.folio-search-chip[aria-pressed="true"]')) continue;
       children.hidden = false;
       const toggle = children.previousElementSibling?.querySelector(".folio-search-cat-toggle");
