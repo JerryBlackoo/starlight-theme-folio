@@ -588,7 +588,9 @@ test("F030 opens the last-page search result with the keyboard", async ({ page }
   await page.keyboard.press("Enter");
   await expect(results).toHaveCount(11);
   await expect(more).toBeHidden();
-  const archiveResult = page.getByRole("link", { name: title, exact: true });
+  const archiveResult = results.nth(10);
+  await expect(archiveResult.locator(".folio-search-result-title")).toHaveText(title);
+  await expect(archiveResult).toHaveAccessibleName(new RegExp(title));
   await expect(archiveResult).toHaveAttribute("href", destination);
   await expect(archiveResult).toBeFocused();
   await expect(archiveResult).toBeInViewport();
