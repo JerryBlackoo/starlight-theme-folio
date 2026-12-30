@@ -123,6 +123,7 @@ export const en = {
   "folio.search.placeholder": "Search titles or keywords…",
   "folio.search.clear": "Clear",
   "folio.search.filters": "Filters",
+  "folio.search.filtersUnavailable": "Filters unavailable. Search again to retry.",
   "folio.search.empty": "No matching results found.",
   "folio.search.loadMore": "Load more results",
   "folio.search.unavailable": "Search is temporarily unavailable.",

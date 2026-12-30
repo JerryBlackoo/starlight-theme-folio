@@ -124,6 +124,7 @@ export const zhCN: Record<FolioTranslationKey, string> = {
   "folio.search.placeholder": "搜索标题、正文或关键词…",
   "folio.search.clear": "清除",
   "folio.search.filters": "分类筛选",
+  "folio.search.filtersUnavailable": "筛选暂不可用。重新提交搜索即可重试。",
   "folio.search.empty": "没有找到相关内容，换个关键词试试。",
   "folio.search.loadMore": "加载更多结果",
   "folio.search.unavailable": "搜索暂时不可用。",

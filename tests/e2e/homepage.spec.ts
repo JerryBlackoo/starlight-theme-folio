@@ -801,6 +801,7 @@ test("F030 retries an interrupted filter inventory on Enter", async ({ page }, t
   const results = page.locator("#folio-search-results .folio-search-result-link");
   const previous = page.locator('#folio-search-results [data-folio-fixture-result="before"]');
   const status = page.locator("#folio-search-status");
+  const filterStatus = page.locator("#folio-search-filter-status");
   const details = page.locator(".folio-search-filter-details");
   const group = page.locator(".folio-search-filter-group").filter({
     has: page.locator('[data-filter-group="workshop-track"]'),
@@ -849,6 +850,7 @@ test("F030 retries an interrupted filter inventory on Enter", async ({ page }, t
   await page.waitForLoadState("networkidle");
   expect(failures.size).toBeGreaterThan(0);
   await expect(group).toHaveCount(0);
+  await expect(filterStatus).toHaveText("Filters unavailable. Search again to retry.");
   await captureFilterRetry("interrupted");
   await results.first().evaluate(element => {
     element.setAttribute("data-folio-fixture-result", "before");
@@ -863,6 +865,7 @@ test("F030 retries an interrupted filter inventory on Enter", async ({ page }, t
   const response = await recovery;
   await searchReady();
   await openFilters();
+  await expect(filterStatus).toBeEmpty();
   const requestsOnEnter = filterRequests.length - requestsBefore;
   expect(requestsOnEnter).toBeGreaterThan(0);
   await captureFilterRetry("after-enter");

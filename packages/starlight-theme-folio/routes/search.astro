@@ -43,6 +43,7 @@ const categoryTree = folioConfig.categories
     data-category-tree={JSON.stringify(categoryTree)}
     data-dev-warning={labels["folio.search.devHint"]}
     data-unavailable={labels["folio.search.unavailable"]}
+    data-filters-unavailable={labels["folio.search.filtersUnavailable"]}
     data-searching={labels["folio.search.searching"]}
     data-result-tpl={labels["folio.search.resultCount"]}
     data-partial-result-tpl={labels["folio.search.partialResultCount"]}
@@ -87,6 +88,12 @@ const categoryTree = folioConfig.categories
       </div>
 
       <div class="folio-search-main">
+        <p
+          class="folio-search-status"
+          id="folio-search-filter-status"
+          role="status"
+          aria-live="polite"
+        ></p>
         <p class="folio-search-status" id="folio-search-status" role="status" aria-live="polite">
         </p>
         <ol class="folio-search-results" id="folio-search-results"></ol>
@@ -613,8 +620,9 @@ const categoryTree = folioConfig.categories
   async function initFilters(root: HTMLElement, instance?: PagefindInstance): Promise<void> {
     const panel = root.querySelector<HTMLElement>("#folio-search-filter-panel");
     const host = root.querySelector<HTMLElement>("#folio-search-filters");
+    const status = root.querySelector<HTMLElement>("#folio-search-filter-status");
     const details = root.querySelector<HTMLDetailsElement>(".folio-search-filter-details");
-    if (!root.isConnected || !panel || !host) return;
+    if (!root.isConnected || !panel || !host || !status) return;
 
     const load = { lang: searchLanguage(root) };
     if (filterLoads.get(root)?.lang === load.lang) return;
@@ -630,11 +638,14 @@ const categoryTree = folioConfig.categories
       details.open = false;
     }
 
+    let inventoryRequested = false;
     try {
       const inst = await (instance ?? getInstance(root));
       if (!isCurrent()) return;
+      inventoryRequested = true;
       const raw = await inst.filters();
       if (!isCurrent()) return;
+      status.textContent = "";
       const entries = Object.entries(raw).filter(([, map]) => Object.keys(map).length > 0);
       if (entries.length === 0) {
         panel.hidden = true;
@@ -672,6 +683,9 @@ const categoryTree = folioConfig.categories
       if (!isCurrent()) return;
       filterLoads.delete(root);
       panel.hidden = true;
+      if (inventoryRequested) {
+        status.textContent = root.dataset.filtersUnavailable || "Search again to retry filters.";
+      }
     }
   }
 
@@ -1070,6 +1084,10 @@ const categoryTree = folioConfig.categories
     margin: 0 0 0.75rem !important;
     font-size: 0.85rem;
     color: var(--sl-color-gray-3);
+  }
+
+  #folio-search-filter-status:empty {
+    margin: 0 !important;
   }
 
   .folio-search-results {
