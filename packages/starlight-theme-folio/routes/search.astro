@@ -472,10 +472,7 @@ const categoryTree = folioConfig.categories
     btn.className = isChild ? "folio-search-chip folio-search-chip--child" : "folio-search-chip";
     btn.dataset.filterGroup = group;
     btn.dataset.filterValue = value;
-    btn.setAttribute(
-      "aria-pressed",
-      state.filters.get(group)?.includes(value) ? "true" : "false"
-    );
+    btn.setAttribute("aria-pressed", state.filters.get(group)?.includes(value) ? "true" : "false");
     btn.innerHTML =
       `<span class="folio-search-chip-label">${escapeHtml(label)}</span>` +
       `<span class="folio-search-chip-n">${count}</span>`;
