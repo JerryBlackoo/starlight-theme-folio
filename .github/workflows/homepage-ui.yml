@@ -497,7 +497,7 @@ jobs:
             throw Error("Unexpected engine comparison source");
           }
 
-          const pattern = /^F030-search-generated-(chinese|pages)-(desktop-light|desktop-dark|mobile-light|mobile-dark)-(query|opened|returned|keyboard-resumed|empty|initial|middle|terminal)\.png$/;
+          const pattern = /^F030-search-generated-(chinese|pages)-(desktop-light|desktop-dark|mobile-light|mobile-dark)-(query|opened|returned|keyboard-resumed|empty|initial|middle|terminal|native-return|recovered)\.png$/;
           const records = [];
           const found = new Set();
           for (const [browserName, directory] of [["chromium", root], ["webkit", alternate]]) {
@@ -525,7 +525,7 @@ jobs:
                 };
                 records.push(record);
                 if ((feature === "chinese" && ["returned", "keyboard-resumed"].includes(phase)) ||
-                    (feature === "pages" && phase === "terminal")) {
+                    (feature === "pages" && ["terminal", "native-return", "recovered"].includes(phase))) {
                   if (bytes.length > 384 * 1024) throw Error("Representative screenshot too large " + key);
                   const data = bytes.toString("base64");
                   const size = 4096;
@@ -545,7 +545,7 @@ jobs:
           const resultFiles = [path.join(root, "results.json"), path.join(alternate, "results.json")];
           const green = resultFiles.every(file => fs.existsSync(file)
             && JSON.parse(fs.readFileSync(file, "utf8")).stats.unexpected === 0);
-          if (green && records.length !== 80) throw Error("Missing cross-browser search screenshots");
+          if (green && records.length !== 96) throw Error("Missing cross-browser search screenshots");
           fs.writeFileSync(path.join(root, "search-engine-captures.json"), JSON.stringify(records, null, 2) + "\n");
           console.log("FOLIO_SEARCH_ENGINE_CAPTURES " + JSON.stringify(records));
           NODE

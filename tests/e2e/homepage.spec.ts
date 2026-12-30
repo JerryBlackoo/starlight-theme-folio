@@ -440,6 +440,8 @@ test("F030 reaches the last unique result in the generated search index", async 
 
   const terminalTitle = await terminal.locator(".folio-search-result-title").innerText();
   const terminalPath = final[final.length - 1];
+  const openedFromScroll = await page.evaluate(() => Math.round(window.scrollY));
+  expect(openedFromScroll).toBeGreaterThan(0);
   await page.keyboard.press("Enter");
   await expect(page).toHaveURL(url => url.pathname === terminalPath);
   const destination = page.getByRole("heading", { level: 1, name: terminalTitle, exact: true });
@@ -453,7 +455,42 @@ test("F030 reaches the last unique result in the generated search index", async 
   await expect(input).toHaveValue(query);
   await expect(results.first()).toBeVisible();
   const returned = await readPaths();
-  expect(returned.slice(0, 10)).toEqual(first);
+  expect([first.length, second.length, final.length]).toContain(returned.length);
+  expect(returned).toEqual(final.slice(0, returned.length));
+  const nativeReturn = await input.evaluate(search => {
+    const active = document.activeElement;
+    let focus = "other";
+    if (active === document.body) focus = "body";
+    else if (active === search) focus = "input";
+    else if (active?.id === "folio-search-more") focus = "load-more";
+    else if (active?.matches(".folio-search-result-link")) focus = "result";
+    return { focus, scroll: Math.round(window.scrollY) };
+  });
+  await page.screenshot({
+    path: testInfo.outputPath(
+      `F030-search-generated-pages-${testInfo.project.name}-native-return.png`
+    ),
+    animations: "disabled",
+  });
+
+  const recoveryTabs: number[] = [];
+  for (const targetCount of [second.length, final.length]) {
+    if (returned.length >= targetCount) continue;
+    await expect(more).toBeVisible();
+    const alreadyFocused = await more.evaluate(button => button === document.activeElement);
+    recoveryTabs.push(alreadyFocused ? 0 : await tabTo(page, more));
+    await expect(more).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(results).toHaveCount(targetCount);
+    expect(await readPaths()).toEqual(final.slice(0, targetCount));
+  }
+  await expect(more).toBeHidden();
+  const terminalAlreadyFocused = await terminal.evaluate(link => link === document.activeElement);
+  const terminalRecoveryTabs = terminalAlreadyFocused ? 0 : await tabTo(page, terminal);
+  await expect(terminal).toBeFocused();
+  await expect(terminal).toBeInViewport();
+  await snapshot(terminal, "recovered");
+
   await input.scrollIntoViewIfNeeded();
   await snapshot(input, "returned");
 
@@ -467,6 +504,10 @@ test("F030 reaches the last unique result in the generated search index", async 
     terminalPath,
     returnedCount: returned.length,
     returnedQuery: query,
+    openedFromScroll,
+    nativeReturn,
+    recoveryTabs,
+    terminalRecoveryTabs,
   };
   process.stdout.write(`F030_GENERATED_PAGINATION ${JSON.stringify(receipt)}\n`);
 });
