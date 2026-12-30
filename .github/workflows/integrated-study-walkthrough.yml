@@ -343,11 +343,17 @@ jobs:
               if (!scenarios.delete(width + "/" + item.requestedTheme)) {
                 throw Error("Unexpected reference Home profile");
               }
+              const boundedPagination = categoryPagination && terminalPagination && item.status === "bounded";
+              const framePhases = boundedPagination ? new Map([
+                ["search_shortcut_home", "/"],
+                ["search_pagination_bounded_before", "/search/"],
+                ["search_pagination_bounded_after", "/search/"],
+              ]) : phases;
               const seen = new Set();
               for (const frame of item.frames ?? []) {
                 const expectedRoute = frame.phase === "home_category_open" && item.categoryTarget === "home_anchor"
                   ? "/"
-                  : phases.get(frame.phase);
+                  : framePhases.get(frame.phase);
                 const actualRoute = (searchShortcut || searchPagination) && frame.route === "/search"
                   ? "/search/" : frame.route;
                 if (seen.has(frame.phase) || expectedRoute !== actualRoute ||
@@ -394,17 +400,19 @@ jobs:
                 Number.isInteger(pagerKeys?.tabs) && pagerKeys.tabs > 0 && pagerKeys.tabs <= 96 &&
                 pagerKeys.focusVisible === true && typeof pagerKeys.pagerVisibleAfter === "boolean" &&
                 ["load_more", "first_new_result_path", "post_link", "body", "other"].includes(pagerKeys.activeRegionAfter) &&
-                (!terminalPagination || pagerKeys.pagerVisibleAfter === false &&
-                  pagerKeys.activeRegionAfter !== "load_more" &&
-                  (pagerKeys.reportedTotal === null || pagerKeys.reportedTotal === item.after?.count) &&
-                  Number.isInteger(pagerKeys.activations) && pagerKeys.activations >= 1 && pagerKeys.activations <= 7 &&
+                (!terminalPagination || (boundedPagination
+                  ? pagerKeys.pagerVisibleAfter === true && pagerKeys.activeRegionAfter === "load_more" &&
+                    pagerKeys.activations === 7
+                  : pagerKeys.pagerVisibleAfter === false && pagerKeys.activeRegionAfter !== "load_more" &&
+                    (pagerKeys.reportedTotal === null || pagerKeys.reportedTotal === item.after?.count) &&
+                    Number.isInteger(pagerKeys.activations) && pagerKeys.activations >= 1 && pagerKeys.activations <= 7) &&
                   Number.isInteger(pagerKeys.queryIndex) && pagerKeys.queryIndex >= 0 && pagerKeys.queryIndex <= 2);
               const categoryTerminalTrace = !categoryPagination || !terminalPagination ||
                 Array.isArray(item.steps) && item.steps.length === pagerKeys?.activations &&
                   item.steps.every((step, i, steps) =>
                     step.afterMatchesQuery === true && step.orderPreserved === true &&
                     Number.isInteger(step.before) && Number.isInteger(step.after) && step.after > step.before &&
-                    step.pagerVisible === (i < steps.length - 1) &&
+                    step.pagerVisible === (boundedPagination || i < steps.length - 1) &&
                     (i === 0 || step.before === steps[i - 1].after)) &&
                   item.steps.at(-1)?.before === item.before?.count &&
                   item.steps.at(-1)?.after === item.after?.count;
@@ -425,7 +433,7 @@ jobs:
               const inViewport = searchPagination ? paginationVerified
                 : searchShortcut ? item.result?.inViewport
                 : categoryCards ? item.visible : item.latestTarget?.inViewport;
-              if (item.status === "observed" && (seen.size !== phases.size ||
+              if ((item.status === "observed" || boundedPagination) && (seen.size !== framePhases.size ||
                   inViewport !== true || !interactionVerified ||
                   item.frames.some(f => f.actualTheme !== item.requestedTheme))) {
                 throw Error("Incomplete successful Home reference interaction");

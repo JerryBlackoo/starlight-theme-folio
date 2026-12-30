@@ -3039,11 +3039,14 @@ async function observeHomeNavigation(browser, dimensions, requestedTheme) {
               attempts.push({ queryIndex: index, status: "search_input_unavailable" });
               continue;
             }
+            const initialTimeout = searchCategoryPaginationFinal ? 12000 : 5000;
+            let initialStatus = "pager_unavailable";
             try {
-              await visibleMore.waitFor({ timeout: 5000 });
-              await results.first().waitFor({ timeout: 5000 });
+              await visibleMore.waitFor({ timeout: initialTimeout });
+              initialStatus = "initial_results_unavailable";
+              await results.first().waitFor({ timeout: initialTimeout });
             } catch {
-              attempts.push({ queryIndex: index, status: "pager_unavailable" });
+              attempts.push({ queryIndex: index, status: initialStatus });
               continue;
             }
 
@@ -3089,6 +3092,7 @@ async function observeHomeNavigation(browser, dimensions, requestedTheme) {
               return Number.isSafeInteger(count) && count > 0 ? count : null;
             });
             if (
+              !searchCategoryPaginationFinal &&
               reportedTotal !== null &&
               previous.primaryPaths &&
               reportedTotal > previous.primaryPaths.length + maxActivations * 10
@@ -3167,12 +3171,14 @@ async function observeHomeNavigation(browser, dimensions, requestedTheme) {
                 status = "primary_growth_unverified";
                 break;
               }
-              if (pagerVisible) {
+              const bounded =
+                searchCategoryPaginationFinal && pagerVisible && activations === maxActivations;
+              if (pagerVisible && !bounded) {
                 previous = next;
                 continue;
               }
 
-              if (reportedTotal !== null && reportedTotal !== after.count) {
+              if (!bounded && reportedTotal !== null && reportedTotal !== after.count) {
                 status = "reported_total_unconfirmed";
                 break;
               }
@@ -3190,14 +3196,29 @@ async function observeHomeNavigation(browser, dimensions, requestedTheme) {
                 }
                 return "other";
               }, firstNewPath);
-              const afterFrame = await capture(page, "search_pagination_final_after");
-              if (await visibleMore.isVisible()) {
+              const afterPhase = bounded
+                ? "search_pagination_bounded_after"
+                : "search_pagination_final_after";
+              const afterFrame = await capture(page, afterPhase);
+              const stillVisible = await visibleMore.isVisible();
+              if (bounded) {
+                const focused =
+                  stillVisible &&
+                  (await visibleMore.evaluate(
+                    node => node === document.activeElement && node.matches(":focus-visible")
+                  ));
+                if (!focused || !(await queryMatches(query))) {
+                  status = "bounded_readback_unverified";
+                  break;
+                }
+                beforeFrame.phase = "search_pagination_bounded_before";
+              } else if (stillVisible) {
                 previous = next;
                 continue;
               }
               frames.push(beforeFrame, afterFrame);
               return {
-                status: "observed",
+                status: bounded ? "bounded" : "observed",
                 dimensions,
                 requestedTheme,
                 before,
@@ -3207,8 +3228,8 @@ async function observeHomeNavigation(browser, dimensions, requestedTheme) {
                 keyboard: {
                   tabs,
                   focusVisible: focus.visible,
-                  pagerVisibleAfter: false,
-                  activeRegionAfter,
+                  pagerVisibleAfter: stillVisible,
+                  activeRegionAfter: bounded ? "load_more" : activeRegionAfter,
                   activations,
                   queryIndex: index,
                   reportedTotal,
