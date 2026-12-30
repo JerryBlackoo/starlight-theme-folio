@@ -416,7 +416,7 @@ test("F030 displays progress for the Chinese generated pagination index", async 
   const query = "松脂摆锤";
   const root = page.locator("#folio-search-root");
   const input = page.locator("#folio-search-input");
-  const status = root.getByRole("status");
+  const status = root.locator("#folio-search-status");
   const results = page.locator("#folio-search-results .folio-search-result-link");
   const more = page.locator("#folio-search-more");
   const phases: string[] = [];
@@ -850,6 +850,7 @@ test("F030 retries an interrupted filter inventory on Enter", async ({ page }, t
   await page.waitForLoadState("networkidle");
   expect(failures.size).toBeGreaterThan(0);
   await expect(group).toHaveCount(0);
+  await expect(filterStatus).toBeVisible();
   await expect(filterStatus).toHaveText("Filters unavailable. Search again to retry.");
   await captureFilterRetry("interrupted");
   await results.first().evaluate(element => {
