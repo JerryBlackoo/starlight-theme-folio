@@ -1710,6 +1710,22 @@ async function observePublicSearchExcerpt(page, frames) {
 }
 
 async function observePublicSearchCategoryTree(page, frames) {
+  const indexTraffic = { requested: 0, succeeded: 0, httpErrors: 0, failed: 0 };
+  const isIndexRequest = request => {
+    const url = new URL(request.url());
+    return url.origin === home.origin && url.pathname.includes("/pagefind/");
+  };
+  page.on("request", request => {
+    if (isIndexRequest(request)) indexTraffic.requested++;
+  });
+  page.on("response", response => {
+    if (!isIndexRequest(response.request())) return;
+    if (response.ok()) indexTraffic.succeeded++;
+    if (response.status() >= 400) indexTraffic.httpErrors++;
+  });
+  page.on("requestfailed", request => {
+    if (isIndexRequest(request)) indexTraffic.failed++;
+  });
   const route = new URL("/search/", home);
   await page.goto(route.href, { waitUntil: "domcontentloaded" });
   const main = page.locator("main");
@@ -1749,6 +1765,19 @@ async function observePublicSearchCategoryTree(page, frames) {
     });
   const queryRetained = () => new URL(page.url()).searchParams.get("q") === categorySearchQuery;
   const samples = new Map();
+  const visibleStatus = main.locator('h1, h2, h3, p, [role="status"], [role="alert"], [aria-live]');
+  const observeResultCues = () =>
+    visibleStatus.filter({ visible: true }).evaluateAll(nodes => {
+      const labels = nodes.map(node => node.textContent.trim()).filter(label => label.length <= 90);
+      const empty = /^(?:未找到|没有找到|没有|暂无|无).{0,14}(?:相关结果|搜索结果|匹配结果|条结果)[。！!]?$/u;
+      return {
+        emptyResult: labels.some(label => empty.test(label)),
+        searchError: labels.some(label => /(?:搜索|索引).{0,10}(?:失败|出错|暂不可用)/u.test(label)),
+        loading: labels.some(label => /^(?:搜索中|正在搜索|加载中|正在加载)(?:[.…]+)?$/u.test(label)),
+        namedResults: labels.some(label => /^(?:搜索结果|相关结果|找到\s*\d+\s*条结果)/u.test(label)),
+        suggestions: labels.some(label => /^(?:推荐阅读|热门搜索|热门文章|搜索建议|最近搜索)/u.test(label)),
+      };
+    });
   const observeResultState = async phase => {
     const read = async () => ({ paths: await readVisiblePaths(), queryRetained: queryRetained() });
     await page.waitForTimeout(650);
@@ -1766,6 +1795,7 @@ async function observePublicSearchCategoryTree(page, frames) {
       visiblePostPaths: state.paths.length,
       mathWitness: state.paths.includes(categorySearchWitnesses.math),
       computerWitness: state.paths.includes(categorySearchWitnesses.computer),
+      cues: await observeResultCues(),
       queryRetained: state.queryRetained,
       stableSample,
     };
@@ -1792,7 +1822,14 @@ async function observePublicSearchCategoryTree(page, frames) {
   const searched = await signal();
   const baseline = await observeResultState("baseline");
   frames.push(await capture(page, "search_category_query"));
-  const receipt = { query: categorySearchQuery, initial, searched, baseline, opened: [] };
+  const receipt = {
+    query: categorySearchQuery,
+    initial,
+    searched,
+    baseline,
+    indexTraffic,
+    opened: [],
+  };
   if (!baseline.queryRetained || !baseline.stableSample || !baseline.visiblePostPaths) {
     return { status: "positive_baseline_not_observed", ...receipt };
   }
