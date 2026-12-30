@@ -598,6 +598,21 @@ test("F030 opens the last-page search result with the keyboard", async ({ page }
   expect(await archiveResult.evaluate(link => link.matches(":focus-visible"))).toBe(true);
   await snapshot(archiveResult, "result");
 
+  const readPosition = () =>
+    page.evaluate(() => {
+      const links = Array.from(
+        document.querySelectorAll<HTMLAnchorElement>("#folio-search-results .folio-search-result-link")
+      );
+      const active = document.activeElement;
+      return {
+        active: active?.id || active?.tagName || null,
+        activeResult: links.findIndex(link => link === active) + 1,
+        count: links.length,
+        scrollY: Math.round(window.scrollY),
+      };
+    });
+  const beforeLeaving = await readPosition();
+
   await page.keyboard.press("Enter");
   await expect(page).toHaveURL(url => url.pathname === destination);
   const archiveHeading = page.locator("main").getByRole("heading", { level: 1 });
@@ -612,13 +627,41 @@ test("F030 opens the last-page search result with the keyboard", async ({ page }
   );
   await expect(input).toHaveValue(query);
   await expect(results.first()).toBeVisible();
+  await expect.poll(() => results.count()).toBeGreaterThanOrEqual(10);
+  const afterBack = await readPosition();
+  const viewport = page.viewportSize();
+  if (!viewport) throw Error("Original return capture viewport is missing");
+  const filename = `F030-search-pagination-activation-${testInfo.project.name}-native-return.png`;
+  await page.screenshot({
+    path: testInfo.outputPath(filename),
+    clip: { x: 0, y: 0, width: viewport.width, height: Math.min(300, viewport.height) },
+    animations: "disabled",
+  });
   await input.scrollIntoViewIfNeeded();
   await snapshot(input, "returned");
+
+  let recoveryTabs: number | null = null;
+  if (afterBack.count === 10) {
+    await expect(more).toBeVisible();
+    await input.click();
+    recoveryTabs = await tabTo(page, more);
+    await expect(more).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(archiveResult).toBeFocused();
+    await expect(archiveResult).toBeInViewport();
+  }
+  await expect(results).toHaveCount(11);
+  await expect(archiveResult).toHaveAttribute("href", destination);
+  await expect(more).toBeHidden();
   const receipt = {
     profile: testInfo.project.name,
     tabs,
     destination,
     returnedQuery: await input.inputValue(),
+    beforeLeaving,
+    afterBack,
+    recoveryTabs,
+    countAfterRecovery: await results.count(),
   };
   await writeFile(
     testInfo.outputPath(`F030-search-pagination-activation-${testInfo.project.name}.json`),
