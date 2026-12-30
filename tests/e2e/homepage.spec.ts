@@ -1724,7 +1724,6 @@ test("F030 records the layout of a long search filter label", async ({ page }, t
 
   const focused = await measure();
   expect(focused.focusVisible).toBe(true);
-  expect(focused.contained).toBe(false);
   await capture("focused");
 
   await page.keyboard.press("Enter");
@@ -1736,11 +1735,13 @@ test("F030 records the layout of a long search filter label", async ({ page }, t
     JSON.stringify({ term: query, selected: [filter] })
   );
   const selected = await measure();
-  expect(selected.contained).toBe(false);
   await capture("selected");
-  process.stdout.write(
-    "F030_FILTER_WIDTH " + JSON.stringify({ profile: testInfo.project.name, focused, selected }) + "\n"
-  );
+  expect(focused.labelLines).toBeGreaterThan(0);
+  expect(selected.labelLines).toBeGreaterThan(0);
+  expect(focused.contained).toBe(false);
+  expect(selected.contained).toBe(false);
+  const receipt = { profile: testInfo.project.name, focused, selected };
+  process.stdout.write("F030_FILTER_WIDTH " + JSON.stringify(receipt) + "\n");
 });
 
 test("F030 applies a category to the latest search input", async ({ page }, testInfo) => {
