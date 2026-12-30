@@ -445,8 +445,9 @@ jobs:
                     item.entryMethod === reference.searchPaginationEntry);
               const topicQueryVerified = !topicPagination ||
                 item.entryMethod === reference.searchPaginationEntry &&
-                item.query === topicQueries[pagerKeys?.queryIndex] && typeof item.query === "string" &&
-                item.beforeMatchesQuery === true && item.afterMatchesQuery === true;
+                typeof item.query === "string" && item.query === topicQueries[pagerKeys?.queryIndex] &&
+                item.beforeMatchesQuery === true && item.afterMatchesQuery === true &&
+                item.steps[0]?.before > 0;
               const afterKey = item.appendedViewport?.afterKey;
               const afterScroll = item.appendedViewport?.afterScroll;
               const appendedViewportVerified = !appendedViewportMode ||

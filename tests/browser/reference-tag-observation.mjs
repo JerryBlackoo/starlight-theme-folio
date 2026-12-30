@@ -75,8 +75,7 @@ const allowedSearchQueries = new Set([
   ...(searchOrder ? searchOrderQueries : []),
   ...(searchRetry ? [searchRetryQuery] : []),
 ]);
-const searchPaginationFinal =
-  searchTopicPaginationFinal || searchCategoryPaginationFinal;
+const searchPaginationFinal = searchTopicPaginationFinal || searchCategoryPaginationFinal;
 const searchPaginationKeyboard =
   process.argv[2] === "search-pagination-keyboard" ||
   searchPaginationFinal ||
@@ -3204,7 +3203,9 @@ async function observeHomeNavigation(browser, dimensions, requestedTheme) {
 
               const reportedTotalDiffers =
                 reportedTotal !== null &&
-                (searchTopicPaginationFinal ? reportedTotal < after.count : reportedTotal !== after.count);
+                (searchTopicPaginationFinal
+                  ? reportedTotal < after.count
+                  : reportedTotal !== after.count);
               if (!bounded && reportedTotalDiffers) {
                 status = "reported_total_unconfirmed";
                 break;
