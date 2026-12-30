@@ -52,7 +52,7 @@ const searchOrderQueries = ["红黑树", searchHistoryQuery];
 const categorySearchQuery = "2026 真题";
 const categorySearchWitnesses = {
   math: "/posts/graduate-entrance/math/real/2026-math1",
-  computer: "/posts/graduate-entrance/408/real/2026-408",
+  computer: "/posts/graduate-entrance/408/codes/408-true-questions",
 };
 const allowedSearchQueries = new Set([
   ...(searchHistory || searchDeparture || searchIme || searchExcerpt ? [searchHistoryQuery] : []),
@@ -1891,18 +1891,18 @@ async function observePublicSearchCategoryTree(page, frames) {
       };
     });
   });
-  const leafName = /^真题(?:\s*\d+)?$/u;
+  const mathLeaf = /^真题(?:\s*\d+)?$/u;
+  const computerLeaf = /^代码题(?:\s*\d+)?$/u;
   const branchFor = parent => parent.locator('xpath=ancestor::*[self::li or @role="treeitem"][1]');
-  const expandLeafBranch = async (parent, row) => {
+  const expandLeafBranch = async (parent, row, leafName) => {
     const leaf = row.getByRole("checkbox", { name: leafName });
-    const hiddenLeaf = row.getByRole("checkbox", { name: leafName, includeHidden: true });
     const visible = leaf.filter({ visible: true });
     const parentCount = await parent.count();
     const branchCount = await row.count();
     const before = await visible.count();
     const receipt = { parentCount, branchCount, before, after: before, expanded: false };
     if (parentCount !== 1 || branchCount !== 1 || before !== 0) {
-      return { receipt, visible, hiddenLeaf };
+      return { receipt, visible };
     }
     const candidate =
       ':is(summary, button[aria-expanded], [role="button"][aria-expanded])' +
@@ -1928,7 +1928,7 @@ async function observePublicSearchCategoryTree(page, frames) {
       }
     }
     receipt.after = await visible.count();
-    return { receipt, visible, hiddenLeaf };
+    return { receipt, visible };
   };
   const mathRow = branchFor(mathParent);
   const computerRow = branchFor(computerParent);
@@ -1948,12 +1948,12 @@ async function observePublicSearchCategoryTree(page, frames) {
   if (!independentlyScoped) {
     return { ...receipt, status: "category_leaf_parents_not_observed", branchScope };
   }
-  const mathBranch = await expandLeafBranch(mathParent, mathRow);
-  const computerBranch = await expandLeafBranch(computerParent, computerRow);
+  const mathBranch = await expandLeafBranch(mathParent, mathRow, mathLeaf);
+  const computerBranch = await expandLeafBranch(computerParent, computerRow, computerLeaf);
   const math = mathBranch.visible;
   const computer = computerBranch.visible;
   receipt.leafScope = {
-    label: "真题",
+    labels: { math: "真题", computer: "代码题" },
     parents: branchScope,
     math: mathBranch.receipt,
     computer: computerBranch.receipt,
@@ -1997,210 +1997,74 @@ async function observePublicSearchCategoryTree(page, frames) {
     const control = count === 1 ? matches[0] : null;
     return { count, control };
   };
-  const selection = () =>
-    math.evaluate(element => {
-      if (element instanceof HTMLInputElement && element.type === "checkbox") {
-        return String(element.checked);
-      }
-      return element.getAttribute("aria-checked");
-    });
-  if ((await selection()) !== "false") {
-    return { status: "unexpected_selection_state", ...receipt };
+  const controls = async () => ({
+    math: await readCheckboxes(math),
+    computer: await readCheckboxes(computer),
+  });
+  const available = (reading, state) =>
+    reading.control?.state === state && reading.control.disabled === false;
+  const onSearch = () => {
+    const route = new URL(page.url());
+    return (
+      route.origin === home.origin &&
+      searchPagePaths.includes(route.pathname) &&
+      route.searchParams.get("q") === categorySearchQuery
+    );
+  };
+  const independent = async () => onSearch() && (await math.and(computer).count()) === 0;
+  const sample = async phase => ({
+    result: await observeResultState(phase),
+    states: await controls(),
+  });
+  const ready = await controls();
+  const stages = { ready };
+  const report = status => ({ ...receipt, status, stages });
+  if (!available(ready.math, "false") || !available(ready.computer, "false")) {
+    return report("distinct_leaf_baseline_not_observed");
   }
-  const key = "Space";
-  receipt.selectionControl = "checkbox";
-  const beforeMath = await readCheckboxes(computer);
-  await math.press(key);
-  await expect.poll(selection).toBe("true");
-  receipt.mathFirst = { before: beforeMath, after: await readCheckboxes(computer) };
-  await expect(page).toHaveURL(
-    url => url.origin === home.origin && searchPagePaths.includes(url.pathname)
-  );
-  const selected = await observeResultState("math");
+
+  if (!(await independent())) return report("search_scope_changed");
+  await math.press("Space");
+  stages.math = await sample("math");
   frames.push(await capture(page, "search_category_selected"));
-
-  const mathBeforeComputer = await readCheckboxes(math);
-  const computerBeforePress = await readCheckboxes(computer);
-  const searchURL = new URL(page.url());
-  const readyForReverse =
-    beforeMath.control?.state === "false" &&
-    mathBeforeComputer.control?.state === "true" &&
-    mathBeforeComputer.control.disabled === false &&
-    computerBeforePress.control?.state === "mixed" &&
-    computerBeforePress.control.disabled === false &&
-    selected.stableSample &&
-    selected.queryRetained &&
-    selected.visiblePostPaths > 0 &&
-    searchURL.origin === home.origin &&
-    searchPagePaths.includes(searchURL.pathname) &&
-    searchURL.searchParams.get("q") === categorySearchQuery &&
-    (await math.and(computer).count()) === 0;
-  if (readyForReverse) {
-    await computer.press("Space");
-    const result = await observeResultState("math_then_computer");
-    const mathAfterComputer = await readCheckboxes(math);
-    const computerAfterPress = await readCheckboxes(computer);
-    const beforePaths = samples.get("math");
-    const afterPaths = samples.get("math_then_computer");
-    const pathChanges =
-      beforePaths && afterPaths
-        ? {
-            retained: [...beforePaths].filter(path => afterPaths.has(path)).length,
-            removed: [...beforePaths].filter(path => !afterPaths.has(path)).length,
-            added: [...afterPaths].filter(path => !beforePaths.has(path)).length,
-          }
-        : null;
-    frames.push(await capture(page, "search_category_leaf_reverse"));
-    return {
-      ...receipt,
-      status: "reverse_leaf_activation_observed",
-      selected,
-      reverse: {
-        before: { math: mathBeforeComputer, computer: computerBeforePress },
-        after: { math: mathAfterComputer, computer: computerAfterPress },
-        result,
-        pathChanges,
-      },
-    };
+  if (!available(stages.math.states.math, "true") || !(await independent())) {
+    return report("math_leaf_activation_unconfirmed");
   }
 
-  await math.press(key);
-  await expect.poll(selection).toBe("false");
-  const deselected = await observeResultState("baseline_restored");
+  await math.press("Space");
+  stages.reset = await sample("baseline_restored");
   frames.push(await capture(page, "search_category_deselected"));
-
-  const dual = { status: "two_checkboxes_not_observed" };
-  if ((await computer.count()) === 1) {
-    const computerState = async () => {
-      return computer.evaluate(element => {
-        if (element instanceof HTMLInputElement && element.type === "checkbox") {
-          return String(element.checked);
-        }
-        return element.getAttribute("aria-checked");
-      });
-    };
-    if ((await computerState()) === "false") {
-      const mathIncludingHidden = mathBranch.hiddenLeaf;
-      const describeMath = async () => {
-        const total = await mathIncludingHidden.count();
-        const visible = await math.count();
-        const matches = await readCheckboxes(math);
-        const { count: visibleCheckboxes, control } = matches;
-        const checked = control?.state;
-        const selected = checked === "true" ? true : checked === "false" ? false : null;
-        return { total, visible, visibleCheckboxes, control, selected };
-      };
-      const clearComputer = async () => {
-        await expect.poll(computerState).toBe("true");
-        await computer.press("Space");
-        await expect.poll(computerState).toBe("false");
-        dual.restored = await observeResultState("computer_cleared");
-        dual.mathAfterComputerCleared = await describeMath();
-        frames.push(await capture(page, "search_category_computer_cleared"));
-      };
-      let step = "activate_computer";
-      try {
-        await computer.press("Space");
-        step = "confirm_computer_only";
-        await expect.poll(computerState).toBe("true");
-        dual.computerOnly = await observeResultState("computer");
-        frames.push(await capture(page, "search_category_computer_only"));
-        dual.mathBeforeDisclosure = await describeMath();
-
-        step = "inspect_math_in_computer_scope";
-        if (dual.mathBeforeDisclosure.visible === 0) {
-          dual.reopened = await expandKnownGroups();
-        }
-        dual.mathAfterDisclosure = await describeMath();
-        await expect.poll(computerState).toBe("true");
-        const scopedMath = dual.mathAfterDisclosure;
-        dual.secondControlGate = {
-          uniqueVisible: scopedMath.visible === 1,
-          uniqueCheckbox: scopedMath.visibleCheckboxes === 1,
-          confirmedDeselected: scopedMath.selected === false,
-          enabled: scopedMath.control?.disabled === false,
-        };
-        const gate = dual.secondControlGate;
-        const searchURL = new URL(page.url());
-        const allowMixedActivation =
-          beforeMath.control?.state === "false" &&
-          gate.uniqueVisible &&
-          gate.uniqueCheckbox &&
-          gate.enabled &&
-          scopedMath.control?.state === "mixed" &&
-          dual.computerOnly.queryRetained &&
-          searchURL.origin === home.origin &&
-          searchPagePaths.includes(searchURL.pathname) &&
-          searchURL.searchParams.get("q") === categorySearchQuery;
-        if (allowMixedActivation) {
-          step = "activate_mixed_math";
-          await math.press(key);
-          step = "observe_mixed_activation";
-          const result = await observeResultState("both");
-          const mathAfter = await describeMath();
-          const computerAfter = await readCheckboxes(computer);
-          const bothSelected =
-            mathAfter.control?.state === "true" && computerAfter.control?.state === "true";
-          dual.mixedActivation = {
-            result,
-            math: mathAfter,
-            computer: computerAfter,
-            comparison: bothSelected ? compareVisiblePaths() : null,
-          };
-          frames.push(await capture(page, "search_category_mixed_activation"));
-          dual.status = "mixed_checkbox_activation_observed";
-          return { ...receipt, status: "category_control_toggled", selected, deselected, dual };
-        }
-        if (Object.values(dual.secondControlGate).some(passes => !passes)) {
-          step = "clear_computer_only";
-          await clearComputer();
-          dual.status = "second_checkbox_unavailable";
-          return { ...receipt, status: "category_control_toggled", selected, deselected, dual };
-        }
-
-        step = "activate_math";
-        await math.press(key);
-        step = "confirm_both";
-        await expect.poll(selection).toBe("true");
-        await expect.poll(computerState).toBe("true");
-        dual.both = await observeResultState("both");
-        dual.comparison = compareVisiblePaths();
-        frames.push(await capture(page, "search_category_both"));
-
-        step = "deselect_computer";
-        await computer.press("Space");
-        step = "confirm_math_only";
-        await expect.poll(computerState).toBe("false");
-        await expect.poll(selection).toBe("true");
-        dual.mathOnly = await observeResultState("math_restored");
-
-        step = "clear_both";
-        await math.press(key);
-        await expect.poll(selection).toBe("false");
-        dual.restored = await observeResultState("both_cleared");
-        frames.push(await capture(page, "search_category_both_cleared"));
-        dual.status = "two_checkboxes_toggled";
-      } catch (error) {
-        dual.status = "two_checkboxes_incomplete";
-        dual.step = step;
-        dual.error = error.name;
-        const checked = async read => {
-          const state = await read().catch(() => null);
-          return state === "true" ? true : state === "false" ? false : null;
-        };
-        dual.controlState = {
-          math: await checked(selection),
-          computer: await checked(computerState),
-        };
-      }
-    }
+  const reset = stages.reset.states;
+  if (!available(reset.math, "false") || !available(reset.computer, "false")) {
+    return report("distinct_leaf_reset_not_observed");
   }
+
+  if (!(await independent())) return report("search_scope_changed");
+  await computer.press("Space");
+  stages.computer = await sample("computer");
+  frames.push(await capture(page, "search_category_computer_only"));
+  const current = stages.computer.states;
+  const otherIsClear = available(current.math, "false") || available(current.math, "mixed");
+  if (!available(current.computer, "true") || !otherIsClear || !(await independent())) {
+    return report("second_leaf_activation_not_available");
+  }
+
+  await math.press("Space");
+  stages.both = await sample("both");
+  frames.push(await capture(page, "search_category_both"));
+  const after = stages.both.states;
+  if (!available(after.math, "true") || !available(after.computer, "true")) {
+    return report("two_leaf_activation_unconfirmed");
+  }
+
+  const canCompare =
+    available(stages.math.states.math, "true") &&
+    available(stages.math.states.computer, "false") &&
+    available(stages.computer.states.math, "false") &&
+    available(stages.computer.states.computer, "true");
   return {
-    ...receipt,
-    status: "category_control_toggled",
-    selected,
-    deselected,
-    dual,
+    ...report("distinct_leaf_samples_observed"),
+    comparison: canCompare ? compareVisiblePaths() : null,
   };
 }
 
