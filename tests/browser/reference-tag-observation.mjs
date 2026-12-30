@@ -1787,7 +1787,7 @@ async function observePublicSearchCategoryTree(page, frames) {
         hasTreeAncestor: Boolean(row),
         nativeLabelForCheckbox: input?.tagName === "INPUT" && input.type === "checkbox",
         ancestorHasCheckbox: Boolean(rowCheckbox),
-        ancestorHasSelectButton: Boolean(row?.querySelector('button[aria-pressed]')),
+        ancestorHasSelectButton: Boolean(row?.querySelector("button[aria-pressed]")),
       };
     });
   });
