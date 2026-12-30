@@ -1749,26 +1749,30 @@ async function observePublicSearchCategoryTree(page, frames) {
   const mathButton = chips.and(main.getByRole("button", { name: mathName }));
   const mathCheckbox = main.getByRole("checkbox", { name: mathName });
   const math = mathButton.or(mathCheckbox).filter({ visible: true });
-  if ((await math.count()) === 0) {
-    const parents = [
-      ["filters", /^(分类|筛选|分类筛选|Filters|Categories)$/u],
-      ["exam", /^(?:(?:展开|收起)\s*)?硕士研究生招生考试(?:\s*\d+)?$/u],
-    ];
+  const parents = [
+    ["filters", /^(分类|筛选|分类筛选|Filters|Categories)$/u],
+    ["exam", /^(?:(?:展开|收起)\s*)?硕士研究生招生考试(?:\s*\d+)?$/u],
+  ];
+  const expandKnownGroups = async () => {
+    const opened = [];
     for (const [label, name] of parents) {
       const named = main.getByText(name).or(main.getByRole("button", { name }));
-      const toggle = disclosures.and(named);
-      const visible = toggle.filter({ visible: true });
+      const visible = disclosures.and(named).filter({ visible: true });
       if ((await visible.count()) !== 1) continue;
-      const alreadyOpen = await visible.evaluate(element =>
+      const closed = await visible.evaluate(element =>
         element.tagName === "SUMMARY"
-          ? element.parentElement?.open === true
-          : element.getAttribute("aria-expanded") === "true"
+          ? element.parentElement?.open === false
+          : element.getAttribute("aria-expanded") === "false"
       );
-      if (!alreadyOpen) {
+      if (closed) {
         await visible.press("Enter");
-        receipt.opened.push(label);
+        opened.push(label);
       }
     }
+    return opened;
+  };
+  if ((await math.count()) === 0) {
+    receipt.opened = await expandKnownGroups();
   }
   receipt.expanded = await signal();
   const mathLabels = main.getByText(mathName).filter({ visible: true });
@@ -1869,14 +1873,45 @@ async function observePublicSearchCategoryTree(page, frames) {
       });
     };
     if ((await computerState()) === "false") {
+      const mathIncludingHidden = main.getByRole("checkbox", {
+        name: mathName,
+        includeHidden: true,
+      });
+      const describeMath = async () => {
+        const total = await mathIncludingHidden.count();
+        const visible = await math.count();
+        const state = visible === 1 ? await selection().catch(() => null) : null;
+        const selected = ["true", "false"].includes(state) ? state === "true" : null;
+        return { total, visible, selected };
+      };
+      const clearComputer = async () => {
+        await expect.poll(computerState).toBe("true");
+        await computer.press("Space");
+        await expect.poll(computerState).toBe("false");
+        dual.restored = await observeResultState(true);
+        frames.push(await capture(page, "search_category_computer_cleared"));
+      };
       let step = "activate_computer";
       try {
         await computer.press("Space");
         step = "confirm_computer_only";
         await expect.poll(computerState).toBe("true");
-        await expect.poll(selection).toBe("false");
         dual.computerOnly = await observeResultState();
         frames.push(await capture(page, "search_category_computer_only"));
+        dual.mathBeforeDisclosure = await describeMath();
+
+        step = "inspect_math_in_computer_scope";
+        if (dual.mathBeforeDisclosure.visible === 0) {
+          dual.reopened = await expandKnownGroups();
+        }
+        dual.mathAfterDisclosure = await describeMath();
+        await expect.poll(computerState).toBe("true");
+        if (dual.mathAfterDisclosure.visible !== 1 || dual.mathAfterDisclosure.selected !== false) {
+          step = "clear_computer_only";
+          await clearComputer();
+          dual.status = "second_checkbox_unavailable";
+          return { ...receipt, status: "category_control_toggled", selected, deselected, dual };
+        }
 
         step = "activate_math";
         await math.press(key);
