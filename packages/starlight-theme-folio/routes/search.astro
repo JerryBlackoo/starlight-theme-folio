@@ -596,7 +596,7 @@ const categoryTree = folioConfig.categories
     }
   }
 
-  const restoreSearchQuery = new WeakMap<HTMLElement, (query: string) => void>();
+  const restoreSearchQuery = new WeakMap<HTMLElement, (query: string | null) => void>();
 
   function initSearchPage(): void {
     const root = document.getElementById("folio-search-root");
@@ -604,7 +604,7 @@ const categoryTree = folioConfig.categories
 
     const input = root.querySelector<HTMLInputElement>("#folio-search-input");
     if (window.location.hash === "#folio-search-input") input?.focus();
-    const urlQ = new URLSearchParams(window.location.search).get("q") ?? "";
+    const urlQ = new URLSearchParams(window.location.search).get("q");
 
     // If persisted across navigations, sync new ?q= query and ensure locale matches.
     if (root.dataset.folioSearchInit === "1") {
@@ -633,13 +633,18 @@ const categoryTree = folioConfig.categories
       if (timer !== undefined) clearTimeout(timer);
       timer = undefined;
     };
-    const restoreFromUrl = (query: string) => {
+    const restoreFromUrl = (query: string | null) => {
+      const nextValue = query ?? "";
       const hadPendingEdit = timer !== undefined || composing;
       cancelSearch();
       composing = false;
-      if (!hadPendingEdit && input.value === query && state.term === query.trim()) return;
-      input.value = query;
-      void runSearch(root, query);
+      if (!hadPendingEdit && input.value === nextValue && state.term === nextValue.trim()) {
+        // A present but empty q explicitly clears the saved return query.
+        if (query === "") syncUrlAndBack("");
+        return;
+      }
+      input.value = nextValue;
+      void runSearch(root, nextValue);
     };
     restoreSearchQuery.set(root, restoreFromUrl);
 
@@ -700,7 +705,7 @@ const categoryTree = folioConfig.categories
 
     void initFilters(root);
 
-    if (urlQ) restoreFromUrl(urlQ);
+    if (urlQ !== null) restoreFromUrl(urlQ);
   }
 
   initSearchPage();

@@ -1514,13 +1514,19 @@ test("F030 keeps an explicitly empty query empty on return", async ({ page }, te
   await expect(input).toHaveValue("");
   await expect(result).toHaveCount(0);
   const opened = await snapshot();
+  const canonical = new URL(page.url());
+  expect(opened).toEqual({
+    query: null,
+    marker,
+    saved: canonical.pathname + canonical.search,
+  });
   await captureBlank("opened");
 
   await page.locator('.folio-swap-title a[href="/"]:visible').first().click();
   await expect(page).toHaveURL(url => url.pathname === "/");
   await expect(input).toHaveCount(0);
   const searchLink = page.locator("site-search a.folio-search-link").first();
-  await expect(searchLink).toBeVisible();
+  await expect(searchLink).toHaveAttribute("href", /\/search\/?\?/);
   const header = await searchLink.evaluate(link => {
     const address = new URL(link.getAttribute("href") ?? "", location.href);
     return { query: address.searchParams.get("q"), marker: address.searchParams.get("fixture") };
@@ -1528,16 +1534,16 @@ test("F030 keeps an explicitly empty query empty on return", async ({ page }, te
   await captureBlank("home");
 
   await searchLink.click();
-  await expect(input).toHaveValue(query);
-  await expect(result).toBeVisible();
+  await expect(page).toHaveURL(url => url.searchParams.get("fixture") === marker);
+  await expect(input).toHaveValue("");
+  await expect(result).toHaveCount(0);
   const returned = await snapshot();
   await captureBlank("return");
 
   const receipt = { profile: testInfo.project.name, opened, header, returned };
   process.stdout.write(`F030_SEARCH_BLANK_ENTRY ${JSON.stringify(receipt)}\n`);
-  expect(opened).toEqual({ query: "", marker, saved: submitted.saved });
-  expect(header).toEqual({ query, marker: null });
-  expect(returned).toEqual(submitted);
+  expect(header).toEqual({ query: null, marker });
+  expect(returned).toEqual(opened);
 });
 
 test("F030 keeps a deferred locale initialization on Search", async ({ page }, testInfo) => {
