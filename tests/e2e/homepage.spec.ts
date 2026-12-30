@@ -547,6 +547,7 @@ test("F030 opens the last-page search result with the keyboard", async ({ page }
                     return {
                       url: index === 10 ? ${JSON.stringify(destination)} : "/fixtures/activation-" + index + "/",
                       meta: { title: index === 10 ? ${JSON.stringify(title)} : "Original result " + (index + 1) },
+                      excerpt: "Original fixture search summary.",
                     };
                   },
                 })),
