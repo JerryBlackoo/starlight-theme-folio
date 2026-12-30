@@ -799,7 +799,7 @@ test("F030 retries an interrupted filter inventory on Enter", async ({ page }, t
   const query = "Copper Kite Workshop";
   const input = page.locator("#folio-search-input");
   const results = page.locator("#folio-search-results .folio-search-result-link");
-  const previous = results.locator('[data-folio-fixture-result="before"]');
+  const previous = page.locator('#folio-search-results [data-folio-fixture-result="before"]');
   const status = page.locator("#folio-search-status");
   const details = page.locator(".folio-search-filter-details");
   const group = page.locator(".folio-search-filter-group").filter({
@@ -853,6 +853,7 @@ test("F030 retries an interrupted filter inventory on Enter", async ({ page }, t
   await results.first().evaluate(element => {
     element.setAttribute("data-folio-fixture-result", "before");
   });
+  await expect(previous).toHaveCount(1);
 
   const requestsBefore = filterRequests.length;
   blockFilters = false;
