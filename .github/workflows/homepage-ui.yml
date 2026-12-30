@@ -527,7 +527,8 @@ jobs:
           };
           const phases = {
             chinese: ["query", "opened", "returned", "keyboard-resumed", "empty"],
-            pages: ["initial", "middle", "terminal", "opened", "native-return", "recovered", "returned"],
+            pages: ["initial", "middle", "terminal", "opened", "native-return", "recovered", "returned",
+              "status-initial", "status-middle", "status-final"],
           };
           const expected = new Set(engines.flatMap(([engine]) =>
             Object.entries(phases).flatMap(([feature, stages]) =>
@@ -570,7 +571,8 @@ jobs:
                 };
                 records.push(record);
                 if ((feature === "chinese" && ["returned", "keyboard-resumed"].includes(phase)) ||
-                    (feature === "pages" && ["terminal", "native-return", "recovered"].includes(phase))) {
+                    (feature === "pages" && ["terminal", "native-return", "recovered",
+                      "status-initial", "status-middle", "status-final"].includes(phase))) {
                   if (bytes.length > 384 * 1024) throw Error("Representative screenshot too large " + key);
                   const data = bytes.toString("base64");
                   const size = 4096;

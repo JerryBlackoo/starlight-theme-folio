@@ -363,6 +363,8 @@ test("F030 reaches the last unique result in the generated search index", async 
   const input = page.locator("#folio-search-input");
   const results = page.locator("#folio-search-results .folio-search-result-link");
   const more = page.locator("#folio-search-more");
+  const status = page.locator("#folio-search-status");
+  const paginationSummaries: string[] = [];
 
   const readPaths = () =>
     results.evaluateAll(links =>
@@ -386,6 +388,17 @@ test("F030 reaches the last unique result in the generated search index", async 
     });
   };
 
+  const captureSummary = async (phase: string, shown: number) => {
+    const expected =
+      shown < 21
+        ? new RegExp("^Showing " + shown + " of 21 results \\(\\d+ ms\\)$")
+        : /^21 results \(\d+ ms\)$/;
+    await expect(status).toHaveText(expected);
+    paginationSummaries.push(await status.innerText());
+    await status.scrollIntoViewIfNeeded();
+    await snapshot(status, phase);
+  };
+
   await page.goto("/");
   await choosePalette(page, palette(testInfo));
   await page.goto(`/search/?q=${encodeURIComponent(query)}`);
@@ -394,6 +407,7 @@ test("F030 reaches the last unique result in the generated search index", async 
   await expect(results).toHaveCount(10);
   const first = await readPaths();
   expect(new Set(first).size).toBe(10);
+  await captureSummary("status-initial", 10);
   await input.click();
   const initialTabs = await tabTo(page, more);
   await expect(more).toBeFocused();
@@ -407,6 +421,7 @@ test("F030 reaches the last unique result in the generated search index", async 
   expect(second.slice(0, 10)).toEqual(first);
   expect(new Set(second).size).toBe(20);
   await expect(more).not.toHaveAttribute("aria-disabled", "true");
+  await captureSummary("status-middle", 20);
   await more.scrollIntoViewIfNeeded();
   await snapshot(more, "middle");
 
@@ -493,12 +508,14 @@ test("F030 reaches the last unique result in the generated search index", async 
 
   await input.scrollIntoViewIfNeeded();
   await snapshot(input, "returned");
+  await captureSummary("status-final", 21);
 
   const receipt = {
     profile: testInfo.project.name,
     initialTabs,
     counts: [first.length, second.length, final.length],
     unique: new Set(final).size,
+    paginationSummaries,
     terminalFocused: true,
     terminalCenterHitsLink: inFront,
     terminalPath,
@@ -890,7 +907,9 @@ test("F030 appends each delayed search result once", async ({ page }, testInfo) 
   }
 
   const status = page.locator("#folio-search-status");
-  const successfulSummary = await status.textContent();
+  await expect(status).toHaveText(/^Showing 20 of 26 results \(\d+ ms\)$/);
+  const elapsed = (await status.textContent())?.match(/\((\d+) ms\)$/)?.[1];
+  expect(elapsed).toBeDefined();
   const unavailable = await page.locator(".folio-search-page").getAttribute("data-unavailable");
   expect(unavailable).toBeTruthy();
   await more.click();
@@ -910,7 +929,7 @@ test("F030 appends each delayed search result once", async ({ page }, testInfo) 
   await capture(more, "keyboard-before");
   await page.keyboard.press("Enter");
   await expect(links).toHaveCount(26);
-  await expect(status).toHaveText(successfulSummary!);
+  await expect(status).toHaveText(`26 results (${elapsed} ms)`);
   await expect(more).toBeHidden();
   const destinations = await links.evaluateAll(items => items.map(e => e.getAttribute("href")));
   expect(new Set(destinations).size).toBe(26);

@@ -45,6 +45,7 @@ const categoryTree = folioConfig.categories
     data-unavailable={labels["folio.search.unavailable"]}
     data-searching={labels["folio.search.searching"]}
     data-result-tpl={labels["folio.search.resultCount"]}
+    data-partial-result-tpl={labels["folio.search.partialResultCount"]}
     data-caret-href={iconHref("caret-right")}
     data-pagefind-ignore
     transition:persist={`folio-search-${localeCtx.code}`}
@@ -243,9 +244,14 @@ const categoryTree = folioConfig.categories
   }
 
   function resultSummary(root: HTMLElement): string {
-    const template = root.dataset.resultTpl || "{count} results ({ms} ms)";
+    const total = state.results.length;
+    const template =
+      state.shown < total
+        ? root.dataset.partialResultTpl || "Showing {shown} of {count} results ({ms} ms)"
+        : root.dataset.resultTpl || "{count} results ({ms} ms)";
     return template
-      .replace("{count}", String(state.results.length))
+      .replace("{shown}", String(state.shown))
+      .replace("{count}", String(total))
       .replace("{ms}", String(state.cost));
   }
 

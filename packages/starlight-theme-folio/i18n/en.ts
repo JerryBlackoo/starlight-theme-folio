@@ -129,6 +129,7 @@ export const en = {
   "folio.search.devHint": "Run a production build first to populate the local Pagefind index.",
   "folio.search.searching": "Searching…",
   "folio.search.resultCount": "{count} results ({ms} ms)",
+  "folio.search.partialResultCount": "Showing {shown} of {count} results ({ms} ms)",
 
   // Categories
   "folio.categories.title": "Categories",
