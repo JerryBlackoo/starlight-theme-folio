@@ -34,3 +34,27 @@ for (let number = 1; number <= 21; number++) {
 `;
   await writeFile(join(directory, "index.html"), html, { flag: "wx" });
 }
+
+const chineseCorpus = "public/zh-cn/_folio-test/search-chinese";
+await mkdir(chineseCorpus, { recursive: true });
+const chineseNotes = [
+  ["salt-a", "岩盐校准记录甲", "把岩盐放在左侧的样品盘内，记录天平归零后的读数。"],
+  ["salt-b", "岩盐校准记录乙", "用不同砝码核对岩盐校准的第二组读数。"],
+  ["cloud", "云层观测记录", "使用方格纸记录清晨的云量和风向。"],
+];
+for (const [slug, title, description] of chineseNotes) {
+  const directory = join(chineseCorpus, slug);
+  await mkdir(directory);
+  const html = `<!doctype html>
+<html lang="zh-CN">
+  <head><meta charset="utf-8"><title>${title}</title></head>
+  <body>
+    <main data-pagefind-body>
+      <h1>${title}</h1>
+      <p>${description}</p>
+    </main>
+  </body>
+</html>
+`;
+  await writeFile(join(directory, "index.html"), html, { flag: "wx" });
+}

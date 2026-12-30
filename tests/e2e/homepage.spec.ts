@@ -258,6 +258,68 @@ test("F030 opens a result from the generated index and returns to its query", as
   await snapshot(result, "returned");
 });
 
+test("F030 searches and restores a Chinese generated index", async ({ page }, testInfo) => {
+  test.skip(mode !== "available", "Use the original Chinese content from the actual build");
+  const query = "岩盐校准";
+  const missing = "鹭鸶箜篌";
+  const base = "/zh-cn/_folio-test/search-chinese/";
+  const input = page.locator("#folio-search-input");
+  const root = page.locator("#folio-search-root");
+  const results = page.locator("#folio-search-results .folio-search-result-link");
+  const empty = page.locator("#folio-search-empty");
+  const queryMatches = (value: string) =>
+    expect(page).toHaveURL(
+      url => url.pathname === "/zh-cn/search/" && url.searchParams.get("q") === value
+    );
+  const assertResults = async () => {
+    await expect(results).toHaveCount(2);
+    const paths = await results.evaluateAll(links =>
+      links.map(link => new URL((link as HTMLAnchorElement).href).pathname)
+    );
+    expect([...paths].sort()).toEqual([base + "salt-a/", base + "salt-b/"]);
+  };
+  const capture = (phase: string) =>
+    page.screenshot({
+      path: testInfo.outputPath(
+        "F030-search-generated-chinese-" + testInfo.project.name + "-" + phase + ".png"
+      ),
+      animations: "disabled",
+    });
+
+  await page.goto("/");
+  await choosePalette(page, palette(testInfo));
+  await page.goto("/zh-cn/search/");
+  await expect(root).toHaveAttribute("data-lang", "zh-CN");
+  await input.fill(query);
+  await input.press("Enter");
+  await queryMatches(query);
+  await assertResults();
+  await capture("query");
+
+  const target = results.filter({ hasText: "岩盐校准记录甲" });
+  await input.focus();
+  const tabs = await tabTo(page, target);
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(url => url.pathname === base + "salt-a/");
+  await expect(page.getByRole("heading", { name: "岩盐校准记录甲" })).toBeVisible();
+  await capture("opened");
+  await page.goBack();
+  await queryMatches(query);
+  await expect(input).toHaveValue(query);
+  await assertResults();
+  await capture("returned");
+
+  await input.fill(missing);
+  await input.press("Enter");
+  await queryMatches(missing);
+  await expect(empty).toBeVisible();
+  await expect(results).toHaveCount(0);
+  await capture("empty");
+
+  const receipt = { profile: testInfo.project.name, language: "zh-CN", query, tabs };
+  process.stdout.write("F030_GENERATED_CHINESE " + JSON.stringify(receipt) + "\n");
+});
+
 test("F030 reaches the last unique result in the generated search index", async ({
   page,
 }, testInfo) => {
