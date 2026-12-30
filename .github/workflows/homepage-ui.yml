@@ -476,6 +476,78 @@ jobs:
           }
           if (found.size !== 4 * phases.length) throw Error("Missing search interaction screenshots");
           NODE
+      - name: Index cross-browser search screenshots
+        if: ${{ !cancelled() && matrix.mode == 'available' }}
+        shell: bash
+        run: |
+          node --input-type=module <<'NODE'
+          import fs from "node:fs";
+          import path from "node:path";
+          import { createHash } from "node:crypto";
+
+          const root = process.env.FOLIO_HOME_REPORT;
+          const alternate = path.join(root, "webkit");
+          if (!fs.existsSync(path.join(alternate, "source.json"))) process.exit(0);
+          const chromium = JSON.parse(fs.readFileSync(path.join(root, "source.json"), "utf8"));
+          const webkit = JSON.parse(fs.readFileSync(path.join(alternate, "source.json"), "utf8"));
+          if (chromium.sourceCommit !== webkit.sourceCommit || chromium.sourceTree !== webkit.sourceTree ||
+              chromium.runId !== process.env.GITHUB_RUN_ID || chromium.runId !== webkit.runId ||
+              chromium.fixtureClass !== "original-public-synthetic" ||
+              chromium.fixtureClass !== webkit.fixtureClass || webkit.browserName !== "webkit") {
+            throw Error("Unexpected engine comparison source");
+          }
+
+          const pattern = /^F030-search-generated-(chinese|pages)-(desktop-light|desktop-dark|mobile-light|mobile-dark)-(query|opened|returned|empty|initial|middle|terminal)\.png$/;
+          const records = [];
+          const found = new Set();
+          for (const [browserName, directory] of [["chromium", root], ["webkit", alternate]]) {
+            const results = path.join(directory, "tests");
+            if (!fs.existsSync(results)) continue;
+            for (const suite of fs.readdirSync(results, { withFileTypes: true })) {
+              if (!suite.isDirectory()) continue;
+              const location = path.join(results, suite.name);
+              for (const file of fs.readdirSync(location)) {
+                const match = pattern.exec(file);
+                if (!match) continue;
+                const [, feature, profile, phase] = match;
+                const key = [browserName, feature, profile, phase].join("/");
+                if (found.has(key)) throw Error("Duplicate search screenshot " + key);
+                found.add(key);
+                const filePath = path.join(location, file);
+                const bytes = fs.readFileSync(filePath);
+                if (bytes.length < 24 || bytes.subarray(0, 8).toString("hex") !== "89504e470d0a1a0a") {
+                  throw Error("Invalid search screenshot " + key);
+                }
+                const record = {
+                  browserName, feature, profile, phase, sourceCommit: chromium.sourceCommit,
+                  path: path.relative(root, filePath), width: bytes.readUInt32BE(16), height: bytes.readUInt32BE(20),
+                  bytes: bytes.length, sha256: createHash("sha256").update(bytes).digest("hex"),
+                };
+                records.push(record);
+                if ((feature === "chinese" && phase === "returned") || (feature === "pages" && phase === "terminal")) {
+                  if (bytes.length > 384 * 1024) throw Error("Representative screenshot too large " + key);
+                  const data = bytes.toString("base64");
+                  const size = 4096;
+                  const parts = Math.ceil(data.length / size);
+                  for (let part = 0; part < parts; part++) {
+                    const line = "FOLIO_SEARCH_ENGINE_PNG " + JSON.stringify({
+                      ...record, part, parts, data: data.slice(part * size, (part + 1) * size),
+                    });
+                    await new Promise((resolve, reject) => {
+                      process.stdout.write(line + "\n", error => error ? reject(error) : resolve());
+                    });
+                  }
+                }
+              }
+            }
+          }
+          const resultFiles = [path.join(root, "results.json"), path.join(alternate, "results.json")];
+          const green = resultFiles.every(file => fs.existsSync(file)
+            && JSON.parse(fs.readFileSync(file, "utf8")).stats.unexpected === 0);
+          if (green && records.length !== 72) throw Error("Missing cross-browser search screenshots");
+          fs.writeFileSync(path.join(root, "search-engine-captures.json"), JSON.stringify(records, null, 2) + "\n");
+          console.log("FOLIO_SEARCH_ENGINE_CAPTURES " + JSON.stringify(records));
+          NODE
       - uses: actions/upload-artifact@v4
         if: always()
         with:
