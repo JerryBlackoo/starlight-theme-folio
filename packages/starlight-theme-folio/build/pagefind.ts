@@ -5,18 +5,28 @@ export function propagatePagefindIndexErrors(dist: URL): void {
   if (!fs.existsSync(runtime)) return;
 
   const source = fs.readFileSync(runtime, "utf8");
-  const start = source.indexOf("async loadChunk(");
-  const end = source.indexOf("async loadFilterChunk(", start + 1);
-  if (start < 0 || end < 0) return;
-
-  const loadIndex = source.slice(start, end);
-  // Pagefind 1.6 evicts failed index requests, then swallows their errors.
-  // Keep eviction and let the Search page receive the failure instead of partial results.
+  const chunkLoaders = [
+    { name: "loadChunk", next: "loadFilterChunk", extension: ".pf_index" },
+    { name: "loadFilterChunk", next: "_loadFragmentGroup", extension: ".pf_filter" },
+  ];
+  // Pagefind 1.6 evicts failed requests, then swallows their errors.
+  // Let the Search page handle failed requests and retry them on the next submission.
   const swallowedError = /\.catch\(\s*\(\s*\)\s*=>\s*\{\s*\}\s*\)(?=\s*;?\s*\}\s*$)/;
-  if (!loadIndex.includes(".cachedLoad(") || !loadIndex.includes(".pf_index")) return;
+  let corrected = source;
 
-  const corrected = loadIndex.replace(swallowedError, "");
-  if (corrected !== loadIndex) {
-    fs.writeFileSync(runtime, source.slice(0, start) + corrected + source.slice(end));
+  for (const { name, next, extension } of chunkLoaders) {
+    const start = corrected.indexOf(`async ${name}(`);
+    const end = corrected.indexOf(`async ${next}(`, start + 1);
+    if (start < 0 || end < 0) continue;
+
+    const loader = corrected.slice(start, end);
+    if (!loader.includes(".cachedLoad(") || !loader.includes(extension)) continue;
+
+    const repaired = loader.replace(swallowedError, "");
+    if (repaired !== loader) {
+      corrected = corrected.slice(0, start) + repaired + corrected.slice(end);
+    }
   }
+
+  if (corrected !== source) fs.writeFileSync(runtime, corrected);
 }

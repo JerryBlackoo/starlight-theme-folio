@@ -857,20 +857,16 @@ test("F030 retries an interrupted filter inventory on Enter", async ({ page }, t
 
   const requestsBefore = filterRequests.length;
   blockFilters = false;
+  const recovery = page.waitForResponse(response => failures.has(response.url()) && response.ok());
   await input.press("Enter");
   await expect(previous).toHaveCount(0);
-  await searchReady();
-  await page.waitForLoadState("networkidle");
-  await expect(group).toHaveCount(0);
-  const requestsOnEnter = filterRequests.length - requestsBefore;
-  expect(requestsOnEnter).toBe(0);
-  await captureFilterRetry("after-enter");
-
-  const recovery = page.waitForResponse(response => failures.has(response.url()) && response.ok());
-  await page.reload();
   const response = await recovery;
   await searchReady();
   await openFilters();
+  const requestsOnEnter = filterRequests.length - requestsBefore;
+  expect(requestsOnEnter).toBeGreaterThan(0);
+  await captureFilterRetry("after-enter");
+
   await bridge.press("Enter");
   await expect(results).toHaveCount(7);
   await expect(bridge).toHaveAttribute("aria-pressed", "true");
