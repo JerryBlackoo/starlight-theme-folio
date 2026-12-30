@@ -143,7 +143,11 @@ jobs:
           FOLIO_REFERENCE_TAG_COMMIT="$(git -C ../application rev-parse HEAD)"
           export FOLIO_REFERENCE_TAG_COMMIT
           cp ../application/tests/browser/{reference-tag-observation,search-retry-layout}.mjs ./
+          printf 'Public observation request: %s\n' "$requested"
           bun ./reference-tag-observation.mjs "${scenario[@]}"
+          if [[ "$requested" == "search-pagination-category-query" ]]; then
+            test -s "${INTEGRATION_REPORT}/reference-search-pagination-observation.json"
+          fi
       - name: Bind exact original scenario and source identities
         shell: bash
         run: |
