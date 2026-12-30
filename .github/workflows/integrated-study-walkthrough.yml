@@ -317,7 +317,7 @@ jobs:
               reference.searchPaginationEntry === "topic_direct_query";
             const topicQueries = ["红黑树", "银行家算法", "死锁检测"];
             const archiveBackMode = categoryPagination && reference.searchPaginationBack === true;
-            const appendedViewportMode = categoryPagination &&
+            const appendedViewportMode = (categoryPagination || topicPagination) &&
               reference.searchPaginationViewport === "first_appended_link";
             const phases = new Map(searchPagination ? [
               ["search_shortcut_home", "/"],
@@ -450,12 +450,21 @@ jobs:
                 item.steps[0]?.before > 0;
               const afterKey = item.appendedViewport?.afterKey;
               const afterScroll = item.appendedViewport?.afterScroll;
-              const appendedViewportVerified = !appendedViewportMode ||
-                reference.searchPaginationEntry === "direct_query" &&
+              const terminalFrame = item.frames?.find(frame => frame.phase === "search_pagination_final_after");
+              const revealedFrame = item.frames?.find(frame => frame.phase === "search_pagination_appended_viewport");
+              const topicRevealVerified = !topicPagination ||
+                item.appendedViewport?.afterScrollMatchesQuery === true &&
+                Number.isInteger(terminalFrame?.scrollY) && terminalFrame.scrollY >= 0 &&
+                Number.isInteger(revealedFrame?.scrollY) && revealedFrame.scrollY >= 0 &&
+                (afterKey?.inViewport === true || (terminalFrame.scrollY !== revealedFrame.scrollY &&
+                  terminalFrame.frame.sha256 !== revealedFrame.frame.sha256));
+              const appendedViewportVerified = (!appendedViewportMode && !topicPagination) ||
+                appendedViewportMode &&
+                  ["direct_query", "topic_direct_query"].includes(reference.searchPaginationEntry) &&
                   afterKey?.matched === true && typeof afterKey.inViewport === "boolean" &&
                   typeof afterKey.exposed === "boolean" && (!afterKey.exposed || afterKey.inViewport) &&
                   afterScroll?.matched === true && afterScroll.inViewport === true &&
-                  afterScroll.exposed === true;
+                  afterScroll.exposed === true && topicRevealVerified;
               const returned = item.archiveBack;
               const archiveBackVerified = !archiveBackMode ||
                 returned?.queryRestored === true && returned.initialOrderRestored === true &&

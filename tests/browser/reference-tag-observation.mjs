@@ -3246,7 +3246,7 @@ async function observeHomeNavigation(browser, dimensions, requestedTheme) {
               }
               frames.push(beforeFrame, afterFrame);
               let appendedViewport;
-              if (searchCategoryPaginationDirect) {
+              if (searchCategoryPaginationDirect || searchTopicPaginationFinal) {
                 const measureLink = scroll =>
                   terminalResults.evaluateAll(
                     (links, { resultPath, scroll }) => {
@@ -3280,7 +3280,13 @@ async function observeHomeNavigation(browser, dimensions, requestedTheme) {
                 await measureLink(true);
                 const detail = await capture(page, "search_pagination_appended_viewport");
                 const afterScroll = await measureLink(false);
-                appendedViewport = { afterKey, afterScroll };
+                appendedViewport = {
+                  afterKey,
+                  afterScroll,
+                  ...(searchTopicPaginationFinal
+                    ? { afterScrollMatchesQuery: await queryMatches(query) }
+                    : {}),
+                };
                 frames.push(detail);
               }
               return {
@@ -3307,7 +3313,7 @@ async function observeHomeNavigation(browser, dimensions, requestedTheme) {
                 ...(searchCategoryPaginationDirect
                   ? { entryMethod: "direct_query", appendedViewport }
                   : searchTopicPaginationFinal
-                    ? { entryMethod: "topic_direct_query" }
+                    ? { entryMethod: "topic_direct_query", appendedViewport }
                     : {}),
                 frames,
                 documentReceipts,
@@ -4266,7 +4272,12 @@ await writeFile(
             ...(searchPaginationBack ? { searchPaginationBack: true } : {}),
             searchPaginationBoundary: searchPaginationFinal ? "terminal" : "one_page",
             ...(searchCategoryPagination ? { searchPaginationQuery: categorySearchQuery } : {}),
-            ...(searchTopicPaginationFinal ? { searchPaginationEntry: "topic_direct_query" } : {}),
+            ...(searchTopicPaginationFinal
+              ? {
+                  searchPaginationEntry: "topic_direct_query",
+                  searchPaginationViewport: "first_appended_link",
+                }
+              : {}),
             ...(searchCategoryPaginationDirect
               ? {
                   searchPaginationEntry: "direct_query",
