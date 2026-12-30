@@ -2587,8 +2587,10 @@ test("F030 reveals the active category branch across browser Back", async ({ pag
   const visibleOnReturn = await leaf.isVisible();
   const receipt = { profile: testInfo.project.name, visibleOnReturn };
   process.stdout.write("F030_TREE_HISTORY " + JSON.stringify(receipt) + "\n");
-  expect(visibleOnReturn).toBe(false);
-  await expandAncestors();
+  expect(visibleOnReturn).toBe(true);
+  for (const toggle of ancestors) {
+    await expect(toggle).toHaveAttribute("aria-expanded", "true");
+  }
   await leaf.press("Enter");
   await expect(leaf).toHaveAttribute("aria-pressed", "false");
   await expect(links).toHaveCount(0);

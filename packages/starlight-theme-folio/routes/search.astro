@@ -589,6 +589,15 @@ const categoryTree = folioConfig.categories
     return sec;
   }
 
+  function revealSelectedCategoryBranches(root: HTMLElement): void {
+    for (const children of root.querySelectorAll<HTMLElement>(".folio-search-cat-children[hidden]")) {
+      if (!children.querySelector('.folio-search-chip[aria-pressed="true"]')) continue;
+      children.hidden = false;
+      const toggle = children.previousElementSibling?.querySelector(".folio-search-cat-toggle");
+      toggle?.setAttribute("aria-expanded", "true");
+    }
+  }
+
   const filterLoads = new WeakMap<HTMLElement, { lang: string }>();
 
   async function initFilters(root: HTMLElement, instance?: PagefindInstance): Promise<void> {
@@ -647,6 +656,7 @@ const categoryTree = folioConfig.categories
           host.appendChild(sec);
         }
       }
+      revealSelectedCategoryBranches(host);
       panel.hidden = host.childElementCount === 0;
     } catch {
       if (!isCurrent()) return;
@@ -703,6 +713,7 @@ const categoryTree = folioConfig.categories
           const value = chip.dataset.filterValue ?? "";
           chip.setAttribute("aria-pressed", filters.get(group)?.includes(value) ? "true" : "false");
         }
+        revealSelectedCategoryBranches(root);
       }
       const hadPendingEdit = timer !== undefined || composing;
       cancelSearch();
