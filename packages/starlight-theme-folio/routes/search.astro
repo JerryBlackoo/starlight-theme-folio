@@ -149,7 +149,12 @@ const categoryTree = folioConfig.categories
     return url.replace(/\/+$/, "") || "/";
   }
 
-  let pendingInstance: { lang: string; ready: Promise<PagefindInstance> } | undefined;
+  type SearchInitialization = {
+    root: HTMLElement;
+    lang: string;
+    ready: Promise<PagefindInstance>;
+  };
+  let pendingInstance: SearchInitialization | undefined;
 
   function searchLanguage(root: HTMLElement): string {
     return root.dataset.lang || document.documentElement.lang || "en";
@@ -157,12 +162,14 @@ const categoryTree = folioConfig.categories
 
   function getInstance(root: HTMLElement): Promise<PagefindInstance> {
     const lang = searchLanguage(root);
-    if (pendingInstance?.lang === lang) return pendingInstance.ready;
+    if (pendingInstance?.root === root && pendingInstance.lang === lang) {
+      return pendingInstance.ready;
+    }
 
     const previous: Promise<unknown> = pendingInstance?.ready ?? Promise.resolve();
-    // Reuse initialization for a locale and let locale changes finish in order.
+    // Reuse initialization on the same page and serialize changes across routes.
     const ready = previous.catch(() => undefined).then(() => initializeInstance(root, lang));
-    pendingInstance = { lang, ready };
+    pendingInstance = { root, lang, ready };
     const clear = () => {
       if (pendingInstance?.ready === ready) pendingInstance = undefined;
     };
@@ -171,6 +178,7 @@ const categoryTree = folioConfig.categories
   }
 
   async function initializeInstance(root: HTMLElement, lang: string): Promise<PagefindInstance> {
+    if (!root.isConnected) throw new Error("Search page is no longer active.");
     if (state.inst && state.instLang === lang) return state.inst;
 
     if (state.inst) {
@@ -182,11 +190,6 @@ const categoryTree = folioConfig.categories
       state.inst = null;
     }
 
-    // Ensure document.documentElement.lang matches the search route's locale before Pagefind.init()
-    if (document.documentElement.lang !== lang) {
-      document.documentElement.lang = lang;
-    }
-
     const bundlePath = root.dataset.bundlePath || "/pagefind/";
     const mod = (await import(/* @vite-ignore */ `${bundlePath}pagefind.js`)) as {
       createInstance?: (opts: Record<string, unknown>) => PagefindInstance;
@@ -194,6 +197,13 @@ const categoryTree = folioConfig.categories
       search?: PagefindInstance["search"];
       filters?: PagefindInstance["filters"];
     };
+
+    // Pagefind reads the document language when it creates the index instance.
+    // The route can detach while module loading or locale cleanup is in progress.
+    if (!root.isConnected) throw new Error("Search page is no longer active.");
+    if (document.documentElement.lang !== lang) {
+      document.documentElement.lang = lang;
+    }
     const inst: PagefindInstance =
       typeof mod.createInstance === "function"
         ? mod.createInstance({ basePath: bundlePath, noWorker: true })

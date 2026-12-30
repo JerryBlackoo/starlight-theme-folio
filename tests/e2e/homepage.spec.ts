@@ -1540,7 +1540,7 @@ test("F030 keeps a deferred locale initialization on Search", async ({ page }, t
     );
   });
   await expect(html).toHaveAttribute("data-folio-fixture-locale-released", "true");
-  await expect.poll(async () => (await snapshot()).starts).toBe(2);
+  await expect.poll(async () => (await snapshot()).starts).toBe(1);
   const landed = await snapshot();
   await screenshot("landed");
 
@@ -1552,8 +1552,8 @@ test("F030 keeps a deferred locale initialization on Search", async ({ page }, t
 
   const receipt = { profile: testInfo.project.name, queued, landed, returned };
   process.stdout.write(`F030_SEARCH_LOCALE ${JSON.stringify(receipt)}\n`);
-  expect(landed).toEqual({ lang: secondLocale, starts: 2, query: null });
-  expect(returned).toEqual({ lang: initial.lang, starts: 3, query });
+  expect(landed).toEqual(initial);
+  expect(returned).toEqual({ ...initial, query });
 });
 
 test("F030 keeps browser history state when a query changes", async ({ page }, testInfo) => {
