@@ -128,6 +128,7 @@ jobs:
             keyboard-search-pagination) scenario=(search-pagination-keyboard) ;;
             search-pagination-category-query) scenario=(search-pagination-category-query) ;;
             search-pagination-category-query-terminal) scenario=(search-pagination-category-query-terminal) ;;
+            search-pagination-category-query-direct) scenario=(search-pagination-category-query-direct) ;;
             keyboard-search-pagination-final) scenario=(search-pagination-final) ;;
             pointer-home-category-cards) scenario=(home-category-cards) ;;
             keyboard-home-category-cards) scenario=(home-category-cards-keyboard) ;;
@@ -147,7 +148,8 @@ jobs:
           printf 'Public observation request: %s\n' "$requested"
           bun ./reference-tag-observation.mjs "${scenario[@]}"
           if [[ "$requested" == "search-pagination-category-query" ||
-                "$requested" == "search-pagination-category-query-terminal" ]]; then
+                "$requested" == "search-pagination-category-query-terminal" ||
+                "$requested" == "search-pagination-category-query-direct" ]]; then
             test -s "${INTEGRATION_REPORT}/reference-search-pagination-observation.json"
           fi
       - name: Bind exact original scenario and source identities
@@ -420,7 +422,10 @@ jobs:
                 keyboardPagination && reference.searchPaginationQuery === "2026 真题" &&
                   item.query === reference.searchPaginationQuery && item.beforeMatchesQuery === true &&
                   item.afterMatchesQuery === true &&
-                  (!terminalPagination || item.keyboard?.queryIndex === 0);
+                  (!terminalPagination || item.keyboard?.queryIndex === 0) &&
+                  (reference.searchPaginationEntry === undefined ||
+                    terminalPagination && reference.searchPaginationEntry === "direct_query" &&
+                    item.entryMethod === reference.searchPaginationEntry);
               const interactionVerified = searchPagination
                 ? paginationVerified && paginationKeyboardVerified && paginationQueryVerified && categoryTerminalTrace
                 : searchShortcut ? shortcutVerified : categoryCards

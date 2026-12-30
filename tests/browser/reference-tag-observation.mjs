@@ -50,8 +50,10 @@ const publicSearchInput = 'input:is([type="search"], [name="q"])';
 const searchOrder = process.argv[2] === "search-order";
 const searchOrderQueries = ["红黑树", searchHistoryQuery];
 const categorySearchQuery = "2026 真题";
+const searchCategoryPaginationDirect =
+  process.argv[2] === "search-pagination-category-query-direct";
 const searchCategoryPaginationFinal =
-  process.argv[2] === "search-pagination-category-query-terminal";
+  process.argv[2] === "search-pagination-category-query-terminal" || searchCategoryPaginationDirect;
 const searchCategoryPagination =
   process.argv[2] === "search-pagination-category-query" || searchCategoryPaginationFinal;
 const categorySearchWitnesses = {
@@ -3021,10 +3023,12 @@ async function observeHomeNavigation(browser, dimensions, requestedTheme) {
           const attempts = [];
           for (const [index, query] of queries.entries()) {
             step = "prepare_public_final_page_query";
-            if (index > 0) {
+            if (index > 0 || searchCategoryPaginationDirect) {
+              const target = new URL("/search/", home);
+              if (searchCategoryPaginationDirect) target.searchParams.set("q", query);
               try {
-                await page.goto(new URL("/search/", home).href, {
-                  waitUntil: "domcontentloaded",
+                await page.goto(target.href, {
+                  waitUntil: searchCategoryPaginationDirect ? "load" : "domcontentloaded",
                   timeout: 12000,
                 });
               } catch {
@@ -3032,12 +3036,14 @@ async function observeHomeNavigation(browser, dimensions, requestedTheme) {
                 continue;
               }
             }
-            try {
-              await input.fill(query, { timeout: 5000 });
-              await input.press("Enter", { timeout: 5000 });
-            } catch {
-              attempts.push({ queryIndex: index, status: "search_input_unavailable" });
-              continue;
+            if (!searchCategoryPaginationDirect) {
+              try {
+                await input.fill(query, { timeout: 5000 });
+                await input.press("Enter", { timeout: 5000 });
+              } catch {
+                attempts.push({ queryIndex: index, status: "search_input_unavailable" });
+                continue;
+              }
             }
             const initialTimeout = searchCategoryPaginationFinal ? 12000 : 5000;
             let initialStatus = "pager_unavailable";
@@ -3046,7 +3052,12 @@ async function observeHomeNavigation(browser, dimensions, requestedTheme) {
               initialStatus = "initial_results_unavailable";
               await results.first().waitFor({ timeout: initialTimeout });
             } catch {
-              attempts.push({ queryIndex: index, status: initialStatus });
+              const attempt = { queryIndex: index, status: initialStatus };
+              if (searchCategoryPaginationDirect) {
+                attempt.urlMatchesQuery = new URL(page.url()).searchParams.get("q") === query;
+                attempt.visiblePagerCount = await visibleMore.count();
+              }
+              attempts.push(attempt);
               continue;
             }
 
@@ -3237,6 +3248,7 @@ async function observeHomeNavigation(browser, dimensions, requestedTheme) {
                 ...(searchCategoryPaginationFinal
                   ? { query, beforeMatchesQuery, afterMatchesQuery, steps }
                   : {}),
+                ...(searchCategoryPaginationDirect ? { entryMethod: "direct_query" } : {}),
                 frames,
                 documentReceipts,
               };
@@ -4142,6 +4154,7 @@ await writeFile(
             searchPaginationActivation: searchPaginationKeyboard ? "keyboard" : "pointer",
             searchPaginationBoundary: searchPaginationFinal ? "terminal" : "one_page",
             ...(searchCategoryPagination ? { searchPaginationQuery: categorySearchQuery } : {}),
+            ...(searchCategoryPaginationDirect ? { searchPaginationEntry: "direct_query" } : {}),
           }
         : {}),
       probeSha256: sourceHash,
