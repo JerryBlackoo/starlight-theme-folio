@@ -292,11 +292,21 @@ test("F030 records Pagefind section links beneath a result", async ({ page }, te
   await captureLinks("section-focus");
 
   const links = await sublinks.evaluateAll(nodes => nodes.map(node => node.getAttribute("href")));
+  await page.evaluate(() => {
+    document.addEventListener(
+      "astro:page-load",
+      () => {
+        document.documentElement.dataset.folioSectionFixtureArrival = "opened";
+      },
+      { once: true }
+    );
+  });
   await page.keyboard.press("Enter");
   await expect(page).toHaveURL(
     url => url.pathname === "/fixtures/reading/" && url.hash === "#small-table"
   );
-  await expect(page.getByRole("heading", { name: "Small table", exact: true })).toBeVisible();
+  await expect(page.locator("html")).toHaveAttribute("data-folio-section-fixture-arrival", "opened");
+  await expect(page.getByRole("heading", { name: "Small table", exact: true })).toBeInViewport();
   await captureLinks("section-opened");
   const receipt = { profile: testInfo.project.name, links };
   process.stdout.write("F030_SECTION_LINKS " + JSON.stringify(receipt) + "\n");
