@@ -1792,9 +1792,50 @@ async function observePublicSearchCategoryTree(page, frames) {
     const normalized = value.trim().replace(/\s+/gu, " ");
     const chinese = /^(?:共找到|共|找到)?\s*(\d{1,6})\s*条(?:搜索)?结果[。.]?$/u;
     const english = /^(\d{1,6})\s+(?:search\s+)?results?[.]?$/iu;
+    const chineseTimed = /^共找到\s*(\d{1,6})\s*条结果（\d+(?:\.\d+)?\s*ms）$/u;
+    const englishTimed = /^(\d{1,6})\s+results?\s+\(\d+(?:\.\d+)?\s*ms\)$/iu;
     const shown = /^(?:已显示|显示)\s*\d{1,6}\s*[/／]\s*(\d{1,6})\s*条?$/u;
-    const count = chinese.exec(normalized) ?? english.exec(normalized) ?? shown.exec(normalized);
-    return count ? Number(count[1]) : null;
+    const formats = [chinese, english, chineseTimed, englishTimed, shown];
+    for (const format of formats) {
+      const match = format.exec(normalized);
+      if (match) return Number(match[1]);
+    }
+    return null;
+  };
+  const paginationName = /^(?:加载更多(?:结果)?|更多结果|下一页|Load more(?: results)?|Next page)$/iu;
+  const namedPagination = main
+    .getByRole("button", { name: paginationName })
+    .or(main.getByRole("link", { name: paginationName }))
+    .filter({ visible: true });
+  const liveCandidates = main.locator(
+    '[role="status"], [aria-live="polite"], [aria-live="assertive"]'
+  );
+  const observeSemanticCues = async () => {
+    const liveTexts = await liveCandidates.filter({ visible: true }).allTextContents();
+    const declared = liveTexts.map(text => declaredResultCount(text)).filter(value => value !== null);
+    const declaredTotals = [...new Set(declared)].sort((left, right) => left - right);
+    const listShape = await resultLinks.evaluateAll(anchors => {
+      const posts = anchors.filter(anchor => {
+        const url = new URL(anchor.href);
+        return url.origin === location.origin && url.pathname.startsWith("/posts/");
+      });
+      const lists = new Set();
+      let linkedInLists = 0;
+      for (const anchor of posts) {
+        const list = anchor.closest('ol, ul, [role="list"]');
+        if (list) {
+          lists.add(list);
+          linkedInLists++;
+        }
+      }
+      return { articleAnchors: posts.length, linkedInLists, lists: lists.size };
+    });
+    return {
+      statesRead: liveTexts.length,
+      declaredTotals,
+      namedPaginationControls: await namedPagination.count(),
+      listShape,
+    };
   };
   const observeResultList = async (state, stableSample) => {
     const visibleStatus = liveStatus.filter({ visible: true });
@@ -1850,6 +1891,7 @@ async function observePublicSearchCategoryTree(page, frames) {
     return {
       scope: state.scope,
       listStatus,
+      cuesByRole: await observeSemanticCues(),
       visiblePostPaths: state.paths.length,
       mathWitness: state.paths.includes(categorySearchWitnesses.math),
       computerWitness: state.paths.includes(categorySearchWitnesses.computer),
