@@ -37,6 +37,7 @@ const searchHistory = process.argv[2] === "search-history";
 const searchDeparture = process.argv[2] === "search-departure";
 const searchBlankEntry = process.argv[2] === "search-blank-entry";
 const searchCategoryTree = process.argv[2] === "search-category-tree";
+const searchExcerpt = process.argv[2] === "search-excerpt";
 const searchHistoryQuery = "线性代数";
 const searchDepartureDraft = "红黑树";
 const searchIme = process.argv[2] === "search-ime";
@@ -49,7 +50,7 @@ const publicSearchInput = 'input:is([type="search"], [name="q"])';
 const searchOrder = process.argv[2] === "search-order";
 const searchOrderQueries = ["红黑树", searchHistoryQuery];
 const allowedSearchQueries = new Set([
-  ...(searchHistory || searchDeparture || searchIme ? [searchHistoryQuery] : []),
+  ...(searchHistory || searchDeparture || searchIme || searchExcerpt ? [searchHistoryQuery] : []),
   ...(searchBlankEntry ? [searchHistoryQuery, ""] : []),
   ...(searchDeparture ? [searchDepartureDraft] : []),
   ...(searchIme ? [searchImeDraft] : []),
@@ -67,6 +68,7 @@ const observeSearch =
   searchDeparture ||
   searchBlankEntry ||
   searchCategoryTree ||
+  searchExcerpt ||
   searchIme ||
   searchOrder ||
   searchRetry;
@@ -1661,6 +1663,46 @@ async function observePublicSearchDeparture(page, input, target, frames) {
   };
 }
 
+async function observePublicSearchExcerpt(page, frames) {
+  const route = new URL("/search/", home);
+  await page.goto(route.href, { waitUntil: "domcontentloaded" });
+  const input = page.locator(`main :is(${publicSearchInput})`).filter({ visible: true });
+  await input.waitFor();
+  await input.fill(searchHistoryQuery);
+  await input.press("Enter");
+  const matchingArticle = [article.pathname, articleAlias.pathname]
+    .map(href => `main a[href="${href}"]`)
+    .join(", ");
+  const result = page.locator(matchingArticle).filter({ visible: true }).first();
+  await result.waitFor({ timeout: 12000 }).catch(error => {
+    if (error.name !== "TimeoutError") throw error;
+  });
+  frames.push(await capture(page, "search_excerpt_controls"));
+  const queryMatches = new URL(page.url()).searchParams.get("q") === searchHistoryQuery;
+  if (!(await result.isVisible())) return { status: "result_not_observed", queryMatches };
+
+  const excerpt = await result.evaluate(link => {
+    const card = link.closest(".folio-search-result-card, article, li");
+    const selector = '[class*="excerpt"], p';
+    const node = link.querySelector(selector) ?? card?.querySelector(selector);
+    if (!node) return null;
+    const box = node.getBoundingClientRect();
+    const value = node.textContent ?? "";
+    return {
+      visible: box.width > 0 && box.height > 0 && getComputedStyle(node).visibility === "visible",
+      characters: value.trim().length,
+      testedPathVisible: value.includes("graduate-entrance/"),
+      width: Math.round(box.width),
+      height: Math.round(box.height),
+    };
+  });
+  return {
+    status: excerpt?.visible ? "excerpt_observed" : "excerpt_not_observed",
+    queryMatches,
+    excerpt,
+  };
+}
+
 async function observePublicSearchCategoryTree(page, frames) {
   const route = new URL("/search/", home);
   await page.goto(route.href, { waitUntil: "domcontentloaded" });
@@ -2343,6 +2385,12 @@ async function observeHomeNavigation(browser, dimensions, requestedTheme) {
     if (searchIme) {
       step = "observe_public_search_composition";
       const receipt = await observePublicSearchIme(page, frames);
+      return { ...receipt, dimensions, requestedTheme, frames, documentReceipts };
+    }
+
+    if (searchExcerpt) {
+      step = "observe_public_search_excerpt";
+      const receipt = await observePublicSearchExcerpt(page, frames);
       return { ...receipt, dimensions, requestedTheme, frames, documentReceipts };
     }
 
@@ -3602,6 +3650,7 @@ const surfaces = [
   { enabled: searchDeparture, name: "search-departure", source: home },
   { enabled: searchBlankEntry, name: "search-blank-entry", source: home },
   { enabled: searchCategoryTree, name: "search-category-tree", source: home },
+  { enabled: searchExcerpt, name: "search-excerpt", source: home },
   { enabled: searchIme, name: "search-ime", source: home },
   { enabled: searchOrder, name: "search-order", source: home },
   { enabled: searchRetry, name: "search-retry", source: home },
