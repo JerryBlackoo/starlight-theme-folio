@@ -353,6 +353,79 @@ test("F030 reaches the last unique result in the generated search index", async 
   process.stdout.write(`F030_GENERATED_PAGINATION ${JSON.stringify(receipt)}\n`);
 });
 
+test("F030 retries a failed fragment from the generated search index", async ({
+  page,
+}, testInfo) => {
+  test.skip(mode !== "available", "Use the built pagination corpus in the available fixture");
+  const query = "Copper Kite Workshop";
+  const root = page.locator("#folio-search-root");
+  const input = page.locator("#folio-search-input");
+  const status = page.locator("#folio-search-status");
+  const results = page.locator("#folio-search-results .folio-search-result-link");
+  const more = page.locator("#folio-search-more");
+  let failedFragment: string | undefined;
+
+  await page.goto("/");
+  await choosePalette(page, palette(testInfo));
+  await page.route(/\/pagefind\/fragment\/[^/?]+\.pf_fragment$/, async route => {
+    if (!failedFragment) {
+      failedFragment = route.request().url();
+      await route.abort("failed");
+      return;
+    }
+    await route.continue();
+  });
+
+  const snapshot = async (phase: string) => {
+    const view = page.viewportSize();
+    if (!view) throw Error("Generated fragment retry capture viewport is missing");
+    const filename = "F030-search-generated-retry-" + testInfo.project.name + "-" + phase + ".png";
+    await page.screenshot({
+      path: testInfo.outputPath(filename),
+      clip: { x: 0, y: 0, width: view.width, height: Math.min(view.height, 410) },
+      animations: "disabled",
+    });
+  };
+
+  await page.goto("/search/?q=" + encodeURIComponent(query));
+  const unavailable = await root.getAttribute("data-unavailable");
+  expect(unavailable).toBeTruthy();
+  await expect(status).toHaveText(unavailable ?? "");
+  expect(failedFragment).toBeDefined();
+  await expect(results).toHaveCount(0);
+  await expect(more).toBeHidden();
+  await expect(input).toHaveValue(query);
+  await snapshot("unavailable");
+
+  const retry = page.waitForResponse(
+    response => response.url() === failedFragment && response.ok()
+  );
+  await input.press("Enter");
+  const response = await retry;
+  await expect(results).toHaveCount(10);
+  await expect(more).toBeVisible();
+  await expect(status).not.toHaveText(unavailable ?? "");
+  await expect(input).toBeFocused();
+  await expect(input).toHaveValue(query);
+  await expect(page).toHaveURL(url => url.searchParams.get("q") === query);
+  const paths = await results.evaluateAll(links =>
+    links.map(link => new URL((link as HTMLAnchorElement).href).pathname)
+  );
+  expect(new Set(paths).size).toBe(10);
+  expect(paths.every(path => /^\/_folio-test\/search-pagination\/\d{2}\/$/.test(path))).toBe(true);
+  await snapshot("recovered");
+
+  const receipt = {
+    profile: testInfo.project.name,
+    failedFragment: new URL(response.url()).pathname,
+    retryStatus: response.status(),
+    counts: [0, paths.length],
+    unique: new Set(paths).size,
+    query,
+  };
+  process.stdout.write("F030_GENERATED_FRAGMENT_RETRY " + JSON.stringify(receipt) + "\n");
+});
+
 test("F030 appends each delayed search result once", async ({ page }, testInfo) => {
   test.skip(mode !== "available", "One original archive fixture with a delayed search index");
   let finishBatch = () => {};
