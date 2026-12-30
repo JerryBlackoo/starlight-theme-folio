@@ -225,7 +225,12 @@ if (before) {
           links.map(link => new URL(link.getAttribute("href")!, location.origin).pathname)
         );
       expect(urls.every(url => indexedUrls.includes(url))).toBe(true);
-      if (query === "original-render-v1") expect(urls).toEqual(["/fixtures/reading/"]);
+      if (query === "original-render-v1") {
+        expect([...urls].sort()).toEqual([
+          "/depth-fixture/level-two/level-three/level-four/deep-note/",
+          "/fixtures/reading/",
+        ]);
+      }
       queryChecks.push({ query, urls });
     }
     await search.fill("piecewise");
