@@ -22,6 +22,7 @@ import {
   generateOgImages,
   optimizeDistSvg,
 } from "./build/index.js";
+import { propagatePagefindIndexErrors } from "./build/pagefind.js";
 import { folioTranslations } from "./i18n/index.js";
 import { ANSWER_BLOCK_SELECTOR } from "./lib/answers-detect.js";
 import { buildCategoryIndex, resolveCategoryPathsFromId } from "./lib/categories.js";
@@ -590,6 +591,7 @@ function createFolioAstroIntegration(
         const finalDist = fileURLToPath(dir) || distDir;
 
         writeEmittedMindMapAssets(finalDist, logger);
+        if (options.search === "page") propagatePagefindIndexErrors(dir);
 
         if (options.categories && options.categories.onUncategorized !== "off") {
           const catBase = (options.categories.basePath || "/categories").replace(/^\/+|\/+$/g, "");

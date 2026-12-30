@@ -730,6 +730,7 @@ test("F030 retries a failed fragment from the generated search index", async ({
 test("F030 records an index chunk interruption and retry", async ({ page }, testInfo) => {
   test.skip(mode !== "available", "Original generated index with a network interruption");
   const query = "Copper Kite Workshop";
+  const root = page.locator("#folio-search-root");
   const input = page.locator("#folio-search-input");
   const status = page.locator("#folio-search-status");
   const results = page.locator("#folio-search-results .folio-search-result-link");
@@ -761,9 +762,11 @@ test("F030 records an index chunk interruption and retry", async ({ page }, test
   };
 
   await page.goto("/search/?q=" + encodeURIComponent(query));
-  await expect(status).toHaveText(/^0 results \(\d+ ms\)$/);
+  const unavailable = await root.getAttribute("data-unavailable");
+  expect(unavailable).toBeTruthy();
+  await expect(status).toHaveText(unavailable ?? "");
   expect(failed.size).toBeGreaterThan(0);
-  await expect(empty).toBeVisible();
+  await expect(empty).toBeHidden();
   await expect(results).toHaveCount(0);
   await expect(more).toBeHidden();
   await expect(input).toHaveValue(query);
