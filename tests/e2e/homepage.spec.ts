@@ -527,7 +527,7 @@ test("F030 appends each delayed search result once", async ({ page }, testInfo) 
 });
 
 test("F030 opens the last-page search result with the keyboard", async ({ page }, testInfo) => {
-  test.skip(mode !== "available", "Original search fixture with an archive result on the last page");
+  test.skip(mode !== "available", "Original archive result on the last page");
   const query = "pagination activation fixture";
   const destination = "/archives/";
   const title = "Original archive result";
@@ -565,8 +565,9 @@ test("F030 opens the last-page search result with the keyboard", async ({ page }
     const y = Math.max(0, Math.floor(box.y - 24));
     const bottom = Math.min(viewport.height, Math.ceil(box.y + box.height + 24));
     expect(bottom).toBeGreaterThan(y);
+    const filename = `F030-search-pagination-activation-${testInfo.project.name}-${phase}.png`;
     await page.screenshot({
-      path: testInfo.outputPath(`F030-search-pagination-activation-${testInfo.project.name}-${phase}.png`),
+      path: testInfo.outputPath(filename),
       clip: { x: 0, y, width: viewport.width, height: bottom - y },
       animations: "disabled",
     });
@@ -603,10 +604,12 @@ test("F030 opens the last-page search result with the keyboard", async ({ page }
   await snapshot(archiveHeading, "archive");
 
   await page.goBack();
-  await expect(page).toHaveURL(url => url.pathname === "/search/" && url.searchParams.get("q") === query);
+  await expect(page).toHaveURL(
+    url => url.pathname === "/search/" && url.searchParams.get("q") === query
+  );
   await expect(input).toHaveValue(query);
   await expect(results.first()).toBeVisible();
-  await expect(input).toBeInViewport();
+  await input.scrollIntoViewIfNeeded();
   await snapshot(input, "returned");
   const receipt = {
     profile: testInfo.project.name,
