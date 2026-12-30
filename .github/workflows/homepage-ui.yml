@@ -408,3 +408,107 @@ jobs:
           path: ${{ env.FOLIO_HOME_REPORT }}
           if-no-files-found: error
           retention-days: 14
+
+  compare-search-pagination:
+    if: >-
+      github.repository == 'JerryBlackoo/starlight-theme-folio' &&
+      github.event_name == 'pull_request' &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Compare original keyboard captures from consecutive commits
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          artifact_ids="$(git show -s --format='%(trailers:key=Folio-Compare-Search-Keyboard,valueonly)' HEAD)"
+          if [[ -z "$artifact_ids" ]]; then exit 0; fi
+          if [[ ! "$artifact_ids" =~ ^([1-9][0-9]*):([1-9][0-9]*)$ ]]; then
+            echo "Expected parent-artifact-id:candidate-artifact-id" >&2
+            exit 1
+          fi
+          parent_id="${BASH_REMATCH[1]}"
+          candidate_id="${BASH_REMATCH[2]}"
+          archive_dir="$(mktemp -d)"
+          trap 'rm -rf "$archive_dir"' EXIT
+          for id in "$parent_id" "$candidate_id"; do
+            endpoint="repos/$GITHUB_REPOSITORY/actions/artifacts/$id"
+            gh api "$endpoint" > "$archive_dir/$id.json"
+            gh api "$endpoint/zip" > "$archive_dir/$id.zip"
+          done
+          candidate_sha="$(jq -er '.workflow_run.head_sha | select(test("^[a-f0-9]{40}$"))' "$archive_dir/$candidate_id.json")"
+          gh api "repos/$GITHUB_REPOSITORY/commits/$candidate_sha" > "$archive_dir/commit.json"
+          python3 - "$archive_dir" "$parent_id" "$candidate_id" <<'PY'
+          import hashlib
+          import json
+          import pathlib
+          import re
+          import struct
+          import sys
+          import zipfile
+
+          root = pathlib.Path(sys.argv[1])
+          ids = sys.argv[2:]
+          profiles = ("desktop-light", "desktop-dark", "mobile-light", "mobile-dark")
+          phases = ("keyboard-before", "keyboard-final")
+          expected = {f"F030-search-pagination-{profile}-{phase}.png"
+                      for profile in profiles for phase in phases}
+          captures = []
+          sources = []
+          for artifact_id in ids:
+              meta = json.loads((root / f"{artifact_id}.json").read_text())
+              run = meta["workflow_run"]
+              with zipfile.ZipFile(root / f"{artifact_id}.zip") as archive:
+                  source = json.loads(archive.read("source.json"))
+                  attempt = source["runAttempt"]
+                  if (str(meta["id"]) != artifact_id or meta["expired"] is not False
+                      or source["runId"] != str(run["id"]) or not re.fullmatch(r"[1-9]\d*", attempt)
+                      or meta["name"] != f'folio-home-available-{run["id"]}-{attempt}'
+                      or source["sourceCommit"] != run["head_sha"] or source["mode"] != "available"
+                      or source["fixtureClass"] != "original-public-synthetic"):
+                      raise ValueError(f"Unexpected screenshot provenance for artifact {artifact_id}")
+                  images = {}
+                  for entry in archive.infolist():
+                      parts = pathlib.PurePosixPath(entry.filename).parts
+                      if len(parts) != 3 or parts[0] != "tests" or parts[-1] not in expected:
+                          continue
+                      if parts[-1] in images or not 24 <= entry.file_size <= 96 * 1024:
+                          raise ValueError(f"Duplicate or oversized screenshot {entry.filename}")
+                      png = archive.read(entry)
+                      if png[:8] != b"\x89PNG\r\n\x1a\n" or png[12:16] != b"IHDR":
+                          raise ValueError(f"Invalid screenshot {entry.filename}")
+                      images[parts[-1]] = png
+              if images.keys() != expected:
+                  raise ValueError(f"Missing screenshots in artifact {artifact_id}: {expected - images.keys()}")
+              captures.append(images)
+              sources.append({"artifactId": int(artifact_id), "runId": run["id"],
+                              "commit": source["sourceCommit"], "tree": source["sourceTree"]})
+
+          baseline, candidate = sources
+          commit = json.loads((root / "commit.json").read_text())
+          if (commit["sha"] != candidate["commit"] or commit["commit"]["tree"]["sha"] != candidate["tree"]
+              or [parent["sha"] for parent in commit["parents"]] != [baseline["commit"]]):
+              raise ValueError("Expected the candidate's direct parent")
+          pairs = []
+          for name in sorted(expected):
+              before, after = [images[name] for images in captures]
+              frames = []
+              for png in (before, after):
+                  width, height = struct.unpack(">II", png[16:24])
+                  if width < 1 or height < 1:
+                      raise ValueError(f"Invalid screenshot dimensions for {name}")
+                  frames.append({"width": width, "height": height, "bytes": len(png),
+                                 "sha256": hashlib.sha256(png).hexdigest()})
+              pairs.append({"file": name, "identical": before == after,
+                            "parent": frames[0], "candidate": frames[1]})
+          receipt = {"parent": baseline, "candidate": candidate, "pairs": pairs}
+          print("FOLIO_SEARCH_KEYBOARD_COMPARISON " + json.dumps(receipt, separators=(",", ":")))
+          PY
