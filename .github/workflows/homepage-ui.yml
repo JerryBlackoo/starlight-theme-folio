@@ -192,7 +192,7 @@ jobs:
             bunx playwright install --with-deps webkit
           )
           ../harness/node_modules/.bin/playwright test --config "$FOLIO_HOME_REPORT/webkit/homepage.config.mts" \
-            --grep 'F030 searches and restores a Chinese generated index|F030 reaches the last unique result in the generated search index'
+            --grep 'F030 searches and restores a Chinese generated index|F030 displays progress for the Chinese generated pagination index|F030 reaches the last unique result in the generated search index'
       - name: Export original homepage review details
         if: ${{ !cancelled() }}
         shell: bash
@@ -527,6 +527,7 @@ jobs:
           };
           const phases = {
             chinese: ["query", "opened", "returned", "keyboard-resumed", "empty"],
+            "chinese-progress": ["initial", "middle", "complete"],
             pages: ["initial", "middle", "terminal", "opened", "native-return", "recovered", "returned",
               "status-initial", "status-middle", "status-final"],
           };
@@ -534,7 +535,7 @@ jobs:
             Object.entries(phases).flatMap(([feature, stages]) =>
               Object.keys(viewports).flatMap(profile =>
                 stages.map(phase => [engine, feature, profile, phase].join("/"))))));
-          const pattern = /^F030-search-generated-(chinese|pages)-([a-z]+-[a-z]+)-([a-z-]+)\.png$/;
+          const pattern = /^F030-search-generated-(chinese-progress|chinese|pages)-(desktop-light|desktop-dark|mobile-light|mobile-dark)-([a-z-]+)\.png$/;
           const records = [];
           const found = new Set();
           for (const [browserName, directory] of engines) {
@@ -570,7 +571,8 @@ jobs:
                   bytes: bytes.length, sha256: createHash("sha256").update(bytes).digest("hex"),
                 };
                 records.push(record);
-                if ((feature === "chinese" && ["returned", "keyboard-resumed"].includes(phase)) ||
+                if (feature === "chinese-progress" ||
+                    (feature === "chinese" && ["returned", "keyboard-resumed"].includes(phase)) ||
                     (feature === "pages" && ["terminal", "native-return", "recovered",
                       "status-initial", "status-middle", "status-final"].includes(phase))) {
                   if (bytes.length > 384 * 1024) throw Error("Representative screenshot too large " + key);

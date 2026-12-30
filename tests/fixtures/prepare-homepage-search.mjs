@@ -41,6 +41,10 @@ const chineseNotes = [
   ["salt-a", "岩盐校准记录甲", "把岩盐放在左侧的样品盘内，记录天平归零后的读数。"],
   ["salt-b", "岩盐校准记录乙", "用不同砝码核对岩盐校准的第二组读数。"],
   ["cloud", "云层观测记录", "使用方格纸记录清晨的云量和风向。"],
+  ...Array.from({ length: 21 }, (_, index) => {
+    const label = String(index + 1).padStart(2, "0");
+    return [`pendulum-${label}`, `松脂摆锤记录 ${label}`, `记录第 ${label} 个样品的摆动周期。`];
+  }),
 ];
 for (const [slug, title, description] of chineseNotes) {
   const directory = join(chineseCorpus, slug);

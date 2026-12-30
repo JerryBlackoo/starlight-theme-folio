@@ -354,6 +354,76 @@ test("F030 searches and restores a Chinese generated index", async ({ page }, te
   );
 });
 
+test("F030 displays progress for the Chinese generated pagination index", async ({
+  page,
+}, testInfo) => {
+  test.skip(mode !== "available", "Use the original Chinese content from the actual build");
+  const query = "松脂摆锤";
+  const root = page.locator("#folio-search-root");
+  const input = page.locator("#folio-search-input");
+  const status = root.getByRole("status");
+  const results = page.locator("#folio-search-results .folio-search-result-link");
+  const more = page.locator("#folio-search-more");
+  const phases: string[] = [];
+
+  async function checkProgress(phase: string, shown: number, expected: RegExp) {
+    await expect(results).toHaveCount(shown);
+    await expect(status).toHaveText(expected);
+    phases.push(await status.innerText());
+    await status.scrollIntoViewIfNeeded();
+    const box = await status.boundingBox();
+    const view = page.viewportSize();
+    if (!box || !view) throw new Error("Chinese pagination status is outside the capture viewport");
+    const top = Math.max(0, Math.floor(box.y - 24));
+    const bottom = Math.min(view.height, Math.ceil(box.y + box.height + 20));
+    expect(bottom).toBeGreaterThan(top);
+    await page.screenshot({
+      path: testInfo.outputPath(
+        "F030-search-generated-chinese-progress-" + testInfo.project.name + "-" + phase + ".png"
+      ),
+      clip: { x: 0, y: top, width: view.width, height: bottom - top },
+      animations: "disabled",
+    });
+  }
+
+  await page.goto("/");
+  await choosePalette(page, palette(testInfo));
+  await page.goto("/zh-cn/search/?" + new URLSearchParams({ q: query }));
+  await expect(root).toHaveAttribute("data-lang", "zh-CN");
+  await expect(input).toHaveValue(query);
+  await checkProgress("initial", 10, /^已显示 21 条结果中的 10 条（\d+ ms）$/);
+  await input.focus();
+  const tabsToMore = await tabTo(page, more);
+
+  await page.keyboard.press("Enter");
+  await checkProgress("middle", 20, /^已显示 21 条结果中的 20 条（\d+ ms）$/);
+  await expect(more).toBeFocused();
+  await more.scrollIntoViewIfNeeded();
+
+  await page.keyboard.press("Enter");
+  const terminal = results.last();
+  await expect(terminal).toBeFocused();
+  await expect(terminal).toBeInViewport();
+  await expect(more).toBeHidden();
+  await checkProgress("complete", 21, /^共找到 21 条结果（\d+ ms）$/);
+  await expect(page).toHaveURL(
+    url => url.pathname === "/zh-cn/search/" && url.searchParams.get("q") === query
+  );
+  const paths = await results.evaluateAll(links =>
+    links.map(link => new URL((link as HTMLAnchorElement).href).pathname)
+  );
+  const expected = Array.from({ length: 21 }, (_, index) => {
+    const label = String(index + 1).padStart(2, "0");
+    return "/zh-cn/_folio-test/search-chinese/pendulum-" + label + "/";
+  });
+  expect([...paths].sort()).toEqual(expected);
+  process.stdout.write(
+    "F030_GENERATED_CHINESE_PAGINATION " +
+      JSON.stringify({ profile: testInfo.project.name, tabsToMore, phases, paths }) +
+      "\n"
+  );
+});
+
 test("F030 reaches the last unique result in the generated search index", async ({
   page,
 }, testInfo) => {
