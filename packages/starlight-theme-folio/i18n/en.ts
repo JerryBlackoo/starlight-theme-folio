@@ -120,15 +120,17 @@ export const en = {
   "folio.search.title": "Search",
   "folio.search.description": "Search documentation and pages.",
   "folio.search.inputLabel": "Search this site",
-  "folio.search.placeholder": "Search titles, headings, or keywords…",
+  "folio.search.placeholder": "Search titles or keywords…",
   "folio.search.clear": "Clear",
   "folio.search.filters": "Filters",
+  "folio.search.filtersUnavailable": "Filters unavailable. Search again to retry.",
   "folio.search.empty": "No matching results found.",
   "folio.search.loadMore": "Load more results",
   "folio.search.unavailable": "Search is temporarily unavailable.",
   "folio.search.devHint": "Run a production build first to populate the local Pagefind index.",
   "folio.search.searching": "Searching…",
   "folio.search.resultCount": "{count} results ({ms} ms)",
+  "folio.search.partialResultCount": "Showing {shown} of {count} results ({ms} ms)",
 
   // Categories
   "folio.categories.title": "Categories",

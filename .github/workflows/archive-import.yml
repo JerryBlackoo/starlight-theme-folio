@@ -12,6 +12,11 @@ on:
       - "fixtures/archive-render-fixture.mjs"
       - "src/components/ArchiveDocument.astro"
       - "src/pages/fixtures/archive/**"
+      - "packages/starlight-theme-folio/index.ts"
+      - "packages/starlight-theme-folio/lib/answers-detect.ts"
+      - "packages/starlight-theme-folio/components/PageTitle.astro"
+      - "packages/starlight-theme-folio/components/Search.astro"
+      - "packages/starlight-theme-folio/routes/search.astro"
       - "docs/develop/learning-site-archive-render*"
       - "src/lib/archive-*"
       - "docs/develop/learning-site-archive-import*"
@@ -149,7 +154,7 @@ jobs:
           fs.writeFileSync(path.join(harness,test),testBytes);
           if(!fs.readFileSync(path.join(harness,test)).equals(testBytes)) throw Error('Copied test changed');
           const harnessHashes=Object.fromEntries(['playwright.config.ts','tests/e2e/helpers.ts'].map(name=>[name,hash(fs.readFileSync(path.join(harness,name)))]));
-          const sourcePaths=['scripts/import-archive.mjs','src/lib/archive-renderer.ts','src/lib/archive-render-fixture.ts','fixtures/archive-render-fixture.mjs','src/components/ArchiveDocument.astro','src/pages/fixtures/archive/[documentId].astro',test];
+          const sourcePaths=['scripts/import-archive.mjs','src/lib/archive-renderer.ts','src/lib/archive-render-fixture.ts','fixtures/archive-render-fixture.mjs','src/components/ArchiveDocument.astro','src/pages/fixtures/archive/[documentId].astro','packages/starlight-theme-folio/index.ts','packages/starlight-theme-folio/lib/answers-detect.ts','packages/starlight-theme-folio/components/PageTitle.astro','packages/starlight-theme-folio/routes/search.astro','src/content/docs/fixtures/reading.mdx',test];
           const sourceHashes=Object.fromEntries(sourcePaths.map(name=>[name,hash(fs.readFileSync(path.join(app,name)))]));
           for(const [stage,cwd] of [['before',before],['after',app]]) {
             const directory=path.join(out,stage);fs.mkdirSync(directory);
@@ -168,6 +173,59 @@ jobs:
         env:
           FOLIO_RENDER_STAGE: after
         run: ../harness/node_modules/.bin/playwright test --config "$FOLIO_RENDER_REPORT/after.config.mts"
+      - name: Export original Search exclusion and category screenshots
+        shell: bash
+        run: |
+          node --input-type=module <<'NODE'
+          import fs from "node:fs";
+          import path from "node:path";
+          import { createHash } from "node:crypto";
+          const out = path.join(process.env.FOLIO_RENDER_REPORT, "after");
+          const source = JSON.parse(fs.readFileSync(path.join(out, "source.json"), "utf8"));
+          const tests = path.join(out, "tests");
+          const phases = ["search-excluded", "search-tree-expanded", "search-tree-selected",
+            "search-category-union", "search-category-retained"];
+          const projects = ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"];
+          const expected = new Set(phases.flatMap(phase => projects.map(project => phase + "/" + project)));
+          for (const directory of fs.readdirSync(tests, { withFileTypes: true })) {
+            if (!directory.isDirectory()) continue;
+            const folder = path.join(tests, directory.name);
+            for (const phase of phases) {
+              const frame = "F009.render-" + phase;
+              const metadata = path.join(folder, frame + ".json");
+              if (!fs.existsSync(metadata)) continue;
+              const receipt = JSON.parse(fs.readFileSync(metadata, "utf8"));
+              const bytes = fs.readFileSync(path.join(folder, frame + ".png"));
+              const proof = JSON.parse(fs.readFileSync(path.join(folder, receipt.stabilization.captureProof), "utf8"));
+              const key = phase + "/" + receipt.project;
+              const sha256 = createHash("sha256").update(bytes).digest("hex");
+              if (!expected.delete(key) || receipt.sourceCommit !== source.sourceCommit ||
+                  source.evidenceClass !== "original-synthetic-fixture" || proof.sourceCommit !== source.sourceCommit ||
+                  receipt.screenshot.sha256 !== sha256 || receipt.screenshot.area !== "viewport" ||
+                  !proof.stable || proof.attempts.length < 2 ||
+                  !proof.attempts.slice(-2).every(attempt => attempt.sha256 === sha256) ||
+                  !bytes.subarray(0, 8).equals(Buffer.from("89504e470d0a1a0a", "hex")) ||
+                  bytes.length > 384 * 1024) throw Error("Invalid original Search screenshot");
+              const width = bytes.readUInt32BE(16);
+              const height = bytes.readUInt32BE(20);
+              if (width !== receipt.viewport.width || height !== receipt.viewport.height) {
+                throw Error("Search screenshot viewport mismatch");
+              }
+              const encoded = bytes.toString("base64");
+              const chunks = encoded.match(/.{1,16000}/g);
+              const tag = phase === "search-excluded" ? "FOLIO_SEARCH_INDEX"
+                : phase.startsWith("search-tree-") ? "FOLIO_SEARCH_TREE" : "FOLIO_SEARCH_UNION";
+              console.log(tag + "_FRAME " + JSON.stringify({ project: receipt.project, phase,
+                theme: receipt.theme, url: receipt.url, sourceCommit: source.sourceCommit,
+                sourceTree: source.sourceTree, width, height, sha256, bytes: bytes.length, parts: chunks.length }));
+              for (const [i, chunk] of chunks.entries()) {
+                const chunkKey = phase === "search-excluded" ? receipt.project : key;
+                console.log(tag + "_PNG " + chunkKey + " " + (i + 1) + " " + chunk);
+              }
+            }
+          }
+          if (expected.size) throw Error("Missing original Search screenshots");
+          NODE
       - name: Preserve both actual stages and their assertions
         if: always()
         uses: actions/upload-artifact@v4
