@@ -526,6 +526,101 @@ test("F030 appends each delayed search result once", async ({ page }, testInfo) 
   await expect(root).toHaveAttribute("data-folio-fixture-query-instance", "1");
 });
 
+test("F030 opens the last-page search result with the keyboard", async ({ page }, testInfo) => {
+  test.skip(mode !== "available", "Original search fixture with an archive result on the last page");
+  const query = "pagination activation fixture";
+  const destination = "/archives/";
+  const title = "Original archive result";
+  await page.route("**/pagefind/pagefind.js", route =>
+    route.fulfill({
+      contentType: "text/javascript",
+      body: `
+        export function createInstance() {
+          return {
+            async init() {},
+            async filters() { return {}; },
+            async search(term) {
+              if (term !== ${JSON.stringify(query)}) return { results: [] };
+              return {
+                results: Array.from({ length: 11 }, (_, index) => ({
+                  async data() {
+                    return {
+                      url: index === 10 ? ${JSON.stringify(destination)} : "/fixtures/activation-" + index + "/",
+                      meta: { title: index === 10 ? ${JSON.stringify(title)} : "Original result " + (index + 1) },
+                    };
+                  },
+                })),
+              };
+            },
+          };
+        }
+      `,
+    })
+  );
+
+  const snapshot = async (target: Locator, phase: string) => {
+    const box = await target.boundingBox();
+    const viewport = page.viewportSize();
+    if (!box || !viewport) throw Error("Original activation capture viewport is missing");
+    const y = Math.max(0, Math.floor(box.y - 24));
+    const bottom = Math.min(viewport.height, Math.ceil(box.y + box.height + 24));
+    expect(bottom).toBeGreaterThan(y);
+    await page.screenshot({
+      path: testInfo.outputPath(`F030-search-pagination-activation-${testInfo.project.name}-${phase}.png`),
+      clip: { x: 0, y, width: viewport.width, height: bottom - y },
+      animations: "disabled",
+    });
+  };
+  await page.goto(`/search/?q=${encodeURIComponent(query)}`);
+  await choosePalette(page, palette(testInfo));
+  const input = page.locator("#folio-search-input");
+  const results = page.locator("#folio-search-results .folio-search-result-link");
+  const more = page.locator("#folio-search-more");
+  await expect(input).toHaveValue(query);
+  await expect(results).toHaveCount(10);
+  await input.click();
+  const tabs = await tabTo(page, more);
+  await expect(more).toBeFocused();
+  await expect(more).toBeInViewport();
+  await snapshot(more, "pager");
+
+  await page.keyboard.press("Enter");
+  await expect(results).toHaveCount(11);
+  await expect(more).toBeHidden();
+  const archiveResult = page.getByRole("link", { name: title, exact: true });
+  await expect(archiveResult).toHaveAttribute("href", destination);
+  await expect(archiveResult).toBeFocused();
+  await expect(archiveResult).toBeInViewport();
+  expect(await archiveResult.evaluate(link => link.matches(":focus-visible"))).toBe(true);
+  await snapshot(archiveResult, "result");
+
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(url => url.pathname === destination);
+  const archiveHeading = page.locator("main").getByRole("heading", { level: 1 });
+  await expect(archiveHeading).toBeVisible();
+  await expect(archiveHeading).toBeInViewport();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", palette(testInfo));
+  await snapshot(archiveHeading, "archive");
+
+  await page.goBack();
+  await expect(page).toHaveURL(url => url.pathname === "/search/" && url.searchParams.get("q") === query);
+  await expect(input).toHaveValue(query);
+  await expect(results.first()).toBeVisible();
+  await expect(input).toBeInViewport();
+  await snapshot(input, "returned");
+  const receipt = {
+    profile: testInfo.project.name,
+    tabs,
+    destination,
+    returnedQuery: await input.inputValue(),
+  };
+  await writeFile(
+    testInfo.outputPath(`F030-search-pagination-activation-${testInfo.project.name}.json`),
+    `${JSON.stringify(receipt)}\n`
+  );
+  process.stdout.write(`F030_PAGINATION_ACTIVATION ${JSON.stringify(receipt)}\n`);
+});
+
 test("F030 restores filters after Pagefind initialization fails", async ({ page }, testInfo) => {
   test.skip(mode !== "available", "Original search fixture with a failing first initialization");
   const query = "fixture recovery query";
