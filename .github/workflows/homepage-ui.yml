@@ -497,10 +497,25 @@ jobs:
             throw Error("Unexpected engine comparison source");
           }
 
-          const pattern = /^F030-search-generated-(chinese|pages)-(desktop-light|desktop-dark|mobile-light|mobile-dark)-(query|opened|returned|keyboard-resumed|empty|initial|middle|terminal|native-return|recovered)\.png$/;
+          const engines = [["chromium", root], ["webkit", alternate]];
+          const viewports = {
+            "desktop-light": [1440, 900],
+            "desktop-dark": [1440, 900],
+            "mobile-light": [390, 844],
+            "mobile-dark": [390, 844],
+          };
+          const phases = {
+            chinese: ["query", "opened", "returned", "keyboard-resumed", "empty"],
+            pages: ["initial", "middle", "terminal", "opened", "native-return", "recovered", "returned"],
+          };
+          const expected = new Set(engines.flatMap(([engine]) =>
+            Object.entries(phases).flatMap(([feature, stages]) =>
+              Object.keys(viewports).flatMap(profile =>
+                stages.map(phase => [engine, feature, profile, phase].join("/"))))));
+          const pattern = /^F030-search-generated-(chinese|pages)-([a-z]+-[a-z]+)-([a-z-]+)\.png$/;
           const records = [];
           const found = new Set();
-          for (const [browserName, directory] of [["chromium", root], ["webkit", alternate]]) {
+          for (const [browserName, directory] of engines) {
             const results = path.join(directory, "tests");
             if (!fs.existsSync(results)) continue;
             for (const suite of fs.readdirSync(results, { withFileTypes: true })) {
@@ -511,6 +526,7 @@ jobs:
                 if (!match) continue;
                 const [, feature, profile, phase] = match;
                 const key = [browserName, feature, profile, phase].join("/");
+                if (!expected.has(key)) throw Error("Unexpected search screenshot " + key);
                 if (found.has(key)) throw Error("Duplicate search screenshot " + key);
                 found.add(key);
                 const filePath = path.join(location, file);
@@ -518,9 +534,17 @@ jobs:
                 if (bytes.length < 24 || bytes.subarray(0, 8).toString("hex") !== "89504e470d0a1a0a") {
                   throw Error("Invalid search screenshot " + key);
                 }
+                const width = bytes.readUInt32BE(16);
+                const height = bytes.readUInt32BE(20);
+                const [viewportWidth, viewportHeight] = viewports[profile];
+                const fullViewport = feature === "chinese" || phase === "native-return";
+                if (width !== viewportWidth || height < 1 || height > viewportHeight ||
+                    (fullViewport && height !== viewportHeight)) {
+                  throw Error("Unexpected search screenshot dimensions " + key + ": " + width + "x" + height);
+                }
                 const record = {
                   browserName, feature, profile, phase, sourceCommit: chromium.sourceCommit,
-                  path: path.relative(root, filePath), width: bytes.readUInt32BE(16), height: bytes.readUInt32BE(20),
+                  path: path.relative(root, filePath), width, height,
                   bytes: bytes.length, sha256: createHash("sha256").update(bytes).digest("hex"),
                 };
                 records.push(record);
@@ -545,7 +569,10 @@ jobs:
           const resultFiles = [path.join(root, "results.json"), path.join(alternate, "results.json")];
           const green = resultFiles.every(file => fs.existsSync(file)
             && JSON.parse(fs.readFileSync(file, "utf8")).stats.unexpected === 0);
-          if (green && records.length !== 96) throw Error("Missing cross-browser search screenshots");
+          if (green) {
+            const missing = [...expected].filter(key => !found.has(key));
+            if (missing.length) throw Error("Missing cross-browser search screenshots: " + missing.join(", "));
+          }
           fs.writeFileSync(path.join(root, "search-engine-captures.json"), JSON.stringify(records, null, 2) + "\n");
           console.log("FOLIO_SEARCH_ENGINE_CAPTURES " + JSON.stringify(records));
           NODE
