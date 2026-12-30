@@ -23,6 +23,7 @@ import {
   optimizeDistSvg,
 } from "./build/index.js";
 import { folioTranslations } from "./i18n/index.js";
+import { ANSWER_BLOCK_SELECTOR } from "./lib/answers-detect.js";
 import { buildCategoryIndex, resolveCategoryPathsFromId } from "./lib/categories.js";
 import { buildFolioExpressiveCodeDefaults } from "./lib/expressive-code-folio.js";
 import { buildFontsCss } from "./lib/fonts.js";
@@ -267,6 +268,7 @@ const DEFAULT_PAGEFIND_EXCLUDES = [
   ".folio-prefs",
   ".folio-theme-select",
   ".folio-lang-select",
+  ANSWER_BLOCK_SELECTOR,
   ".answers-split",
   ".katex-mathml",
   "math annotation",

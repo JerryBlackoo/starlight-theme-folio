@@ -12,6 +12,8 @@ on:
       - "fixtures/archive-render-fixture.mjs"
       - "src/components/ArchiveDocument.astro"
       - "src/pages/fixtures/archive/**"
+      - "packages/starlight-theme-folio/index.ts"
+      - "packages/starlight-theme-folio/lib/answers-detect.ts"
       - "packages/starlight-theme-folio/components/PageTitle.astro"
       - "packages/starlight-theme-folio/components/Search.astro"
       - "packages/starlight-theme-folio/routes/search.astro"
@@ -152,7 +154,7 @@ jobs:
           fs.writeFileSync(path.join(harness,test),testBytes);
           if(!fs.readFileSync(path.join(harness,test)).equals(testBytes)) throw Error('Copied test changed');
           const harnessHashes=Object.fromEntries(['playwright.config.ts','tests/e2e/helpers.ts'].map(name=>[name,hash(fs.readFileSync(path.join(harness,name)))]));
-          const sourcePaths=['scripts/import-archive.mjs','src/lib/archive-renderer.ts','src/lib/archive-render-fixture.ts','fixtures/archive-render-fixture.mjs','src/components/ArchiveDocument.astro','src/pages/fixtures/archive/[documentId].astro','packages/starlight-theme-folio/components/PageTitle.astro','packages/starlight-theme-folio/routes/search.astro',test];
+          const sourcePaths=['scripts/import-archive.mjs','src/lib/archive-renderer.ts','src/lib/archive-render-fixture.ts','fixtures/archive-render-fixture.mjs','src/components/ArchiveDocument.astro','src/pages/fixtures/archive/[documentId].astro','packages/starlight-theme-folio/index.ts','packages/starlight-theme-folio/lib/answers-detect.ts','packages/starlight-theme-folio/components/PageTitle.astro','packages/starlight-theme-folio/routes/search.astro','src/content/docs/fixtures/reading.mdx',test];
           const sourceHashes=Object.fromEntries(sourcePaths.map(name=>[name,hash(fs.readFileSync(path.join(app,name)))]));
           for(const [stage,cwd] of [['before',before],['after',app]]) {
             const directory=path.join(out,stage);fs.mkdirSync(directory);

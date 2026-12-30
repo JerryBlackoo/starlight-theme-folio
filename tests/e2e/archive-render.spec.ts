@@ -7,6 +7,9 @@ const before = process.env.FOLIO_RENDER_STAGE === "before";
 const mathPath = "/fixtures/archive/doc-math/";
 const leafPath = "depth-fixture/level-two/level-three/level-four";
 const nestedNotePath = `/${leafPath}/deep-note/`;
+const readingPath = "/fixtures/reading/";
+const readingQuestion = "What is the sum of two and three?";
+const readingAnswerStart = /the sum is/iu;
 
 if (before) {
   test("@F009.before the original parent has no archive reading route", async ({
@@ -195,6 +198,21 @@ if (before) {
     expect(nestedRecord?.content).toContain("distinguishes a definition");
     expect(nestedRecord?.content).not.toContain("depth-fixture");
     expect(nestedRecord?.excerpt).not.toContain("depth-fixture");
+    const readingRecord = indexRecords.find(
+      entry => new URL(entry.url, "http://127.0.0.1:4173").pathname === readingPath
+    );
+    expect(readingRecord?.content).toContain(readingQuestion);
+    expect(readingRecord?.content).not.toMatch(readingAnswerStart);
+    expect(readingRecord?.excerpt).not.toMatch(readingAnswerStart);
+    expect(indexedPayload).not.toContain("the sum is five");
+    process.stdout.write(
+      `F030_SEARCH_FOLDED_ANSWER ${JSON.stringify({
+        project: testInfo.project.name,
+        questionPresent: readingRecord?.content.includes(readingQuestion),
+        answerPrefixInContent: readingAnswerStart.test(readingRecord?.content ?? ""),
+        answerPrefixInExcerpt: readingAnswerStart.test(readingRecord?.excerpt ?? ""),
+      })}\n`
+    );
     for (const excluded of [
       receipt.pin.manifestSha256,
       "0f8769a3e8e61c4680b662c01f00cd8311d08f2a0aa827438e45799fb9ee5dfd",
@@ -294,7 +312,6 @@ if (before) {
     const reading = tree.locator(
       '[data-filter-group="category"][data-filter-value="fixtures/reading"]'
     );
-    const readingPath = "/fixtures/reading/";
     await expect(reading).toBeHidden();
     await samplesToggle.press("Enter");
     await expect(samplesToggle).toHaveAttribute("aria-expanded", "true");
@@ -317,6 +334,9 @@ if (before) {
     await expect(reading).toHaveAttribute("aria-pressed", "true");
     await expect.poll(matchingPaths).toEqual([readingPath]);
     const retained = await matchingPaths();
+    const readingExcerpt = page.locator(".folio-search-result-excerpt");
+    await expect(readingExcerpt).toContainText(readingQuestion);
+    await expect(readingExcerpt).not.toContainText(readingAnswerStart);
     await capture(page, testInfo, "F009.render", "search-category-retained", { fullPage: false });
 
     await reading.press("Enter");
