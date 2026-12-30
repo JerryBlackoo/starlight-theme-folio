@@ -601,7 +601,7 @@ test("F030 opens the last-page search result with the keyboard", async ({ page }
   const readPosition = () =>
     page.evaluate(() => {
       const links = Array.from(
-        document.querySelectorAll<HTMLAnchorElement>("#folio-search-results .folio-search-result-link")
+        document.querySelectorAll("#folio-search-results .folio-search-result-link")
       );
       const active = document.activeElement;
       return {
