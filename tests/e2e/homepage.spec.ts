@@ -258,6 +258,94 @@ test("F030 opens a result from the generated index and returns to its query", as
   await snapshot(result, "returned");
 });
 
+test("F030 reaches the last unique result in the generated search index", async ({
+  page,
+}, testInfo) => {
+  test.skip(mode !== "available", "Use the built pagination corpus in the available fixture");
+  const query = "Copper Kite Workshop";
+  const searchPath = "/_folio-test/search-pagination/";
+  const input = page.locator("#folio-search-input");
+  const results = page.locator("#folio-search-results .folio-search-result-link");
+  const more = page.locator("#folio-search-more");
+
+  const readPaths = () =>
+    results.evaluateAll(links =>
+      links.map(link => new URL((link as HTMLAnchorElement).href).pathname)
+    );
+  const snapshot = async (target: Locator, phase: string) => {
+    const box = await target.boundingBox();
+    const view = page.viewportSize();
+    if (!box || !view) throw Error("Generated pagination capture viewport is missing");
+    const top = Math.max(0, Math.floor(box.y - 38));
+    const bottom = Math.min(view.height, Math.ceil(box.y + box.height + 22));
+    expect(bottom).toBeGreaterThan(top);
+    await page.screenshot({
+      path: testInfo.outputPath(`F030-search-generated-pages-${testInfo.project.name}-${phase}.png`),
+      clip: { x: 0, y: top, width: view.width, height: bottom - top },
+      animations: "disabled",
+    });
+  };
+
+  await page.goto("/");
+  await choosePalette(page, palette(testInfo));
+  await page.goto(`/search/?q=${encodeURIComponent(query)}`);
+  await expect(input).toHaveValue(query);
+  await expect(page.locator("html")).toHaveAttribute("data-theme", palette(testInfo));
+  await expect(results).toHaveCount(10);
+  const first = await readPaths();
+  expect(new Set(first).size).toBe(10);
+  await input.click();
+  const initialTabs = await tabTo(page, more);
+  await expect(more).toBeFocused();
+  await expect(more).toBeInViewport();
+  await snapshot(more, "initial");
+
+  await page.keyboard.press("Enter");
+  await expect(results).toHaveCount(20);
+  await expect(more).toBeFocused();
+  const second = await readPaths();
+  expect(second.slice(0, 10)).toEqual(first);
+  expect(new Set(second).size).toBe(20);
+  await expect(more).not.toHaveAttribute("aria-disabled", "true");
+  await snapshot(more, "middle");
+
+  await page.keyboard.press("Enter");
+  await expect(results).toHaveCount(21);
+  await expect(more).toBeHidden();
+  const final = await readPaths();
+  expect(final.slice(0, 20)).toEqual(second);
+  expect([...final].sort()).toEqual(
+    Array.from({ length: 21 }, (_, index) => `${searchPath}${String(index + 1).padStart(2, "0")}/`)
+  );
+  const terminal = results.last();
+  await expect(terminal).toBeFocused();
+  await expect(terminal).toBeInViewport();
+  expect(await terminal.evaluate(link => link.matches(":focus-visible"))).toBe(true);
+  const inFront = await terminal.evaluate(link => {
+    const rect = link.getBoundingClientRect();
+    const left = Math.max(0, rect.left);
+    const right = Math.min(innerWidth, rect.right);
+    const top = Math.max(0, rect.top);
+    const bottom = Math.min(innerHeight, rect.bottom);
+    if (right <= left || bottom <= top) return false;
+    return link.contains(document.elementFromPoint((left + right) / 2, (top + bottom) / 2));
+  });
+  expect(inFront).toBe(true);
+  await expect(input).toHaveValue(query);
+  await expect(page).toHaveURL(url => url.searchParams.get("q") === query);
+  await snapshot(terminal, "terminal");
+
+  const receipt = {
+    profile: testInfo.project.name,
+    initialTabs,
+    counts: [first.length, second.length, final.length],
+    unique: new Set(final).size,
+    terminalFocused: true,
+    terminalCenterHitsLink: inFront,
+  };
+  process.stdout.write(`F030_GENERATED_PAGINATION ${JSON.stringify(receipt)}\n`);
+});
+
 test("F030 appends each delayed search result once", async ({ page }, testInfo) => {
   test.skip(mode !== "available", "One original archive fixture with a delayed search index");
   let finishBatch = () => {};
