@@ -1920,9 +1920,11 @@ async function observePublicSearchCategoryTree(page, frames) {
       if (closed) {
         await disclosures.press("Enter");
         receipt.expanded = true;
-        await visible.first().waitFor({ timeout: 1500 }).catch(error => {
+        try {
+          await visible.first().waitFor({ timeout: 1500 });
+        } catch (error) {
           if (error.name !== "TimeoutError") throw error;
-        });
+        }
       }
     }
     receipt.after = await visible.count();
