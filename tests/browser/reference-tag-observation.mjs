@@ -1726,6 +1726,59 @@ async function observePublicSearchExcerpt(page, frames) {
   };
 }
 
+async function readPublicSearchResults(results) {
+  return results.evaluateAll(links => {
+    const post = link => {
+      const url = new URL(link.href);
+      return url.origin === location.origin && url.pathname.startsWith("/posts/")
+        ? url.pathname
+        : null;
+    };
+    const anchors = links.filter(link => post(link));
+    const paths = anchors.map(post);
+    for (
+      let item = anchors[0]?.parentElement;
+      item?.parentElement;
+      item = item.parentElement
+    ) {
+      const entries = Array.from(item.parentElement.children)
+        .map(element => ({
+          tag: element.tagName,
+          paths: anchors.filter(link => element.contains(link)).map(post),
+        }))
+        .filter(entry => entry.paths.length > 0);
+      if (
+        entries.length > 1 &&
+        entries.reduce((sum, entry) => sum + entry.paths.length, 0) === anchors.length &&
+        entries.every(
+          entry => entry.tag === item.tagName && new Set(entry.paths).size === 1
+        )
+      ) {
+        return { paths, primaryPaths: entries.map(entry => entry.paths[0]) };
+      }
+    }
+    return { paths, primaryPaths: null };
+  });
+}
+
+async function publicResultContainer(main, pagination) {
+  const area = pagination.locator(
+    "xpath=ancestor::*[self::main or ancestor::main][.//a[contains(@href, '/posts/')]][1]"
+  );
+  if ((await area.count()) !== 1) return null;
+  const selector = await area.evaluate(element => {
+    const parts = [];
+    for (let node = element; node.localName !== "main"; node = node.parentElement) {
+      const siblings = Array.from(node.parentElement.children).filter(
+        sibling => sibling.localName === node.localName
+      );
+      parts.unshift(`${node.localName}:nth-of-type(${siblings.indexOf(node) + 1})`);
+    }
+    return parts.join(" > ");
+  });
+  return selector ? main.locator(`:scope > ${selector}`) : null;
+}
+
 async function observePublicSearchCategoryTree(page, frames) {
   const indexTraffic = { requested: 0, succeeded: 0, httpErrors: 0, failed: 0 };
   const isIndexRequest = request => {
@@ -1774,6 +1827,7 @@ async function observePublicSearchCategoryTree(page, frames) {
   const empty = main.locator("#folio-search-empty");
   const linkSelector = 'a[href*="/posts/"]';
   const resultLinks = main.locator(linkSelector).filter({ visible: true });
+  let stableResultsArea = null;
   const readVisiblePaths = links =>
     links.evaluateAll(anchors => {
       const paths = new Set();
@@ -1861,34 +1915,57 @@ async function observePublicSearchCategoryTree(page, frames) {
     const declaredTotal =
       statusCount === 1 ? declaredResultCount(await visibleStatus.innerText()) : null;
     const moreControls = await more.count();
-    const moreVisible = await more.filter({ visible: true }).count();
+    const moreVisible = await more.or(namedPagination).filter({ visible: true }).count();
     const emptyVisible = (await empty.filter({ visible: true }).count()) === 1;
+    const cues = await observeResultCues();
+    const explicitEmpty = emptyVisible || cues.emptyResult;
+    const reliableScope = state.scope === "result_list" || state.scope === "public_result_group";
     const uiCompletenessConfirmed =
       stableSample &&
       state.queryRetained &&
-      state.scope === "result_list" &&
+      reliableScope &&
       moreControls <= 1 &&
       moreVisible === 0 &&
+      !cues.loading &&
+      !cues.searchError &&
       (declaredTotal === state.paths.length ||
-        (declaredTotal === null && state.paths.length === 0 && emptyVisible));
+        (declaredTotal === null && state.paths.length === 0 && explicitEmpty));
     return {
       statusCount,
       declaredTotal,
       moreControls,
       moreVisible,
       emptyVisible,
+      explicitEmpty,
       uiCompletenessConfirmed,
     };
   };
   const observeResultState = async phase => {
     const read = async () => {
-      const verifiedList = (await list.count()) === 1;
-      const links = verifiedList
-        ? list.locator(linkSelector).filter({ visible: true })
-        : resultLinks;
+      if ((await list.count()) === 1) {
+        const links = list.locator(linkSelector).filter({ visible: true });
+        return {
+          paths: await readVisiblePaths(links),
+          scope: "result_list",
+          queryRetained: queryRetained(),
+        };
+      }
+      if (stableResultsArea && (await stableResultsArea.count()) === 1) {
+        const links = stableResultsArea.locator(linkSelector).filter({ visible: true });
+        const grouped = await readPublicSearchResults(links);
+        const paths = (grouped.primaryPaths ?? []).map(post => post.replace(/\/$/u, ""));
+        const distinctGroups = grouped.primaryPaths && new Set(paths).size === paths.length;
+        if (distinctGroups || !grouped.paths.length) {
+          return {
+            paths: paths.sort(),
+            scope: "public_result_group",
+            queryRetained: queryRetained(),
+          };
+        }
+      }
       return {
-        paths: await readVisiblePaths(links),
-        scope: verifiedList ? "result_list" : "main_fallback",
+        paths: await readVisiblePaths(resultLinks),
+        scope: "main_fallback",
         queryRetained: queryRetained(),
       };
     };
@@ -1948,6 +2025,15 @@ async function observePublicSearchCategoryTree(page, frames) {
       if (error.name !== "TimeoutError") throw error;
     });
   const searched = await signal();
+  const baselineArea = await publicResultContainer(main, namedPagination);
+  if (baselineArea) {
+    const areaLinks = baselineArea.locator(linkSelector).filter({ visible: true });
+    const grouped = await readPublicSearchResults(areaLinks);
+    const primary = grouped.primaryPaths?.map(post => post.replace(/\/$/u, ""));
+    if (primary && new Set(primary).size === primary.length) {
+      stableResultsArea = baselineArea;
+    }
+  }
   const baseline = await observeResultState("baseline");
   frames.push(await capture(page, "search_category_query"));
   const receipt = {
@@ -2990,39 +3076,7 @@ async function observeHomeNavigation(browser, dimensions, requestedTheme) {
         page.on("requestfailed", request => {
           if (isSearchAsset(request)) indexRequests.failed++;
         });
-        const readResults = (scopedResults = results) =>
-          scopedResults.evaluateAll(links => {
-            const post = link => {
-              const url = new URL(link.href);
-              return url.origin === location.origin && url.pathname.startsWith("/posts/")
-                ? url.pathname
-                : null;
-            };
-            const anchors = links.filter(link => post(link));
-            const paths = anchors.map(post);
-            for (
-              let item = anchors[0]?.parentElement;
-              item?.parentElement;
-              item = item.parentElement
-            ) {
-              const entries = Array.from(item.parentElement.children)
-                .map(element => ({
-                  tag: element.tagName,
-                  paths: anchors.filter(link => element.contains(link)).map(post),
-                }))
-                .filter(entry => entry.paths.length > 0);
-              if (
-                entries.length > 1 &&
-                entries.reduce((sum, entry) => sum + entry.paths.length, 0) === anchors.length &&
-                entries.every(
-                  entry => entry.tag === item.tagName && new Set(entry.paths).size === 1
-                )
-              ) {
-                return { paths, primaryPaths: entries.map(entry => entry.paths[0]) };
-              }
-            }
-            return { paths, primaryPaths: null };
-          });
+        const readResults = (scopedResults = results) => readPublicSearchResults(scopedResults);
         const summarize = paths => paths && { count: paths.length, unique: new Set(paths).size };
         const queryMatches = async query => {
           const urlQuery = new URL(page.url()).searchParams.get("q");
