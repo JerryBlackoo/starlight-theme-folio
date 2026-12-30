@@ -153,7 +153,9 @@ const documentPaths = new Set(
     searchHistory || searchDeparture
       ? [home.pathname, ...searchPagePaths, article.pathname, articleAlias.pathname]
       : null,
-    searchPaginationBack ? [home.pathname, ...searchPagePaths, archive.pathname, archiveAlias.pathname] : null,
+    searchPaginationBack
+      ? [home.pathname, ...searchPagePaths, archive.pathname, archiveAlias.pathname]
+      : null,
     observeSearch ? [home.pathname, ...searchPagePaths] : null,
     homeUpdatesKeyboard ? [home.pathname] : null,
     observeHomeArchive ? [home.pathname, archive.pathname, archiveAlias.pathname] : null,
@@ -3429,13 +3431,22 @@ async function observeHomeNavigation(browser, dimensions, requestedTheme) {
           });
           await main.getByRole("heading", { level: 1 }).filter({ visible: true }).first().waitFor();
           if (!response?.ok() || page.url() !== archive.href) {
-            return { status: "incomplete", step, dimensions, requestedTheme, frames, documentReceipts };
+            return {
+              status: "incomplete",
+              step,
+              dimensions,
+              requestedTheme,
+              frames,
+              documentReceipts,
+            };
           }
           frames.push(await capture(page, "search_pagination_archive"));
 
           step = "observe_native_public_pagination_return";
           await page.goBack({ waitUntil: "domcontentloaded" });
-          await page.waitForURL(url => url.origin === home.origin && searchPagePaths.includes(url.pathname));
+          await page.waitForURL(
+            url => url.origin === home.origin && searchPagePaths.includes(url.pathname)
+          );
           await expect.poll(() => queryMatches(query)).toBe(true);
           await results.first().waitFor();
           const returned = await readResults();
