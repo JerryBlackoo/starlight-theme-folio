@@ -307,12 +307,13 @@ jobs:
           export SEARCH_FILTER_REVIEW="$(git show -s --format='%(trailers:key=Folio-Review-Search-Filter,valueonly)' HEAD)"
           export SEARCH_HISTORY_REVIEW="$(git show -s --format='%(trailers:key=Folio-Review-Search-History,valueonly)' HEAD)"
           export SEARCH_DEPARTURE_REVIEW="$(git show -s --format='%(trailers:key=Folio-Review-Search-Departure,valueonly)' HEAD)"
+          export SEARCH_LOCALE_REVIEW="$(git show -s --format='%(trailers:key=Folio-Review-Search-Locale,valueonly)' HEAD)"
           export SEARCH_IME_REVIEW="$(git show -s --format='%(trailers:key=Folio-Review-Search-Ime,valueonly)' HEAD)"
           export SEARCH_ORDER_REVIEW="$(git show -s --format='%(trailers:key=Folio-Review-Search-Order,valueonly)' HEAD)"
           export SEARCH_INITIALIZATION_REVIEW="$(git show -s --format='%(trailers:key=Folio-Review-Search-Initialization,valueonly)' HEAD)"
           export SEARCH_DEBOUNCE_REVIEW="$(git show -s --format='%(trailers:key=Folio-Review-Search-Debounce,valueonly)' HEAD)"
           export SEARCH_RETRY_REVIEW="$(git show -s --format='%(trailers:key=Folio-Review-Search-Retry,valueonly)' HEAD)"
-          if [[ "$SEARCH_SHORTCUT_REVIEW" != baseline && "$SEARCH_SHORTCUT_REVIEW" != candidate && "$SEARCH_PAGINATION_REVIEW" != yes && "$SEARCH_FILTER_REVIEW" != yes && "$SEARCH_HISTORY_REVIEW" != yes && "$SEARCH_HISTORY_REVIEW" != navigation && "$SEARCH_DEPARTURE_REVIEW" != yes && "$SEARCH_IME_REVIEW" != yes && "$SEARCH_ORDER_REVIEW" != yes && "$SEARCH_INITIALIZATION_REVIEW" != yes && "$SEARCH_DEBOUNCE_REVIEW" != yes && "$SEARCH_RETRY_REVIEW" != yes && "$SEARCH_RETRY_REVIEW" != blank ]]; then exit 0; fi
+          if [[ "$SEARCH_SHORTCUT_REVIEW" != baseline && "$SEARCH_SHORTCUT_REVIEW" != candidate && "$SEARCH_PAGINATION_REVIEW" != yes && "$SEARCH_FILTER_REVIEW" != yes && "$SEARCH_HISTORY_REVIEW" != yes && "$SEARCH_HISTORY_REVIEW" != navigation && "$SEARCH_DEPARTURE_REVIEW" != yes && "$SEARCH_LOCALE_REVIEW" != yes && "$SEARCH_IME_REVIEW" != yes && "$SEARCH_ORDER_REVIEW" != yes && "$SEARCH_INITIALIZATION_REVIEW" != yes && "$SEARCH_DEBOUNCE_REVIEW" != yes && "$SEARCH_RETRY_REVIEW" != yes && "$SEARCH_RETRY_REVIEW" != blank ]]; then exit 0; fi
           node --input-type=module <<'NODE'
           import fs from "node:fs";
           import path from "node:path";
@@ -326,15 +327,18 @@ jobs:
           const history = process.env.SEARCH_HISTORY_REVIEW === "yes";
           const route = process.env.SEARCH_HISTORY_REVIEW === "navigation";
           const departure = process.env.SEARCH_DEPARTURE_REVIEW === "yes";
+          const locale = process.env.SEARCH_LOCALE_REVIEW === "yes";
           const ime = process.env.SEARCH_IME_REVIEW === "yes";
           const order = process.env.SEARCH_ORDER_REVIEW === "yes";
           const initialization = process.env.SEARCH_INITIALIZATION_REVIEW === "yes";
           const debounce = process.env.SEARCH_DEBOUNCE_REVIEW === "yes";
           const retry = process.env.SEARCH_RETRY_REVIEW === "yes";
           const blankRetry = process.env.SEARCH_RETRY_REVIEW === "blank";
-          const phases = blankRetry ? ["unavailable", "recovered", "filtered", "keyword", "cleared", "whitespace"] : retry ? ["initializing", "unavailable", "recovered", "filtered"] : debounce ? ["before-debounce", "debounced", "pager-before-debounce", "pager-debounced"] : initialization ? ["initializing", "before"] : order ? ["newer", "older-settled"] : ime ? ["composing", "committed"] : departure ? ["queued", "landed", "back"] : route ? ["submitted", "blank-route", "back"] : history ? ["submitted", "returned", "cleared"] : filter ? ["initial", "selected"] : pagination ? ["before", "pending", "settled", "replacement-waiting", "replacement-settled", "keyboard-before", "keyboard-final", "focus-retained-pending", "focus-retained-settled"] : process.env.SEARCH_SHORTCUT_REVIEW === "baseline"
+          const phases = locale ? ["queued", "landed", "back"] : blankRetry ? ["unavailable", "recovered", "filtered", "keyword", "cleared", "whitespace"] : retry ? ["initializing", "unavailable", "recovered", "filtered"] : debounce ? ["before-debounce", "debounced", "pager-before-debounce", "pager-debounced"] : initialization ? ["initializing", "before"] : order ? ["newer", "older-settled"] : ime ? ["composing", "committed"] : departure ? ["queued", "landed", "back"] : route ? ["submitted", "blank-route", "back"] : history ? ["submitted", "returned", "cleared"] : filter ? ["initial", "selected"] : pagination ? ["before", "pending", "settled", "replacement-waiting", "replacement-settled", "keyboard-before", "keyboard-final", "focus-retained-pending", "focus-retained-settled"] : process.env.SEARCH_SHORTCUT_REVIEW === "baseline"
             ? ["before", "arrived"] : ["before", "arrived", "refocused", "cleared"];
-          const pattern = blankRetry
+          const pattern = locale
+            ? /^F030-search-locale-(desktop-light|desktop-dark|mobile-light|mobile-dark)-(queued|landed|back)\.png$/
+            : blankRetry
             ? /^F030-search-retry-blank-(desktop-light|desktop-dark|mobile-light|mobile-dark)-(unavailable|recovered|filtered|keyword|cleared|whitespace)\.png$/
             : retry
             ? /^F030-search-retry-(desktop-light|desktop-dark|mobile-light|mobile-dark)-(initializing|unavailable|recovered|filtered)\.png$/
@@ -369,7 +373,7 @@ jobs:
               if (!phases.includes(phase) || found.has(key)) throw Error("Unexpected screenshot " + key);
               found.add(key);
               const bytes = fs.readFileSync(path.join(dir, file));
-              const maxBytes = (departure && phase === "landed" ? 256 : 96) * 1024;
+              const maxBytes = (locale ? 384 : departure && phase === "landed" ? 256 : 96) * 1024;
               if (bytes.length < 24 || bytes.length > maxBytes ||
                   bytes.subarray(0, 8).toString("hex") !== "89504e470d0a1a0a") {
                 throw Error("Invalid search PNG " + key + " (" + bytes.length + " bytes)");
@@ -379,7 +383,7 @@ jobs:
               const parts = Math.ceil(data.length / chunkSize);
               const sha256 = createHash("sha256").update(bytes).digest("hex");
               for (let part = 0; part < parts; part++) {
-                const tag = retry || blankRetry ? "FOLIO_SEARCH_RETRY_PNG" : debounce ? "FOLIO_SEARCH_DEBOUNCE_PNG" : initialization ? "FOLIO_SEARCH_INITIALIZATION_PNG" : order ? "FOLIO_SEARCH_ORDER_PNG" : ime ? "FOLIO_SEARCH_IME_PNG" : departure ? "FOLIO_SEARCH_DEPARTURE_PNG" : route ? "FOLIO_SEARCH_ROUTE_PNG" : history ? "FOLIO_SEARCH_HISTORY_PNG" : filter ? "FOLIO_SEARCH_FILTER_PNG" : pagination ? "FOLIO_SEARCH_PAGINATION_PNG" : "FOLIO_SEARCH_SHORTCUT_PNG";
+                const tag = locale ? "FOLIO_SEARCH_LOCALE_PNG" : retry || blankRetry ? "FOLIO_SEARCH_RETRY_PNG" : debounce ? "FOLIO_SEARCH_DEBOUNCE_PNG" : initialization ? "FOLIO_SEARCH_INITIALIZATION_PNG" : order ? "FOLIO_SEARCH_ORDER_PNG" : ime ? "FOLIO_SEARCH_IME_PNG" : departure ? "FOLIO_SEARCH_DEPARTURE_PNG" : route ? "FOLIO_SEARCH_ROUTE_PNG" : history ? "FOLIO_SEARCH_HISTORY_PNG" : filter ? "FOLIO_SEARCH_FILTER_PNG" : pagination ? "FOLIO_SEARCH_PAGINATION_PNG" : "FOLIO_SEARCH_SHORTCUT_PNG";
                 const line = tag + " " + JSON.stringify({
                   sourceCommit: source.sourceCommit, sourceTree: source.sourceTree, mode: source.mode,
                   profile, phase, width: bytes.readUInt32BE(16), height: bytes.readUInt32BE(20),

@@ -1452,6 +1452,110 @@ test("F030 leaves pending search edits on Search", async ({ page }, testInfo) =>
   expect(landed).toEqual({ query: null, saved: before.saved });
 });
 
+test("F030 keeps a deferred locale initialization on Search", async ({ page }, testInfo) => {
+  test.skip(mode !== "available", "Original single-locale fixture with a queued second locale");
+  await page.route("**/pagefind/pagefind.js", route =>
+    route.fulfill({
+      contentType: "text/javascript",
+      body: `
+        let starts = 0;
+        document.addEventListener("folio-fixture-read-search-locales", () => {
+          document.documentElement.dataset.folioFixtureLocaleStarts = String(starts);
+        });
+        export function createInstance() {
+          const id = ++starts;
+          return {
+            async init() {
+              if (id === 1) {
+                document.documentElement.dataset.folioFixtureLocaleWaiting = "true";
+                await new Promise(resolve => {
+                  document.addEventListener("folio-fixture-release-search-locale", resolve, { once: true });
+                });
+                document.documentElement.dataset.folioFixtureLocaleReleased = "true";
+              }
+            },
+            async destroy() {},
+            async filters() { return {}; },
+            async search() {
+              return { results: [{
+                async data() {
+                  return {
+                    url: "/",
+                    meta: { title: "Original locale search result" },
+                    excerpt: "This result belongs to the synthetic search fixture.",
+                  };
+                },
+              }] };
+            },
+          };
+        }
+      `,
+    })
+  );
+  await page.goto("/search/");
+  await choosePalette(page, palette(testInfo));
+  const html = page.locator("html");
+  const root = page.locator("#folio-search-root");
+  const input = page.locator("#folio-search-input");
+  const home = page.locator('.folio-swap-title a[href="/"]:visible').first();
+  const query = "synthetic locale query";
+  const secondLocale = "fr";
+  const snapshot = () =>
+    page.evaluate(() => {
+      document.dispatchEvent(new Event("folio-fixture-read-search-locales"));
+      return {
+        lang: document.documentElement.lang,
+        starts: Number(document.documentElement.dataset.folioFixtureLocaleStarts),
+        query: new URLSearchParams(location.search).get("q"),
+      };
+    });
+  const screenshot = (phase: string) =>
+    page.screenshot({
+      path: testInfo.outputPath(`F030-search-locale-${testInfo.project.name}-${phase}.png`),
+      animations: "disabled",
+    });
+
+  await expect(html).toHaveAttribute("data-folio-fixture-locale-waiting", "true");
+  const initial = await snapshot();
+  expect(initial).toEqual({ lang: "en", starts: 1, query: null });
+
+  // The original site fixture has one locale. Change only the Search input to
+  // Pagefind, so the second locale enters the real initialization queue.
+  await root.evaluate((element, lang) => element.setAttribute("data-lang", lang), secondLocale);
+  await input.fill(query);
+  await input.press("Enter");
+  await expect(page).toHaveURL(url => url.searchParams.get("q") === query);
+  const queued = await snapshot();
+  expect(queued).toEqual({ lang: initial.lang, starts: 1, query });
+  await screenshot("queued");
+
+  await home.click();
+  await expect(page).toHaveURL(url => url.pathname === "/" && !url.searchParams.has("q"));
+  await expect(root).toHaveCount(0);
+  expect(await snapshot()).toEqual(initial);
+  await page.evaluate(async () => {
+    document.dispatchEvent(new Event("folio-fixture-release-search-locale"));
+    await new Promise<void>(resolve =>
+      requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
+    );
+  });
+  await expect(html).toHaveAttribute("data-folio-fixture-locale-released", "true");
+  await expect.poll(async () => (await snapshot()).starts).toBe(2);
+  const landed = await snapshot();
+  await screenshot("landed");
+
+  await page.goBack();
+  await expect(input).toHaveValue(query);
+  await expect(page.getByRole("link", { name: "Original locale search result" })).toBeVisible();
+  const returned = await snapshot();
+  await screenshot("back");
+
+  const receipt = { profile: testInfo.project.name, queued, landed, returned };
+  process.stdout.write(`F030_SEARCH_LOCALE ${JSON.stringify(receipt)}\n`);
+  expect(landed).toEqual({ lang: secondLocale, starts: 2, query: null });
+  expect(returned).toEqual({ lang: initial.lang, starts: 3, query });
+});
+
 test("F030 keeps browser history state when a query changes", async ({ page }, testInfo) => {
   test.skip(mode !== "available", "Original search fixture with browser history state");
   await page.route("**/pagefind/pagefind.js", route =>
