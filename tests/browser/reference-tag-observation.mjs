@@ -3429,7 +3429,8 @@ async function observeHomeNavigation(browser, dimensions, requestedTheme) {
             waitUntil: "domcontentloaded",
             timeout: 12000,
           });
-          await main.getByRole("heading", { level: 1 }).filter({ visible: true }).first().waitFor();
+          const heading = main.getByRole("heading", { level: 1 }).filter({ visible: true }).first();
+          await heading.waitFor();
           if (!response?.ok() || page.url() !== archive.href) {
             return {
               status: "incomplete",
@@ -3472,9 +3473,7 @@ async function observeHomeNavigation(browser, dimensions, requestedTheme) {
         return {
           status: orderPreserved ? "observed" : "primary_results_unverified",
           ...(archiveBack ? { archiveBack } : {}),
-          ...(searchCategoryPagination
-            ? { query, beforeMatchesQuery, afterMatchesQuery }
-            : {}),
+          ...(searchCategoryPagination ? { query, beforeMatchesQuery, afterMatchesQuery } : {}),
           ...(keyboard ? { keyboard } : {}),
           dimensions,
           requestedTheme,
