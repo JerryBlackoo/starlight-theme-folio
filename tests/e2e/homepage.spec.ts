@@ -299,6 +299,7 @@ test("F030 searches and restores a Chinese generated index", async ({ page }, te
   const target = results.filter({ hasText: "岩盐校准记录甲" });
   await input.focus();
   const tabs = await tabTo(page, target);
+  const openedFromScroll = await page.evaluate(() => window.scrollY);
   await page.keyboard.press("Enter");
   await expect(page).toHaveURL(url => url.pathname === base + "salt-a/");
   await expect(page.getByRole("heading", { name: "岩盐校准记录甲" })).toBeVisible();
@@ -307,7 +308,34 @@ test("F030 searches and restores a Chinese generated index", async ({ page }, te
   await queryMatches(query);
   await expect(input).toHaveValue(query);
   await assertResults();
+  const restored = await input.evaluate(search => {
+    const focused = document.activeElement;
+    const focus =
+      focused === search
+        ? "input"
+        : focused === document.body
+          ? "body"
+          : focused?.matches(".folio-search-result-link")
+            ? "result"
+            : "other";
+    return { focus, scroll: window.scrollY };
+  });
   await capture("returned");
+
+  const nextResult = results.filter({ hasText: "岩盐校准记录乙" });
+  const resumeTabs = (await nextResult.evaluate(link => link === document.activeElement))
+    ? 0
+    : await tabTo(page, nextResult);
+  await expect(nextResult).toBeFocused();
+  await expect(nextResult).toBeInViewport();
+  await capture("keyboard-resumed");
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(url => url.pathname === base + "salt-b/");
+  await expect(page.getByRole("heading", { name: "岩盐校准记录乙" })).toBeVisible();
+  await page.goBack();
+  await queryMatches(query);
+  await expect(input).toHaveValue(query);
+  await assertResults();
 
   await input.fill(missing);
   await input.press("Enter");
@@ -318,6 +346,15 @@ test("F030 searches and restores a Chinese generated index", async ({ page }, te
 
   const receipt = { profile: testInfo.project.name, language: "zh-CN", query, tabs };
   process.stdout.write("F030_GENERATED_CHINESE " + JSON.stringify(receipt) + "\n");
+  const returnReceipt = {
+    profile: testInfo.project.name,
+    focusAfterBack: restored.focus,
+    scrollBeforeOpen: openedFromScroll,
+    scrollAfterBack: restored.scroll,
+    resumeTabs,
+    openedPath: base + "salt-b/",
+  };
+  process.stdout.write("F030_GENERATED_CHINESE_RETURN_KEYBOARD " + JSON.stringify(returnReceipt) + "\n");
 });
 
 test("F030 reaches the last unique result in the generated search index", async ({
