@@ -1882,23 +1882,25 @@ async function observePublicSearchCategoryTree(page, frames) {
         const visible = await math.count();
         const matches = await mathCheckbox
           .filter({ visible: true })
-          .evaluateAll(elements =>
-            elements.map(element => {
+          .evaluateAll(elements => {
+            return elements.map(element => {
               const native = element instanceof HTMLInputElement && element.type === "checkbox";
               const raw = native ? String(element.checked) : element.getAttribute("aria-checked");
               const known = ["true", "false", "mixed"].find(state => state === raw);
               const state = native && element.indeterminate ? "mixed" : known;
+              const ariaDisabled = Boolean(element.closest('[aria-disabled="true"]'));
+              const disabled = element.matches(":disabled") || ariaDisabled;
               return {
                 kind: native ? "native_checkbox" : "aria_checkbox",
                 state: state ?? (raw === null ? "missing" : "invalid"),
-                disabled:
-                  element.matches(":disabled") || Boolean(element.closest('[aria-disabled="true"]')),
+                disabled,
               };
-            })
-          )
+            });
+          })
           .catch(() => null);
         const control = matches?.length === 1 ? matches[0] : null;
-        const selected = control ? { true: true, false: false }[control.state] ?? null : null;
+        const checked = control?.state;
+        const selected = checked === "true" ? true : checked === "false" ? false : null;
         return { total, visible, visibleCheckboxes: matches?.length ?? null, control, selected };
       };
       const clearComputer = async () => {
