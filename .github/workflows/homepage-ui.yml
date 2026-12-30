@@ -192,7 +192,7 @@ jobs:
             bunx playwright install --with-deps webkit
           )
           ../harness/node_modules/.bin/playwright test --config "$FOLIO_HOME_REPORT/webkit/homepage.config.mts" \
-            --grep 'F030 searches and restores a Chinese generated index|F030 displays progress for the Chinese generated pagination index|F030 reaches the last unique result in the generated search index|F030 records the layout of a long search filter label|F030 records initialization completing after leaving Search'
+            --grep 'F030 searches and restores a Chinese generated index|F030 displays progress for the Chinese generated pagination index|F030 reaches the last unique result in the generated search index|F030 records the layout of a long search filter label|F030 records initialization completing after leaving Search|F030 records filter-only results across browser Back'
       - name: Export original homepage review details
         if: ${{ !cancelled() }}
         shell: bash
@@ -530,6 +530,7 @@ jobs:
             "chinese-progress": ["initial", "middle", "complete"],
             "filter-width": ["focused", "selected"],
             "init-departure": ["waiting", "departed", "returned"],
+            "filter-history": ["filtered", "opened", "returned"],
             pages: ["initial", "middle", "terminal", "opened", "native-return", "recovered", "returned",
               "status-initial", "status-middle", "status-final"],
           };
@@ -537,7 +538,7 @@ jobs:
             Object.entries(phases).flatMap(([feature, stages]) =>
               Object.keys(viewports).flatMap(profile =>
                 stages.map(phase => [engine, feature, profile, phase].join("/"))))));
-          const pattern = /^F030-search-(generated-(?:chinese-progress|chinese|pages)|filter-width|init-departure)-(desktop-light|desktop-dark|mobile-light|mobile-dark)-([a-z-]+)\.png$/;
+          const pattern = /^F030-search-(generated-(?:chinese-progress|chinese|pages)|filter-width|init-departure|filter-history)-(desktop-light|desktop-dark|mobile-light|mobile-dark)-([a-z-]+)\.png$/;
           const records = [];
           const found = new Set();
           for (const [browserName, directory] of engines) {
@@ -564,7 +565,7 @@ jobs:
                 const height = bytes.readUInt32BE(20);
                 const [viewportWidth, viewportHeight] = viewports[profile];
                 const fullViewport = feature === "chinese" || feature === "filter-width" ||
-                  feature === "init-departure" || phase === "native-return";
+                  feature === "init-departure" || feature === "filter-history" || phase === "native-return";
                 if (width !== viewportWidth || height < 1 || height > viewportHeight ||
                     (fullViewport && height !== viewportHeight)) {
                   throw Error("Unexpected search screenshot dimensions " + key + ": " + width + "x" + height);
@@ -575,7 +576,8 @@ jobs:
                   bytes: bytes.length, sha256: createHash("sha256").update(bytes).digest("hex"),
                 };
                 records.push(record);
-                if (feature === "init-departure" || feature === "filter-width" || feature === "chinese-progress" ||
+                if (feature === "filter-history" || feature === "init-departure" ||
+                    feature === "filter-width" || feature === "chinese-progress" ||
                     (feature === "chinese" && ["returned", "keyboard-resumed"].includes(phase)) ||
                     (feature === "pages" && ["terminal", "native-return", "recovered",
                       "status-initial", "status-middle", "status-final"].includes(phase))) {

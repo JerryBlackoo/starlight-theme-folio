@@ -2422,6 +2422,94 @@ test("F030 keeps an explicitly empty query empty on return", async ({ page }, te
   expect(returned).toEqual(opened);
 });
 
+test("F030 records filter-only results across browser Back", async ({ page }, testInfo) => {
+  test.skip(mode !== "available", "Original category results without a query");
+  await page.route("**/pagefind/pagefind.js", route =>
+    route.fulfill({
+      contentType: "text/javascript",
+      body: `
+        export function createInstance() {
+          return {
+            async init() {},
+            async filters() { return { category: { "route-history-bench": 1 } }; },
+            async search(term, options) {
+              const categories = options?.filters?.category?.any ?? [];
+              return { results: term === null && categories.includes("route-history-bench") ? [{
+                async data() {
+                  return {
+                    url: "/",
+                    meta: { title: "Bench notebook result" },
+                    excerpt: "Original category-only history fixture.",
+                  };
+                },
+              }] : [] };
+            },
+          };
+        }
+      `,
+    })
+  );
+  const root = page.locator("#folio-search-root");
+  const input = page.locator("#folio-search-input");
+  const details = page.locator(".folio-search-filter-details");
+  const summary = details.locator("summary");
+  const chip = details.locator('[data-filter-value="route-history-bench"]');
+  const links = page.locator("#folio-search-results .folio-search-result-link");
+  const capture = (phase: string) =>
+    page.screenshot({
+      path: testInfo.outputPath(
+        "F030-search-filter-history-" + testInfo.project.name + "-" + phase + ".png"
+      ),
+      animations: "disabled",
+    });
+
+  await page.goto("/");
+  await choosePalette(page, palette(testInfo));
+  await page.goto("/search/");
+  await expect(input).toHaveValue("");
+  await root.evaluate(element => {
+    element.setAttribute("data-folio-fixture-first-filter-page", "true");
+    history.replaceState({ ...history.state, filterFixtureMarker: "preserved" }, "");
+  });
+  await expect(details).toBeVisible();
+  await input.focus();
+  if (!(await details.evaluate(element => (element as HTMLDetailsElement).open))) {
+    await tabTo(page, summary);
+    await page.keyboard.press("Enter");
+  }
+  await tabTo(page, chip);
+  await page.keyboard.press("Enter");
+  await expect(chip).toHaveAttribute("aria-pressed", "true");
+  await expect(links).toHaveCount(1);
+  await expect(links.first()).toContainText("Bench notebook result");
+  await expect(page).toHaveURL(url => url.pathname === "/search/" && !url.searchParams.has("q"));
+  await capture("filtered");
+
+  await tabTo(page, links.first());
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(url => url.pathname === "/");
+  await expect(root).toHaveCount(0);
+  await capture("opened");
+
+  await page.goBack();
+  await expect(page).toHaveURL(url => url.pathname === "/search/" && !url.searchParams.has("q"));
+  await expect(root).not.toHaveAttribute("data-folio-fixture-first-filter-page", "true");
+  await expect(input).toHaveValue("");
+  await expect(chip).toHaveAttribute("aria-pressed", "false");
+  await expect(links).toHaveCount(0);
+  const marker = await page.evaluate(() => history.state?.filterFixtureMarker);
+  expect(marker).toBe("preserved");
+  await capture("returned");
+  const returned = { pressed: await chip.getAttribute("aria-pressed"), count: await links.count() };
+
+  await page.goto("/search/");
+  await expect(input).toHaveValue("");
+  await expect(chip).toHaveAttribute("aria-pressed", "false");
+  await expect(links).toHaveCount(0);
+  const receipt = { profile: testInfo.project.name, returned, freshCount: await links.count() };
+  process.stdout.write("F030_FILTER_HISTORY " + JSON.stringify(receipt) + "\n");
+});
+
 test("F030 records initialization completing after leaving Search", async ({ page }, testInfo) => {
   test.skip(mode !== "available", "Original provider fixture with pending initialization");
   await page.route("**/pagefind/pagefind.js", route =>
