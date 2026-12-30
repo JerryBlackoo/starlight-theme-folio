@@ -360,11 +360,11 @@ const categoryTree = folioConfig.categories
     status.textContent = root.dataset.searching || "Searching…";
     try {
       const inst = await getInstance(root);
-      if (token !== state.token) return;
+      if (token !== state.token || !root.isConnected) return;
       void initFilters(root, inst);
       const started = performance.now();
       const res = await inst.search(trimmed || null, filters ? { filters } : {});
-      if (token !== state.token) return;
+      if (token !== state.token || !root.isConnected) return;
 
       state.cost = Math.max(1, Math.round(performance.now() - started));
       state.results = res.results ?? [];
@@ -379,7 +379,7 @@ const categoryTree = folioConfig.categories
       empty.hidden = true;
       await renderBatch(root, token);
     } catch {
-      if (token !== state.token) return;
+      if (token !== state.token || !root.isConnected) return;
       list.innerHTML = "";
       empty.hidden = true;
       more.hidden = true;
@@ -543,11 +543,17 @@ const categoryTree = folioConfig.categories
     const panel = root.querySelector<HTMLElement>("#folio-search-filter-panel");
     const host = root.querySelector<HTMLElement>("#folio-search-filters");
     const details = root.querySelector<HTMLDetailsElement>(".folio-search-filter-details");
-    if (!panel || !host) return;
+    if (!root.isConnected || !panel || !host) return;
 
     const load = { lang: searchLanguage(root) };
     if (filterLoads.get(root)?.lang === load.lang) return;
     filterLoads.set(root, load);
+    const isCurrent = () => {
+      if (filterLoads.get(root) !== load) return false;
+      if (root.isConnected) return true;
+      filterLoads.delete(root);
+      return false;
+    };
 
     if (details && matchMedia("(max-width: 49.99rem)").matches) {
       details.open = false;
@@ -555,9 +561,9 @@ const categoryTree = folioConfig.categories
 
     try {
       const inst = await (instance ?? getInstance(root));
-      if (filterLoads.get(root) !== load) return;
+      if (!isCurrent()) return;
       const raw = await inst.filters();
-      if (filterLoads.get(root) !== load) return;
+      if (!isCurrent()) return;
       const entries = Object.entries(raw).filter(([, map]) => Object.keys(map).length > 0);
       if (entries.length === 0) {
         panel.hidden = true;
@@ -591,7 +597,7 @@ const categoryTree = folioConfig.categories
       }
       panel.hidden = host.childElementCount === 0;
     } catch {
-      if (filterLoads.get(root) !== load) return;
+      if (!isCurrent()) return;
       filterLoads.delete(root);
       panel.hidden = true;
     }

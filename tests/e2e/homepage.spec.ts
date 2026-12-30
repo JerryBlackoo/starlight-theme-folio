@@ -2508,11 +2508,7 @@ test("F030 records initialization completing after leaving Search", async ({ pag
   });
   const detached = await readCalls();
   await capture("departed");
-  expect(detached).toEqual([
-    ...initial,
-    { method: "filters", at: "home" },
-    { method: "search", at: "home", term: query },
-  ]);
+  expect(detached).toEqual(initial);
 
   await page.goBack();
   await expect(page).toHaveURL(
