@@ -524,7 +524,12 @@ const copyGuardScript = `(() => {
       )}
 
       {categoryFilterPaths.map(catPath => (
-        <span class="sr-only" data-pagefind-filter="category">
+        <span
+          class="sr-only"
+          aria-hidden="true"
+          data-pagefind-filter="category"
+          data-pagefind-ignore="index"
+        >
           {catPath}
         </span>
       ))}

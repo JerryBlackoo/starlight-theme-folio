@@ -5,6 +5,8 @@ import { readFile } from "node:fs/promises";
 
 const before = process.env.FOLIO_RENDER_STAGE === "before";
 const mathPath = "/fixtures/archive/doc-math/";
+const leafPath = "depth-fixture/level-two/level-three/level-four";
+const nestedNotePath = `/${leafPath}/deep-note/`;
 
 if (before) {
   test("@F009.before the original parent has no archive reading route", async ({
@@ -171,7 +173,7 @@ if (before) {
       .sort();
     // Exact original public fixtures, including the catalog and nested note additions.
     expect(indexedUrls).toEqual([
-      "/depth-fixture/level-two/level-three/level-four/deep-note/",
+      nestedNotePath,
       "/fixtures/catalog-archive-alpha/",
       "/fixtures/catalog-archive-beta/",
       "/fixtures/catalog-dated/",
@@ -187,6 +189,12 @@ if (before) {
     expect(indexedPayload).toContain("write a short question that distinguishes a definition");
     expect(indexedPayload).toContain("write the prerequisite in one sentence");
     expect(indexedPayload).toContain("mark the first unfamiliar step");
+    const nestedRecord = indexRecords.find(
+      entry => new URL(entry.url, "http://127.0.0.1:4173").pathname === nestedNotePath
+    );
+    expect(nestedRecord?.content).toContain("distinguishes a definition");
+    expect(nestedRecord?.content).not.toContain("depth-fixture");
+    expect(nestedRecord?.excerpt).not.toContain("depth-fixture");
     for (const excluded of [
       receipt.pin.manifestSha256,
       "0f8769a3e8e61c4680b662c01f00cd8311d08f2a0aa827438e45799fb9ee5dfd",
@@ -226,10 +234,7 @@ if (before) {
         );
       expect(urls.every(url => indexedUrls.includes(url))).toBe(true);
       if (query === "original-render-v1") {
-        expect([...urls].sort()).toEqual([
-          "/depth-fixture/level-two/level-three/level-four/deep-note/",
-          "/fixtures/reading/",
-        ]);
+        expect([...urls].sort()).toEqual([nestedNotePath, "/fixtures/reading/"]);
       }
       queryChecks.push({ query, urls });
     }
@@ -250,7 +255,6 @@ if (before) {
       await filters.locator("summary").click();
     }
     const tree = page.locator(".folio-search-cat-tree");
-    const leafPath = "depth-fixture/level-two/level-three/level-four";
     const leaf = tree.locator(`[data-filter-group="category"][data-filter-value="${leafPath}"]`);
     const opened = ["Nested samples", "Research collection", "Notes collection"];
     for (const name of opened) {
@@ -280,7 +284,10 @@ if (before) {
     await expect(page).toHaveURL(url => !url.searchParams.has("q"));
     const matches = page.locator(".folio-search-result-link");
     await expect(matches).toHaveCount(1);
-    await expect(matches.first()).toHaveAttribute("href", `/${leafPath}/deep-note/`);
+    await expect(matches.first()).toHaveAttribute("href", nestedNotePath);
+    const resultExcerpt = page.locator(".folio-search-result-excerpt");
+    await expect(resultExcerpt).toContainText("distinguishes a definition");
+    await expect(resultExcerpt).not.toContainText("depth-fixture");
     await capture(page, testInfo, "F009.render", "search-tree-selected", { fullPage: false });
 
     await leaf.press("Enter");
