@@ -479,6 +479,8 @@ jobs:
       - name: Index cross-browser search screenshots
         if: ${{ !cancelled() && matrix.mode == 'available' }}
         shell: bash
+        env:
+          FOLIO_SEARCH_EVIDENCE_JOB_STATUS: ${{ job.status }}
         run: |
           node --input-type=module <<'NODE'
           import fs from "node:fs";
@@ -487,17 +489,36 @@ jobs:
 
           const root = process.env.FOLIO_HOME_REPORT;
           const alternate = path.join(root, "webkit");
-          if (!fs.existsSync(path.join(alternate, "source.json"))) process.exit(0);
+          const requireEvidence = process.env.FOLIO_SEARCH_EVIDENCE_JOB_STATUS !== "failure";
+          const engines = [["chromium", root], ["webkit", alternate]];
+          const missingSource = engines.find(([, directory]) => !fs.existsSync(path.join(directory, "source.json")));
+          if (missingSource) {
+            if (requireEvidence) throw Error("Missing search source identity: " + missingSource[0]);
+            process.exit(0);
+          }
           const chromium = JSON.parse(fs.readFileSync(path.join(root, "source.json"), "utf8"));
           const webkit = JSON.parse(fs.readFileSync(path.join(alternate, "source.json"), "utf8"));
           if (chromium.sourceCommit !== webkit.sourceCommit || chromium.sourceTree !== webkit.sourceTree ||
               chromium.runId !== process.env.GITHUB_RUN_ID || chromium.runId !== webkit.runId ||
-              chromium.fixtureClass !== "original-public-synthetic" ||
-              chromium.fixtureClass !== webkit.fixtureClass || webkit.browserName !== "webkit") {
+              chromium.runAttempt !== process.env.GITHUB_RUN_ATTEMPT || chromium.runAttempt !== webkit.runAttempt ||
+              chromium.mode !== "available" || chromium.fixtureClass !== "original-public-synthetic" ||
+              chromium.fixtureClass !== webkit.fixtureClass || webkit.browserName !== "webkit" ||
+              !/^[a-f0-9]{64}$/.test(chromium.configSha256) ||
+              chromium.configSha256 !== webkit.chromiumConfigSha256) {
             throw Error("Unexpected engine comparison source");
           }
 
-          const engines = [["chromium", root], ["webkit", alternate]];
+          if (requireEvidence) {
+            for (const [engine, directory] of engines) {
+              const file = path.join(directory, "results.json");
+              if (!fs.existsSync(file)) throw Error("Missing search test results: " + engine);
+              const { stats } = JSON.parse(fs.readFileSync(file, "utf8"));
+              if (stats?.unexpected !== 0 || !Number.isInteger(stats.expected) || stats.expected < 1) {
+                throw Error("Search test results are not passing: " + engine);
+              }
+            }
+          }
+
           const viewports = {
             "desktop-light": [1440, 900],
             "desktop-dark": [1440, 900],
@@ -566,10 +587,7 @@ jobs:
               }
             }
           }
-          const resultFiles = [path.join(root, "results.json"), path.join(alternate, "results.json")];
-          const green = resultFiles.every(file => fs.existsSync(file)
-            && JSON.parse(fs.readFileSync(file, "utf8")).stats.unexpected === 0);
-          if (green) {
+          if (requireEvidence) {
             const missing = [...expected].filter(key => !found.has(key));
             if (missing.length) throw Error("Missing cross-browser search screenshots: " + missing.join(", "));
           }
