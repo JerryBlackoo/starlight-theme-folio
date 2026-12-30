@@ -794,102 +794,139 @@ test("F030 records an index chunk interruption and retry", async ({ page }, test
   process.stdout.write("F030_INDEX_RETRY " + JSON.stringify(receipt) + "\n");
 });
 
-test("F030 retries an interrupted filter inventory on Enter", async ({ page }, testInfo) => {
-  test.skip(mode !== "available", "Original generated keyword and filter index");
-  const query = "Copper Kite Workshop";
-  const input = page.locator("#folio-search-input");
-  const results = page.locator("#folio-search-results .folio-search-result-link");
-  const previous = page.locator('#folio-search-results [data-folio-fixture-result="before"]');
-  const status = page.locator("#folio-search-status");
-  const filterStatus = page.locator("#folio-search-filter-status");
-  const details = page.locator(".folio-search-filter-details");
-  const group = page.locator(".folio-search-filter-group").filter({
-    has: page.locator('[data-filter-group="workshop-track"]'),
+const filterRetryCases = [
+  {
+    language: "en",
+    path: "/search/",
+    query: "Copper Kite Workshop",
+    feature: "filter-retry",
+    groupName: "workshop-track",
+    values: ["Bridge", "Harbor", "Meadow"],
+    warning: "Filters unavailable. Search again to retry.",
+    summary: /^Showing 10 of 21 results \(\d+ ms\)$/,
+    filteredPaths: Array.from(
+      { length: 7 },
+      (_, index) => "/_folio-test/search-pagination/0" + (index + 1) + "/"
+    ),
+  },
+  {
+    language: "zh-CN",
+    path: "/zh-cn/search/",
+    query: "松脂摆锤",
+    feature: "chinese-filter-retry",
+    groupName: "摆锤支架",
+    values: ["铜座", "木座", "石座"],
+    warning: "筛选暂不可用。重新提交搜索即可重试。",
+    summary: /^已显示 21 条结果中的 10 条（\d+ ms）$/,
+    filteredPaths: Array.from(
+      { length: 7 },
+      (_, index) => "/zh-cn/_folio-test/search-chinese/pendulum-0" + (index + 1) + "/"
+    ),
+  },
+];
+
+for (const fixture of filterRetryCases) {
+  const title = "F030 retries an interrupted filter inventory on Enter";
+  const name = fixture.language === "en" ? title : title + " in Chinese";
+  test(name, async ({ page }, testInfo) => {
+    test.skip(mode !== "available", "Original generated keyword and filter index");
+    const { language, path, query, groupName, values } = fixture;
+    const root = page.locator("#folio-search-root");
+    const input = page.locator("#folio-search-input");
+    const results = page.locator("#folio-search-results .folio-search-result-link");
+    const previous = page.locator('#folio-search-results [data-folio-fixture-result="before"]');
+    const status = page.locator("#folio-search-status");
+    const filterStatus = page.locator("#folio-search-filter-status");
+    const details = page.locator(".folio-search-filter-details");
+    const group = page.locator(".folio-search-filter-group").filter({
+      has: page.locator(`[data-filter-group="${groupName}"]`),
+    });
+    const filters = values.map(value => group.locator(`[data-filter-value="${value}"]`));
+    const filterRequests: string[] = [];
+    const failures = new Set<string>();
+    const filterAsset = /\/pagefind\/filter\/[^/?]+\.pf_filter$/;
+    let blockFilters = true;
+    page.on("requestfailed", request => {
+      if (filterAsset.test(request.url())) failures.add(request.url());
+    });
+
+    await page.goto("/");
+    await choosePalette(page, palette(testInfo));
+    await page.route(filterAsset, async route => {
+      filterRequests.push(route.request().url());
+      if (blockFilters) await route.abort("failed");
+      else await route.continue();
+    });
+
+    const searchReady = async () => {
+      await expect(results).toHaveCount(10);
+      await expect(status).toHaveText(fixture.summary);
+      await expect(input).toHaveValue(query);
+      await expect(page).toHaveURL(
+        url => url.pathname === path && url.searchParams.get("q") === query
+      );
+    };
+    const captureFilterRetry = (phase: string) => {
+      const file = `F030-search-${fixture.feature}-${testInfo.project.name}-${phase}.png`;
+      return page.screenshot({ path: testInfo.outputPath(file), animations: "disabled" });
+    };
+    const openFilters = async () => {
+      await expect(details).toBeVisible();
+      if (!(await details.evaluate(element => (element as HTMLDetailsElement).open))) {
+        await details.locator("summary").press("Enter");
+      }
+      for (const filter of filters) await expect(filter).toBeVisible();
+    };
+
+    await page.goto(path + "?" + new URLSearchParams({ q: query }));
+    await expect(root).toHaveAttribute("data-lang", language);
+    await searchReady();
+    await page.waitForLoadState("networkidle");
+    expect(failures.size).toBeGreaterThan(0);
+    await expect(group).toHaveCount(0);
+    await expect(filterStatus).toBeVisible();
+    await expect(filterStatus).toHaveText(fixture.warning);
+    await captureFilterRetry("interrupted");
+    await results.first().evaluate(element => {
+      element.setAttribute("data-folio-fixture-result", "before");
+    });
+    await expect(previous).toHaveCount(1);
+
+    const requestsBefore = filterRequests.length;
+    blockFilters = false;
+    const recovery = page.waitForResponse(
+      response => failures.has(response.url()) && response.ok()
+    );
+    await input.press("Enter");
+    await expect(previous).toHaveCount(0);
+    const response = await recovery;
+    await searchReady();
+    await openFilters();
+    await expect(filterStatus).toBeEmpty();
+    const requestsOnEnter = filterRequests.length - requestsBefore;
+    expect(requestsOnEnter).toBeGreaterThan(0);
+    await captureFilterRetry("after-enter");
+
+    const [firstFilter] = filters;
+    await firstFilter.press("Enter");
+    await expect(results).toHaveCount(7);
+    await expect(firstFilter).toHaveAttribute("aria-pressed", "true");
+    const paths = await results.evaluateAll(links =>
+      links.map(link => new URL((link as HTMLAnchorElement).href).pathname).sort()
+    );
+    expect(paths).toEqual(fixture.filteredPaths);
+
+    const receipt = {
+      language,
+      profile: testInfo.project.name,
+      failures: [...failures].map(url => new URL(url).pathname),
+      requestsOnEnter,
+      recovery: response.status(),
+      filteredPaths: paths,
+    };
+    process.stdout.write("F030_FILTER_INDEX_RETRY " + JSON.stringify(receipt) + "\n");
   });
-  const bridge = group.locator('[data-filter-value="Bridge"]');
-  const harbor = group.locator('[data-filter-value="Harbor"]');
-  const meadow = group.locator('[data-filter-value="Meadow"]');
-  const filterRequests: string[] = [];
-  const failures = new Set<string>();
-  const filterAsset = /\/pagefind\/filter\/[^/?]+\.pf_filter$/;
-  let blockFilters = true;
-  page.on("requestfailed", request => {
-    if (filterAsset.test(request.url())) failures.add(request.url());
-  });
-
-  await page.goto("/");
-  await choosePalette(page, palette(testInfo));
-  await page.route(filterAsset, async route => {
-    filterRequests.push(route.request().url());
-    if (blockFilters) await route.abort("failed");
-    else await route.continue();
-  });
-
-  const searchReady = async () => {
-    await expect(results).toHaveCount(10);
-    await expect(status).toHaveText(/^Showing 10 of 21 results \(\d+ ms\)$/);
-    await expect(input).toHaveValue(query);
-    await expect(page).toHaveURL(url => url.searchParams.get("q") === query);
-  };
-  const captureFilterRetry = (phase: string) => {
-    const file = "F030-search-filter-retry-" + testInfo.project.name + "-" + phase + ".png";
-    return page.screenshot({ path: testInfo.outputPath(file), animations: "disabled" });
-  };
-  const openFilters = async () => {
-    await expect(details).toBeVisible();
-    if (!(await details.evaluate(element => (element as HTMLDetailsElement).open))) {
-      await details.locator("summary").press("Enter");
-    }
-    await expect(bridge).toBeVisible();
-    await expect(harbor).toBeVisible();
-    await expect(meadow).toBeVisible();
-  };
-
-  await page.goto("/search/?q=" + encodeURIComponent(query));
-  await searchReady();
-  await page.waitForLoadState("networkidle");
-  expect(failures.size).toBeGreaterThan(0);
-  await expect(group).toHaveCount(0);
-  await expect(filterStatus).toBeVisible();
-  await expect(filterStatus).toHaveText("Filters unavailable. Search again to retry.");
-  await captureFilterRetry("interrupted");
-  await results.first().evaluate(element => {
-    element.setAttribute("data-folio-fixture-result", "before");
-  });
-  await expect(previous).toHaveCount(1);
-
-  const requestsBefore = filterRequests.length;
-  blockFilters = false;
-  const recovery = page.waitForResponse(response => failures.has(response.url()) && response.ok());
-  await input.press("Enter");
-  await expect(previous).toHaveCount(0);
-  const response = await recovery;
-  await searchReady();
-  await openFilters();
-  await expect(filterStatus).toBeEmpty();
-  const requestsOnEnter = filterRequests.length - requestsBefore;
-  expect(requestsOnEnter).toBeGreaterThan(0);
-  await captureFilterRetry("after-enter");
-
-  await bridge.press("Enter");
-  await expect(results).toHaveCount(7);
-  await expect(bridge).toHaveAttribute("aria-pressed", "true");
-  const bridgePaths = await results.evaluateAll(links =>
-    links.map(link => new URL((link as HTMLAnchorElement).href).pathname).sort()
-  );
-  expect(bridgePaths).toEqual(
-    Array.from({ length: 7 }, (_, index) => "/_folio-test/search-pagination/0" + (index + 1) + "/")
-  );
-
-  const receipt = {
-    profile: testInfo.project.name,
-    failures: [...failures].map(url => new URL(url).pathname),
-    requestsOnEnter,
-    recovery: response.status(),
-    bridgePaths,
-  };
-  process.stdout.write("F030_FILTER_INDEX_RETRY " + JSON.stringify(receipt) + "\n");
-});
+}
 
 test("F030 intersects Pagefind filter groups", async ({ page }, testInfo) => {
   test.skip(mode !== "available", "Use the built pagination corpus in the available fixture");
