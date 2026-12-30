@@ -448,7 +448,7 @@ test("F030 retries a failed fragment from the generated search index", async ({
   process.stdout.write("F030_GENERATED_FRAGMENT_RETRY " + JSON.stringify(receipt) + "\n");
 });
 
-test("F030 filters the generated index by two values in one group", async ({ page }, testInfo) => {
+test("F030 combines inclusive tracks and material filters in the generated index", async ({ page }, testInfo) => {
   test.skip(mode !== "available", "Use the built pagination corpus in the available fixture");
   const query = "Copper Kite Workshop";
   const input = page.locator("#folio-search-input");
@@ -460,7 +460,9 @@ test("F030 filters the generated index by two values in one group", async ({ pag
   const bridge = group.locator('[data-filter-value="Bridge"]');
   const harbor = group.locator('[data-filter-value="Harbor"]');
   const meadow = group.locator('[data-filter-value="Meadow"]');
+  const paper = page.locator('[data-filter-group="workshop-material"][data-filter-value="Paper"]');
   const details = page.locator(".folio-search-filter-details");
+  const summary = details.locator("summary");
 
   const readPaths = () =>
     results.evaluateAll(links =>
@@ -471,8 +473,8 @@ test("F030 filters the generated index by two values in one group", async ({ pag
       const label = String(start + offset).padStart(2, "0");
       return "/_folio-test/search-pagination/" + label + "/";
     });
-  const snapshot = (phase: string) =>
-    group.screenshot({
+  const snapshot = (phase: string, target = group) =>
+    target.screenshot({
       path: testInfo.outputPath(
         "F030-search-generated-filters-" + testInfo.project.name + "-" + phase + ".png"
       ),
@@ -487,14 +489,18 @@ test("F030 filters the generated index by two values in one group", async ({ pag
   const first = await readPaths();
   await expect(bridge).toHaveCount(1);
   const collapsed = await details.evaluate(el => !(el as HTMLDetailsElement).open);
-  if (collapsed) await details.locator("summary").click();
+  await input.focus();
+  const summaryTabs = await tabTo(page, summary);
+  if (collapsed) await page.keyboard.press("Enter");
   await expect(group).toBeVisible();
+  await expect(summary).toBeFocused();
   await expect(bridge).toHaveAttribute("aria-pressed", "false");
   await expect(harbor).toHaveAttribute("aria-pressed", "false");
   await expect(meadow).toHaveAttribute("aria-pressed", "false");
   await snapshot("initial");
 
-  await bridge.press("Enter");
+  const trackTabs = await tabTo(page, bridge);
+  await page.keyboard.press("Enter");
   await expect(bridge).toHaveAttribute("aria-pressed", "true");
   await expect(results).toHaveCount(7);
   await expect(more).toBeHidden();
@@ -527,12 +533,47 @@ test("F030 filters the generated index by two values in one group", async ({ pag
   await expect(page).toHaveURL(url => url.searchParams.get("q") === query);
   const cleared = await readPaths();
   expect(cleared).toEqual(first);
-  await snapshot("cleared");
+  await expect(paper).toHaveAttribute("aria-pressed", "false");
+  await input.focus();
+  const materialTabs = await tabTo(page, paper);
+  await page.keyboard.press("Enter");
+  await expect(paper).toHaveAttribute("aria-pressed", "true");
+
+  await bridge.press("Enter");
+  await expect(results).toHaveCount(4);
+  await expect(more).toBeHidden();
+  const intersection = await readPaths();
+  expect([...intersection].sort()).toEqual(pathsFor(1, 7).filter((_, index) => index % 2 === 0));
+  await snapshot("intersection", details);
+
+  await harbor.press("Enter");
+  await expect(results).toHaveCount(7);
+  await expect(more).toBeHidden();
+  const refinedUnion = await readPaths();
+  expect([...refinedUnion].sort()).toEqual(pathsFor(1, 14).filter((_, index) => index % 2 === 0));
+  await snapshot("refined-union", details);
+
+  await bridge.press("Enter");
+  await expect(results).toHaveCount(3);
+  const harborPaper = await readPaths();
+  expect([...harborPaper].sort()).toEqual(pathsFor(8, 14).filter((_, index) => index % 2 === 1));
+  await paper.press("Enter");
+  await expect(results).toHaveCount(7);
+  expect([...(await readPaths())].sort()).toEqual(pathsFor(8, 14));
+  await harbor.press("Enter");
+  await expect(results).toHaveCount(10);
+  await expect(paper).toHaveAttribute("aria-pressed", "false");
+  await expect(harbor).toHaveAttribute("aria-pressed", "false");
+  expect(await readPaths()).toEqual(first);
+  await expect(page).toHaveURL(url => url.searchParams.get("q") === query);
+  await snapshot("cleared", details);
 
   const receipt = {
     profile: testInfo.project.name,
     mounted: [first.length, bridgeOnly.length, union.length, harborOnly.length, cleared.length],
     uniqueFiltered: new Set(union).size,
+    refined: [intersection.length, refinedUnion.length, harborPaper.length],
+    keyboardTabs: { summary: summaryTabs, track: trackTabs, material: materialTabs },
     query,
     initiallyCollapsed: collapsed,
   };
