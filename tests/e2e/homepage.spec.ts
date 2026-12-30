@@ -280,14 +280,13 @@ test("F030 records Pagefind section links beneath a result", async ({ page }, te
   };
 
   await expect(result).toHaveAttribute("href", "/fixtures/reading/");
-  await expect(duplicate).toHaveAttribute("href", "/fixtures/reading/#_top");
+  await expect(duplicate).toHaveCount(0);
+  await expect(sublinks).toHaveCount(1);
   await expect(section).toHaveAttribute("href", "/fixtures/reading/#small-table");
   await tabTo(page, result);
   await expect(result).toBeFocused();
   await captureLinks("results");
 
-  await page.keyboard.press("Tab");
-  await expect(duplicate).toBeFocused();
   await page.keyboard.press("Tab");
   await expect(section).toBeFocused();
   await captureLinks("section-focus");

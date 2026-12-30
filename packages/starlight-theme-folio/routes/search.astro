@@ -331,11 +331,20 @@ const categoryTree = folioConfig.categories
     for (const item of loaded) {
       const li = document.createElement("li");
       li.className = "folio-search-result";
-      const title = escapeHtml(item.meta?.title || item.url);
+      const title = item.meta?.title || item.url;
       const baseUrlNorm = normalizeResultUrl(item.url);
+      const topAnchor = "#_top";
 
       const subHits = (item.sub_results ?? [])
-        .filter(sub => sub.url && normalizeResultUrl(sub.url) !== baseUrlNorm)
+        .filter(sub => {
+          if (!sub.url || normalizeResultUrl(sub.url) === baseUrlNorm) return false;
+          // Pagefind also reports the page title anchor as a section hit.
+          return !(
+            sub.title === title &&
+            sub.url.endsWith(topAnchor) &&
+            normalizeResultUrl(sub.url.slice(0, -topAnchor.length)) === baseUrlNorm
+          );
+        })
         .slice(0, MAX_SUB_RESULTS);
 
       const subHtml =
@@ -358,7 +367,7 @@ const categoryTree = folioConfig.categories
       li.innerHTML =
         `<div class="folio-search-result-card">` +
         `<a class="folio-search-result-link" href="${escapeHtml(item.url)}">` +
-        `<span class="folio-search-result-title">${title}</span>` +
+        `<span class="folio-search-result-title">${escapeHtml(title)}</span>` +
         `<p class="folio-search-result-excerpt">${item.excerpt}</p>` +
         `</a>` +
         subHtml +
