@@ -7,9 +7,11 @@ const root = "public/_folio-test";
 await mkdir(root, { recursive: true });
 const corpus = join(root, "search-pagination");
 await mkdir(corpus);
+const tracks = ["Bridge", "Harbor", "Meadow"];
 
 for (let number = 1; number <= 21; number++) {
   const label = String(number).padStart(2, "0");
+  const track = tracks[Math.floor((number - 1) / 7)];
   const directory = join(corpus, label);
   await mkdir(directory);
   const title = `Copper Kite Workshop note ${label}`;
@@ -17,6 +19,7 @@ for (let number = 1; number <= 21; number++) {
 <html lang="en">
   <head>
     <meta charset="utf-8">
+    <meta data-pagefind-filter="workshop-track[content]" content="${track}">
     <title>${title}</title>
   </head>
   <body>

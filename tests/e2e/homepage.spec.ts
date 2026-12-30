@@ -448,6 +448,97 @@ test("F030 retries a failed fragment from the generated search index", async ({
   process.stdout.write("F030_GENERATED_FRAGMENT_RETRY " + JSON.stringify(receipt) + "\n");
 });
 
+test("F030 filters the generated index by two values in one group", async ({ page }, testInfo) => {
+  test.skip(mode !== "available", "Use the built pagination corpus in the available fixture");
+  const query = "Copper Kite Workshop";
+  const input = page.locator("#folio-search-input");
+  const results = page.locator("#folio-search-results .folio-search-result-link");
+  const more = page.locator("#folio-search-more");
+  const group = page.locator(".folio-search-filter-group").filter({
+    has: page.locator('[data-filter-group="workshop-track"]'),
+  });
+  const bridge = group.locator('[data-filter-value="Bridge"]');
+  const harbor = group.locator('[data-filter-value="Harbor"]');
+  const meadow = group.locator('[data-filter-value="Meadow"]');
+  const details = page.locator(".folio-search-filter-details");
+
+  const readPaths = () =>
+    results.evaluateAll(links =>
+      links.map(link => new URL((link as HTMLAnchorElement).href).pathname)
+    );
+  const pathsFor = (start: number, end: number) =>
+    Array.from({ length: end - start + 1 }, (_, offset) => {
+      const label = String(start + offset).padStart(2, "0");
+      return "/_folio-test/search-pagination/" + label + "/";
+    });
+  const snapshot = (phase: string) =>
+    group.screenshot({
+      path: testInfo.outputPath(
+        "F030-search-generated-filters-" + testInfo.project.name + "-" + phase + ".png"
+      ),
+      animations: "disabled",
+    });
+
+  await page.goto("/");
+  await choosePalette(page, palette(testInfo));
+  await page.goto("/search/?q=" + encodeURIComponent(query));
+  await expect(input).toHaveValue(query);
+  await expect(results).toHaveCount(10);
+  const first = await readPaths();
+  await expect(bridge).toHaveCount(1);
+  const collapsed = await details.evaluate(el => !(el as HTMLDetailsElement).open);
+  if (collapsed) await details.locator("summary").click();
+  await expect(group).toBeVisible();
+  await expect(bridge).toHaveAttribute("aria-pressed", "false");
+  await expect(harbor).toHaveAttribute("aria-pressed", "false");
+  await expect(meadow).toHaveAttribute("aria-pressed", "false");
+  await snapshot("initial");
+
+  await bridge.press("Enter");
+  await expect(bridge).toHaveAttribute("aria-pressed", "true");
+  await expect(results).toHaveCount(7);
+  await expect(more).toBeHidden();
+  const bridgeOnly = await readPaths();
+  expect([...bridgeOnly].sort()).toEqual(pathsFor(1, 7));
+  await snapshot("single");
+
+  await harbor.press("Enter");
+  await expect(bridge).toHaveAttribute("aria-pressed", "true");
+  await expect(harbor).toHaveAttribute("aria-pressed", "true");
+  await expect(meadow).toHaveAttribute("aria-pressed", "false");
+  await expect(results).toHaveCount(10);
+  await expect(more).toBeVisible();
+  await more.press("Enter");
+  await expect(results).toHaveCount(14);
+  await expect(more).toBeHidden();
+  const union = await readPaths();
+  expect([...union].sort()).toEqual(pathsFor(1, 14));
+  await snapshot("union");
+
+  await bridge.press("Enter");
+  await expect(results).toHaveCount(7);
+  const harborOnly = await readPaths();
+  expect([...harborOnly].sort()).toEqual(pathsFor(8, 14));
+  await harbor.press("Enter");
+  await expect(results).toHaveCount(10);
+  await expect(bridge).toHaveAttribute("aria-pressed", "false");
+  await expect(harbor).toHaveAttribute("aria-pressed", "false");
+  await expect(input).toHaveValue(query);
+  await expect(page).toHaveURL(url => url.searchParams.get("q") === query);
+  const cleared = await readPaths();
+  expect(cleared).toEqual(first);
+  await snapshot("cleared");
+
+  const receipt = {
+    profile: testInfo.project.name,
+    mounted: [first.length, bridgeOnly.length, union.length, harborOnly.length, cleared.length],
+    uniqueFiltered: new Set(union).size,
+    query,
+    initiallyCollapsed: collapsed,
+  };
+  process.stdout.write("F030_GENERATED_FILTERS " + JSON.stringify(receipt) + "\n");
+});
+
 test("F030 appends each delayed search result once", async ({ page }, testInfo) => {
   test.skip(mode !== "available", "One original archive fixture with a delayed search index");
   let finishBatch = () => {};
