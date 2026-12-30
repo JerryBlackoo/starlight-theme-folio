@@ -1745,8 +1745,11 @@ async function observePublicSearchCategoryTree(page, frames) {
   const receipt = { initial, searched, queryPresent, targetObserved, opened: [] };
   if (!queryPresent || !targetObserved) return { status: "query_not_observed", ...receipt };
 
-  const math = chips.and(main.getByRole("button", { name: /^考研数学(?:\s*\d+)?$/u }));
-  if ((await math.filter({ visible: true }).count()) === 0) {
+  const mathName = /^考研数学(?:\s*\d+)?$/u;
+  const mathButton = chips.and(main.getByRole("button", { name: mathName }));
+  const mathCheckbox = main.getByRole("checkbox", { name: mathName });
+  const math = mathButton.or(mathCheckbox).filter({ visible: true });
+  if ((await math.count()) === 0) {
     const parents = [
       ["filters", /^(分类|筛选|分类筛选|Filters|Categories)$/u],
       ["exam", /^(?:(?:展开|收起)\s*)?硕士研究生招生考试(?:\s*\d+)?$/u],
@@ -1768,13 +1771,45 @@ async function observePublicSearchCategoryTree(page, frames) {
     }
   }
   receipt.expanded = await signal();
+  receipt.mathControl = await main
+    .getByText(mathName)
+    .filter({ visible: true })
+    .evaluateAll(labels =>
+      labels.slice(0, 8).map(label => {
+        const nativeLabel = label.closest("label");
+        const disclosure = label.closest("summary");
+        const button = label.closest('button, [role="button"]');
+        const row = label.closest('li, [role="treeitem"]');
+        const input = nativeLabel?.control;
+        return {
+          labelIsDisclosure: Boolean(disclosure),
+          labelIsButton: Boolean(button),
+          labelIsLink: Boolean(label.closest("a[href]")),
+          hasTreeAncestor: Boolean(row),
+          nativeLabelForCheckbox: input?.tagName === "INPUT" && input.type === "checkbox",
+          ancestorHasCheckbox: Boolean(
+            row?.querySelector('input[type="checkbox"], [role="checkbox"]')
+          ),
+          ancestorHasSelectButton: Boolean(row?.querySelector('button[aria-pressed]')),
+        };
+      })
+    );
   frames.push(await capture(page, "search_category_expanded"));
-  const visibleMath = math.filter({ visible: true });
-  if ((await visibleMath.count()) !== 1) return { status: "math_control_not_observed", ...receipt };
-  const selection = await visibleMath.getAttribute("aria-pressed");
-  if (selection !== "false") return { status: "unexpected_selection_state", ...receipt };
-  await visibleMath.press("Enter");
-  await expect(visibleMath).toHaveAttribute("aria-pressed", "true");
+  if ((await math.count()) !== 1) return { status: "math_control_not_observed", ...receipt };
+  const checkbox = (await mathCheckbox.filter({ visible: true }).count()) === 1;
+  const selection = () =>
+    math.evaluate((element, isCheckbox) => {
+      if (!isCheckbox) return element.getAttribute("aria-pressed");
+      if (element instanceof HTMLInputElement && element.type === "checkbox") {
+        return String(element.checked);
+      }
+      return element.getAttribute("aria-checked");
+    }, checkbox);
+  if ((await selection()) !== "false") return { status: "unexpected_selection_state", ...receipt };
+  const key = checkbox ? "Space" : "Enter";
+  receipt.selectionControl = checkbox ? "checkbox" : "pressed_button";
+  await math.press(key);
+  await expect.poll(selection).toBe("true");
   await expect(page).toHaveURL(
     url => url.origin === home.origin && searchPagePaths.includes(url.pathname)
   );
@@ -1786,8 +1821,8 @@ async function observePublicSearchCategoryTree(page, frames) {
   frames.push(await capture(page, "search_category_selected"));
   const visibleWithSelection = await result.isVisible();
 
-  await visibleMath.press("Enter");
-  await expect(visibleMath).toHaveAttribute("aria-pressed", "false");
+  await math.press(key);
+  await expect.poll(selection).toBe("false");
   await waitForTarget();
   frames.push(await capture(page, "search_category_deselected"));
   return {
