@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
-import { chromium } from "@playwright/test";
+import { chromium, expect } from "@playwright/test";
 import { measureSearchRetryLayout } from "./search-retry-layout.mjs";
 
 const index = new URL("https://bu.cnies.org/tags/");
@@ -1686,56 +1686,103 @@ async function observePublicExplicitBlankSearch(page, frames) {
     const [value, resultVisible] = await Promise.all([input.inputValue(), result.isVisible()]);
     return { query: readQuery(), input: queryState(value), resultVisible };
   };
-  const locate = async match => {
-    const targets = await links.evaluateAll(elements =>
-      elements.map(element => ({ href: element.href, attribute: element.getAttribute("href") }))
-    );
-    const matches = targets.filter(target => match(new URL(target.href)));
-    if (matches.length !== 1) return null;
-    const target = links.and(page.locator(`a[href=${JSON.stringify(matches[0].attribute)}]`));
-    return (await target.count()) === 1 ? target : null;
+  let step = "open_seed_search";
+  let opened;
+  let headerQuery;
+  let returned;
+  const linkCounts = {};
+  const getUniqueLink = async (match, phase) => {
+    let target;
+    await expect
+      .poll(
+        async () => {
+          const candidates = await links.evaluateAll(elements =>
+            elements.map(element => ({
+              href: element.href,
+              attribute: element.getAttribute("href"),
+            }))
+          );
+          const matches = candidates.filter(candidate => match(new URL(candidate.href)));
+          linkCounts[phase] = { visible: candidates.length, eligible: matches.length };
+          if (matches.length !== 1) return 0;
+          const selector = `a[href=${JSON.stringify(matches[0].attribute)}]`;
+          target = links.and(page.locator(selector));
+          return target.count();
+        },
+        { timeout: 5000 }
+      )
+      .toBe(1);
+    return target;
   };
+  const isHomeSearchLink = url =>
+    searchRoute(url) &&
+    !url.hash &&
+    (!url.search ||
+      (url.searchParams.size === 1 && allowedSearchQueries.has(url.searchParams.get("q"))));
 
-  const seeded = await page.goto(search.href, { waitUntil: "domcontentloaded" });
-  if (!seeded?.ok()) return { status: "incomplete", step: "open_search" };
-  await input.fill(searchHistoryQuery);
-  await input.press("Enter");
-  await page.waitForURL(
-    url => searchRoute(url) && url.searchParams.get("q") === searchHistoryQuery
-  );
-  await result.waitFor();
+  try {
+    const seeded = await page.goto(search.href, { waitUntil: "domcontentloaded" });
+    if (!seeded?.ok()) return { status: "incomplete", step };
+    step = "submit_seed_query";
+    await input.fill(searchHistoryQuery);
+    await input.press("Enter");
+    await page.waitForURL(
+      url => searchRoute(url) && url.searchParams.get("q") === searchHistoryQuery
+    );
+    step = "wait_for_seed_result";
+    await result.waitFor();
 
-  const blankUrl = new URL(search);
-  blankUrl.searchParams.set("q", "");
-  const opening = await page.goto(blankUrl.href, { waitUntil: "domcontentloaded" });
-  if (!opening?.ok() || !searchRoute(new URL(page.url()))) {
-    return { status: "incomplete", step: "open_explicit_blank" };
+    step = "open_explicit_blank";
+    const blankUrl = new URL(search);
+    blankUrl.searchParams.set("q", "");
+    const opening = await page.goto(blankUrl.href, { waitUntil: "domcontentloaded" });
+    if (!opening?.ok() || !searchRoute(new URL(page.url()))) {
+      return { status: "incomplete", step };
+    }
+    opened = await inspect();
+    step = "capture_explicit_blank";
+    frames.push(await capture(page, "search_explicit_blank_opened"));
+
+    step = "identify_home_link";
+    const homeLink = await getUniqueLink(url => url.href === home.href, "home");
+    step = "click_home_link";
+    await homeLink.click();
+    step = "wait_for_home_route";
+    await page.waitForURL(home.href, { waitUntil: "domcontentloaded" });
+    step = "wait_for_home_view";
+    // The URL can change before the Search view is replaced.
+    await input.waitFor({ state: "hidden" });
+    await page.locator("main").getByRole("heading", { level: 1 }).first().waitFor();
+    step = "identify_search_link";
+    await getUniqueLink(isHomeSearchLink, "searchBeforeCapture");
+    step = "capture_home";
+    frames.push(await capture(page, "search_explicit_blank_home"));
+
+    // Rebind the exact href after capture in case hydration updated the link.
+    step = "identify_search_link_after_capture";
+    const header = await getUniqueLink(isHomeSearchLink, "searchAfterCapture");
+    const href = await header.evaluate(element => element.href);
+    headerQuery = queryState(new URL(href).searchParams.get("q"));
+    step = "click_search_link";
+    await header.click();
+    step = "wait_for_return_route";
+    await page.waitForURL(searchRoute, { waitUntil: "domcontentloaded" });
+    step = "inspect_return";
+    returned = await inspect();
+    step = "capture_return";
+    frames.push(await capture(page, "search_explicit_blank_returned"));
+    return { status: "observed", opened, headerQuery, returned, linkCounts };
+  } catch (error) {
+    return {
+      status: "incomplete",
+      step,
+      error: error.name,
+      opened,
+      headerQuery,
+      returned,
+      linkCounts,
+    };
   }
-  const opened = await inspect();
-  frames.push(await capture(page, "search_explicit_blank_opened"));
-
-  const homeLink = await locate(url => url.href === home.href);
-  if (!homeLink) return { status: "incomplete", step: "identify_home_link", opened };
-  await homeLink.click();
-  await page.waitForURL(home.href, { waitUntil: "domcontentloaded" });
-  await page.locator("main").getByRole("heading", { level: 1 }).first().waitFor();
-  const header = await locate(
-    url =>
-      searchRoute(url) &&
-      !url.hash &&
-      (!url.search ||
-        (url.searchParams.size === 1 && allowedSearchQueries.has(url.searchParams.get("q"))))
-  );
-  if (!header) return { status: "incomplete", step: "identify_search_link", opened };
-  const href = await header.evaluate(element => element.href);
-  const headerQuery = queryState(new URL(href).searchParams.get("q"));
-  frames.push(await capture(page, "search_explicit_blank_home"));
-
-  await header.click();
-  await page.waitForURL(searchRoute, { waitUntil: "domcontentloaded" });
-  const returned = await inspect();
-  frames.push(await capture(page, "search_explicit_blank_returned"));
-  return { status: "observed", opened, headerQuery, returned };
 }
 
 async function observePublicBlankSearchNavigation(page, input, target, frames) {
@@ -3530,8 +3577,10 @@ process.stdout.write(label + JSON.stringify(evidence) + "\n");
 
 if (searchBlankEntry) {
   for (const observation of evidence) {
-    const { dimensions, requestedTheme, status, step, opened, headerQuery, returned } = observation;
-    const receipt = { dimensions, requestedTheme, status, step, opened, headerQuery, returned };
+    const { dimensions, requestedTheme, status, step, error } = observation;
+    const { opened, headerQuery, returned, linkCounts } = observation;
+    const signals = { status, step, error, opened, headerQuery, returned, linkCounts };
+    const receipt = { dimensions, requestedTheme, ...signals };
     process.stdout.write(`FOLIO_PUBLIC_SEARCH_BLANK_ENTRY ${JSON.stringify(receipt)}\n`);
   }
 }
