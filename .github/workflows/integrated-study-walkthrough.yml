@@ -310,6 +310,8 @@ jobs:
             const keyboardPagination = searchPagination && reference.searchPaginationActivation === "keyboard";
             const terminalPagination = keyboardPagination && reference.searchPaginationBoundary === "terminal";
             const categoryPagination = searchPagination && reference.searchPaginationQuery !== undefined;
+            const appendedViewportMode = categoryPagination &&
+              reference.searchPaginationViewport === "first_appended_link";
             const phases = new Map(searchPagination ? [
               ["search_shortcut_home", "/"],
               [terminalPagination ? "search_pagination_final_before" : "search_pagination_before", "/search/"],
@@ -346,11 +348,14 @@ jobs:
                 throw Error("Unexpected reference Home profile");
               }
               const boundedPagination = categoryPagination && terminalPagination && item.status === "bounded";
-              const framePhases = boundedPagination ? new Map([
+              const framePhases = new Map(boundedPagination ? [
                 ["search_shortcut_home", "/"],
                 ["search_pagination_bounded_before", "/search/"],
                 ["search_pagination_bounded_after", "/search/"],
-              ]) : phases;
+              ] : phases);
+              if (appendedViewportMode) {
+                framePhases.set("search_pagination_appended_viewport", "/search/");
+              }
               const seen = new Set();
               for (const frame of item.frames ?? []) {
                 const expectedRoute = frame.phase === "home_category_open" && item.categoryTarget === "home_anchor"
@@ -426,8 +431,17 @@ jobs:
                   (reference.searchPaginationEntry === undefined ||
                     terminalPagination && reference.searchPaginationEntry === "direct_query" &&
                     item.entryMethod === reference.searchPaginationEntry);
+              const afterKey = item.appendedViewport?.afterKey;
+              const afterScroll = item.appendedViewport?.afterScroll;
+              const appendedViewportVerified = !appendedViewportMode ||
+                reference.searchPaginationEntry === "direct_query" &&
+                  afterKey?.matched === true && typeof afterKey.inViewport === "boolean" &&
+                  typeof afterKey.exposed === "boolean" && (!afterKey.exposed || afterKey.inViewport) &&
+                  afterScroll?.matched === true && afterScroll.inViewport === true &&
+                  afterScroll.exposed === true;
               const interactionVerified = searchPagination
-                ? paginationVerified && paginationKeyboardVerified && paginationQueryVerified && categoryTerminalTrace
+                ? paginationVerified && paginationKeyboardVerified && paginationQueryVerified &&
+                  categoryTerminalTrace && appendedViewportVerified
                 : searchShortcut ? shortcutVerified : categoryCards
                 ? counts(item.before) && counts(item.after) && item.response === true && keyboardVerified
                 : updatesJump ? jumpVerified

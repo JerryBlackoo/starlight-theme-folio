@@ -3228,6 +3228,44 @@ async function observeHomeNavigation(browser, dimensions, requestedTheme) {
                 continue;
               }
               frames.push(beforeFrame, afterFrame);
+              let appendedViewport;
+              if (searchCategoryPaginationDirect) {
+                const measureLink = scroll =>
+                  terminalResults.evaluateAll(
+                    (links, { resultPath, scroll }) => {
+                      const link = links.find(anchor => {
+                        const url = new URL(anchor.href);
+                        return url.origin === location.origin && url.pathname === resultPath;
+                      });
+                      if (!link) return { matched: false, inViewport: false, exposed: false };
+                      if (scroll) {
+                        link.scrollIntoView({
+                          block: "center",
+                          inline: "nearest",
+                          behavior: "instant",
+                        });
+                      }
+                      const rect = link.getBoundingClientRect();
+                      const left = Math.max(rect.left, 0);
+                      const right = Math.min(rect.right, innerWidth);
+                      const top = Math.max(rect.top, 0);
+                      const bottom = Math.min(rect.bottom, innerHeight);
+                      const inViewport = left < right && top < bottom;
+                      const hit = inViewport
+                        ? document.elementFromPoint((left + right) / 2, (top + bottom) / 2)
+                        : null;
+                      return { matched: true, inViewport, exposed: link.contains(hit) };
+                    },
+                    { resultPath: firstNewPath, scroll }
+                  );
+
+                const afterKey = await measureLink(false);
+                await measureLink(true);
+                const detail = await capture(page, "search_pagination_appended_viewport");
+                const afterScroll = await measureLink(false);
+                appendedViewport = { afterKey, afterScroll };
+                frames.push(detail);
+              }
               return {
                 status: bounded ? "bounded" : "observed",
                 dimensions,
@@ -3248,7 +3286,9 @@ async function observeHomeNavigation(browser, dimensions, requestedTheme) {
                 ...(searchCategoryPaginationFinal
                   ? { query, beforeMatchesQuery, afterMatchesQuery, steps }
                   : {}),
-                ...(searchCategoryPaginationDirect ? { entryMethod: "direct_query" } : {}),
+                ...(searchCategoryPaginationDirect
+                  ? { entryMethod: "direct_query", appendedViewport }
+                  : {}),
                 frames,
                 documentReceipts,
               };
@@ -4154,7 +4194,12 @@ await writeFile(
             searchPaginationActivation: searchPaginationKeyboard ? "keyboard" : "pointer",
             searchPaginationBoundary: searchPaginationFinal ? "terminal" : "one_page",
             ...(searchCategoryPagination ? { searchPaginationQuery: categorySearchQuery } : {}),
-            ...(searchCategoryPaginationDirect ? { searchPaginationEntry: "direct_query" } : {}),
+            ...(searchCategoryPaginationDirect
+              ? {
+                  searchPaginationEntry: "direct_query",
+                  searchPaginationViewport: "first_appended_link",
+                }
+              : {}),
           }
         : {}),
       probeSha256: sourceHash,
