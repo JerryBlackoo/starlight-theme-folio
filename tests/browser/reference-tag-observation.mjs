@@ -1869,34 +1869,49 @@ async function observePublicSearchCategoryTree(page, frames) {
       });
     };
     if ((await computerState()) === "false") {
-      await computer.press("Space");
-      await expect.poll(computerState).toBe("true");
-      await expect.poll(selection).toBe("false");
-      const computerOnly = await observeResultState();
-      frames.push(await capture(page, "search_category_computer_only"));
+      let step = "activate_computer";
+      try {
+        await computer.press("Space");
+        step = "confirm_computer_only";
+        await expect.poll(computerState).toBe("true");
+        await expect.poll(selection).toBe("false");
+        dual.computerOnly = await observeResultState();
+        frames.push(await capture(page, "search_category_computer_only"));
 
-      await math.press(key);
-      await expect.poll(selection).toBe("true");
-      await expect.poll(computerState).toBe("true");
-      const both = await observeResultState();
-      frames.push(await capture(page, "search_category_both"));
+        step = "activate_math";
+        await math.press(key);
+        step = "confirm_both";
+        await expect.poll(selection).toBe("true");
+        await expect.poll(computerState).toBe("true");
+        dual.both = await observeResultState();
+        frames.push(await capture(page, "search_category_both"));
 
-      await computer.press("Space");
-      await expect.poll(computerState).toBe("false");
-      await expect.poll(selection).toBe("true");
-      const mathOnly = await observeResultState();
+        step = "deselect_computer";
+        await computer.press("Space");
+        step = "confirm_math_only";
+        await expect.poll(computerState).toBe("false");
+        await expect.poll(selection).toBe("true");
+        dual.mathOnly = await observeResultState();
 
-      await math.press(key);
-      await expect.poll(selection).toBe("false");
-      const restored = await observeResultState(true);
-      frames.push(await capture(page, "search_category_both_cleared"));
-      Object.assign(dual, {
-        status: "two_checkboxes_toggled",
-        computerOnly,
-        both,
-        mathOnly,
-        restored,
-      });
+        step = "clear_both";
+        await math.press(key);
+        await expect.poll(selection).toBe("false");
+        dual.restored = await observeResultState(true);
+        frames.push(await capture(page, "search_category_both_cleared"));
+        dual.status = "two_checkboxes_toggled";
+      } catch (error) {
+        dual.status = "two_checkboxes_incomplete";
+        dual.step = step;
+        dual.error = error.name;
+        const checked = async read => {
+          const state = await read().catch(() => null);
+          return state === "true" ? true : state === "false" ? false : null;
+        };
+        dual.controlState = {
+          math: await checked(selection),
+          computer: await checked(computerState),
+        };
+      }
     }
   }
   return {
