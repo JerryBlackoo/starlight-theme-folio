@@ -313,6 +313,8 @@ const categoryTree = folioConfig.categories
   }
 
   async function runSearch(root: HTMLElement, term: string): Promise<void> {
+    // A queued edit can outlive its Search page during an Astro navigation.
+    if (!root.isConnected) return;
     const status = root.querySelector<HTMLElement>("#folio-search-status");
     const list = root.querySelector<HTMLOListElement>("#folio-search-results");
     const empty = root.querySelector<HTMLElement>("#folio-search-empty");

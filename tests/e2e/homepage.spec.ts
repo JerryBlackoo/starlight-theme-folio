@@ -1449,7 +1449,7 @@ test("F030 leaves pending search edits on Search", async ({ page }, testInfo) =>
   const receipt = { profile: testInfo.project.name, before, landed, returned };
   process.stdout.write(`F030_SEARCH_DEPARTURE ${JSON.stringify(receipt)}\n`);
   expect(returned).toEqual(before);
-  expect(landed).toEqual({ query: edit, saved: "/?q=unsubmitted+fixture+edit" });
+  expect(landed).toEqual({ query: null, saved: before.saved });
 });
 
 test("F030 keeps browser history state when a query changes", async ({ page }, testInfo) => {
