@@ -35,6 +35,7 @@ const homeNavigation = process.argv[2] === "home-navigation";
 const searchShortcut = process.argv[2] === "search-shortcut";
 const searchHistory = process.argv[2] === "search-history";
 const searchDeparture = process.argv[2] === "search-departure";
+const searchBlankEntry = process.argv[2] === "search-blank-entry";
 const searchHistoryQuery = "线性代数";
 const searchDepartureDraft = "红黑树";
 const searchIme = process.argv[2] === "search-ime";
@@ -48,6 +49,7 @@ const searchOrder = process.argv[2] === "search-order";
 const searchOrderQueries = ["红黑树", searchHistoryQuery];
 const allowedSearchQueries = new Set([
   ...(searchHistory || searchDeparture || searchIme ? [searchHistoryQuery] : []),
+  ...(searchBlankEntry ? [searchHistoryQuery, ""] : []),
   ...(searchDeparture ? [searchDepartureDraft] : []),
   ...(searchIme ? [searchImeDraft] : []),
   ...(searchOrder ? searchOrderQueries : []),
@@ -62,6 +64,7 @@ const observeSearch =
   searchPagination ||
   searchHistory ||
   searchDeparture ||
+  searchBlankEntry ||
   searchIme ||
   searchOrder ||
   searchRetry;
@@ -1656,6 +1659,85 @@ async function observePublicSearchDeparture(page, input, target, frames) {
   };
 }
 
+async function observePublicExplicitBlankSearch(page, frames) {
+  const searchRoute = url => url.origin === home.origin && searchPagePaths.includes(url.pathname);
+  const search = new URL("/search/", home);
+  const input = page.locator(`main :is(${publicSearchInput})`).filter({ visible: true });
+  const resultHrefs = [article.pathname, articleAlias.pathname, ...allowedArticles];
+  const result = page
+    .locator(resultHrefs.map(href => `main a[href="${href}"]`).join(", "))
+    .filter({ visible: true })
+    .first();
+  const links = page
+    .locator('header a[href]:not([download]):is(:not([target]), [target="_self"])')
+    .filter({ visible: true });
+  const queryState = value => {
+    if (value === null) return "absent";
+    if (value === "") return "empty";
+    return value === searchHistoryQuery ? "seed" : "other";
+  };
+  const inspect = async () => {
+    const query = queryState(new URL(page.url()).searchParams.get("q"));
+    const inputState = queryState(await input.inputValue());
+    if (query === "seed" || inputState === "seed") {
+      await result.waitFor({ timeout: 5000 }).catch(error => {
+        if (error.name !== "TimeoutError") throw error;
+      });
+    }
+    return { query, input: inputState, resultVisible: await result.isVisible() };
+  };
+  const locate = async match => {
+    const targets = await links.evaluateAll(elements =>
+      elements.map(element => ({ href: element.href, attribute: element.getAttribute("href") }))
+    );
+    const matches = targets.filter(target => match(new URL(target.href)));
+    if (matches.length !== 1) return null;
+    const target = links.and(page.locator(`a[href=${JSON.stringify(matches[0].attribute)}]`));
+    return (await target.count()) === 1 ? target : null;
+  };
+
+  const seeded = await page.goto(search.href, { waitUntil: "domcontentloaded" });
+  if (!seeded?.ok()) return { status: "incomplete", step: "open_search" };
+  await input.fill(searchHistoryQuery);
+  await input.press("Enter");
+  await page.waitForURL(
+    url => searchRoute(url) && url.searchParams.get("q") === searchHistoryQuery
+  );
+  await result.waitFor();
+
+  const blankUrl = new URL(search);
+  blankUrl.searchParams.set("q", "");
+  const opening = await page.goto(blankUrl.href, { waitUntil: "domcontentloaded" });
+  if (!opening?.ok() || !searchRoute(new URL(page.url()))) {
+    return { status: "incomplete", step: "open_explicit_blank" };
+  }
+  const opened = await inspect();
+  frames.push(await capture(page, "search_explicit_blank_opened"));
+
+  const homeLink = await locate(url => url.href === home.href);
+  if (!homeLink) return { status: "incomplete", step: "identify_home_link", opened };
+  await homeLink.click();
+  await page.waitForURL(home.href, { waitUntil: "domcontentloaded" });
+  await page.locator("main").getByRole("heading", { level: 1 }).first().waitFor();
+  const header = await locate(
+    url =>
+      searchRoute(url) &&
+      !url.hash &&
+      (!url.search ||
+        (url.searchParams.size === 1 && allowedSearchQueries.has(url.searchParams.get("q"))))
+  );
+  if (!header) return { status: "incomplete", step: "identify_search_link", opened };
+  const href = await header.evaluate(element => element.href);
+  const headerQuery = queryState(new URL(href).searchParams.get("q"));
+  frames.push(await capture(page, "search_explicit_blank_home"));
+
+  await header.click();
+  await page.waitForURL(searchRoute, { waitUntil: "domcontentloaded" });
+  const returned = await inspect();
+  frames.push(await capture(page, "search_explicit_blank_returned"));
+  return { status: "observed", opened, headerQuery, returned };
+}
+
 async function observePublicBlankSearchNavigation(page, input, target, frames) {
   const allowed = url => url.origin === home.origin && searchPagePaths.includes(url.pathname);
   const paths = searchPagePaths.flatMap(pathname => [pathname, new URL(pathname, home).href]);
@@ -2140,6 +2222,12 @@ async function observeHomeNavigation(browser, dimensions, requestedTheme) {
     if (searchIme) {
       step = "observe_public_search_composition";
       const receipt = await observePublicSearchIme(page, frames);
+      return { ...receipt, dimensions, requestedTheme, frames, documentReceipts };
+    }
+
+    if (searchBlankEntry) {
+      step = "observe_explicit_blank_search_entry";
+      const receipt = await observePublicExplicitBlankSearch(page, frames);
       return { ...receipt, dimensions, requestedTheme, frames, documentReceipts };
     }
 
@@ -3385,6 +3473,7 @@ const surfaces = [
   { enabled: observePosts, name: "posts", source: posts },
   { enabled: searchHistory, name: "search-history", source: home },
   { enabled: searchDeparture, name: "search-departure", source: home },
+  { enabled: searchBlankEntry, name: "search-blank-entry", source: home },
   { enabled: searchIme, name: "search-ime", source: home },
   { enabled: searchOrder, name: "search-order", source: home },
   { enabled: searchRetry, name: "search-retry", source: home },
@@ -3438,3 +3527,11 @@ await writeFile(
 );
 const label = `Reference ${surface} observation: `;
 process.stdout.write(label + JSON.stringify(evidence) + "\n");
+
+if (searchBlankEntry) {
+  for (const observation of evidence) {
+    const { dimensions, requestedTheme, status, step, opened, headerQuery, returned } = observation;
+    const receipt = { dimensions, requestedTheme, status, step, opened, headerQuery, returned };
+    process.stdout.write(`FOLIO_PUBLIC_SEARCH_BLANK_ENTRY ${JSON.stringify(receipt)}\n`);
+  }
+}
