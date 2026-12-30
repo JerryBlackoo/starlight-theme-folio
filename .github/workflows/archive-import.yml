@@ -181,7 +181,8 @@ jobs:
           const out = path.join(process.env.FOLIO_RENDER_REPORT, "after");
           const source = JSON.parse(fs.readFileSync(path.join(out, "source.json"), "utf8"));
           const tests = path.join(out, "tests");
-          const phases = ["search-excluded", "search-tree-expanded", "search-tree-selected"];
+          const phases = ["search-excluded", "search-tree-expanded", "search-tree-selected",
+            "search-category-union", "search-category-retained"];
           const projects = ["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"];
           const expected = new Set(phases.flatMap(phase => projects.map(project => phase + "/" + project)));
           for (const directory of fs.readdirSync(tests, { withFileTypes: true })) {
@@ -210,7 +211,8 @@ jobs:
               }
               const encoded = bytes.toString("base64");
               const chunks = encoded.match(/.{1,16000}/g);
-              const tag = phase === "search-excluded" ? "FOLIO_SEARCH_INDEX" : "FOLIO_SEARCH_TREE";
+              const tag = phase === "search-excluded" ? "FOLIO_SEARCH_INDEX"
+                : phase.startsWith("search-tree-") ? "FOLIO_SEARCH_TREE" : "FOLIO_SEARCH_UNION";
               console.log(tag + "_FRAME " + JSON.stringify({ project: receipt.project, phase,
                 theme: receipt.theme, url: receipt.url, sourceCommit: source.sourceCommit,
                 sourceTree: source.sourceTree, width, height, sha256, bytes: bytes.length, parts: chunks.length }));

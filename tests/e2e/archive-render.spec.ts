@@ -290,14 +290,44 @@ if (before) {
     await expect(resultExcerpt).not.toContainText("depth-fixture");
     await capture(page, testInfo, "F009.render", "search-tree-selected", { fullPage: false });
 
+    const samplesToggle = tree.getByRole("button", { name: "Synthetic samples", exact: true });
+    const reading = tree.locator(
+      '[data-filter-group="category"][data-filter-value="fixtures/reading"]'
+    );
+    const readingPath = "/fixtures/reading/";
+    await expect(reading).toBeHidden();
+    await samplesToggle.press("Enter");
+    await expect(samplesToggle).toHaveAttribute("aria-expanded", "true");
+    await expect(reading).toBeVisible();
+
+    const matchingPaths = () =>
+      matches.evaluateAll(links =>
+        links.map(link => new URL(link.getAttribute("href")!, location.origin).pathname).sort()
+      );
+    await reading.press("Enter");
+    await expect(leaf).toHaveAttribute("aria-pressed", "true");
+    await expect(reading).toHaveAttribute("aria-pressed", "true");
+    await expect(page).toHaveURL(url => !url.searchParams.has("q"));
+    await expect.poll(matchingPaths).toEqual([nestedNotePath, readingPath]);
+    const union = await matchingPaths();
+    await capture(page, testInfo, "F009.render", "search-category-union", { fullPage: false });
+
     await leaf.press("Enter");
     await expect(leaf).toHaveAttribute("aria-pressed", "false");
+    await expect(reading).toHaveAttribute("aria-pressed", "true");
+    await expect.poll(matchingPaths).toEqual([readingPath]);
+    const retained = await matchingPaths();
+    await capture(page, testInfo, "F009.render", "search-category-retained", { fullPage: false });
+
+    await reading.press("Enter");
+    await expect(reading).toHaveAttribute("aria-pressed", "false");
     await expect(matches).toHaveCount(0);
+    await expect(page.locator("#folio-search-status")).toHaveText("");
     const rootToggle = tree.getByRole("button", { name: "Nested samples", exact: true });
     await rootToggle.press("Enter");
     await expect(rootToggle).toHaveAttribute("aria-expanded", "false");
     await expect(leaf).toBeHidden();
-    const categoryReceipt = { project: testInfo.project.name, opened, ...layout };
+    const categoryReceipt = { project: testInfo.project.name, opened, ...layout, union, retained };
     process.stdout.write(`F030_SEARCH_CATEGORY_TREE ${JSON.stringify(categoryReceipt)}\n`);
     await testInfo.attach("built-search-index-and-query-results", {
       body: Buffer.from(JSON.stringify({ indexedUrls, queryChecks }, null, 2)),
