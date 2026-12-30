@@ -1840,9 +1840,11 @@ async function observePublicSearchCategoryTree(page, frames) {
   }
 
   const mathName = /^考研数学(?:\s*\d+)?$/u;
-  const mathButton = chips.and(main.getByRole("button", { name: mathName }));
-  const mathCheckbox = main.getByRole("checkbox", { name: mathName });
-  const math = mathButton.or(mathCheckbox).filter({ visible: true });
+  const computerName = /^计算机408(?:\s*\d+)?$/u;
+  const mathParent = main.getByRole("checkbox", { name: mathName }).filter({ visible: true });
+  const computerParent = main
+    .getByRole("checkbox", { name: computerName })
+    .filter({ visible: true });
   const parents = [
     ["filters", /^(分类|筛选|分类筛选|Filters|Categories)$/u],
     ["exam", /^(?:(?:展开|收起)\s*)?硕士研究生招生考试(?:\s*\d+)?$/u],
@@ -1865,7 +1867,7 @@ async function observePublicSearchCategoryTree(page, frames) {
     }
     return opened;
   };
-  if ((await math.count()) === 0) {
+  if ((await mathParent.count()) === 0) {
     receipt.opened = await expandKnownGroups();
   }
   receipt.expanded = await signal();
@@ -1889,12 +1891,56 @@ async function observePublicSearchCategoryTree(page, frames) {
       };
     });
   });
+  const leafName = /^真题(?:\s*\d+)?$/u;
+  const expandLeafBranch = async parent => {
+    const row = parent.locator('xpath=ancestor::*[self::li or @role="treeitem"][1]');
+    const leaf = row.getByRole("checkbox", { name: leafName });
+    const hiddenLeaf = row.getByRole("checkbox", { name: leafName, includeHidden: true });
+    const visible = leaf.filter({ visible: true });
+    const parentCount = await parent.count();
+    const branchCount = await row.count();
+    const before = await visible.count();
+    const receipt = { parentCount, branchCount, before, after: before, expanded: false };
+    if (parentCount !== 1 || branchCount !== 1 || before !== 0) {
+      return { receipt, visible, hiddenLeaf };
+    }
+    const candidate = ':is(summary, [aria-expanded]):not([role="checkbox"])';
+    const disclosures = row
+      .locator(`:scope > ${candidate}, :scope > :is(div, header) > ${candidate}`)
+      .filter({ visible: true });
+    receipt.disclosures = await disclosures.count();
+    if (receipt.disclosures === 1 && queryRetained()) {
+      const closed = await disclosures.evaluate(element =>
+        element.tagName === "SUMMARY"
+          ? element.parentElement?.open === false
+          : element.getAttribute("aria-expanded") === "false"
+      );
+      if (closed) {
+        await disclosures.press("Enter");
+        receipt.expanded = true;
+        await visible.first().waitFor({ timeout: 1500 }).catch(error => {
+          if (error.name !== "TimeoutError") throw error;
+        });
+      }
+    }
+    receipt.after = await visible.count();
+    return { receipt, visible, hiddenLeaf };
+  };
+  const mathBranch = await expandLeafBranch(mathParent);
+  const computerBranch = await expandLeafBranch(computerParent);
+  const math = mathBranch.visible;
+  const computer = computerBranch.visible;
+  receipt.leafScope = {
+    label: "真题",
+    math: mathBranch.receipt,
+    computer: computerBranch.receipt,
+    mathVisible: await math.count(),
+    computerVisible: await computer.count(),
+  };
   frames.push(await capture(page, "search_category_expanded"));
-  if ((await math.count()) !== 1) return { status: "math_control_not_observed", ...receipt };
-  const checkbox = (await mathCheckbox.filter({ visible: true }).count()) === 1;
-  const computer = main
-    .getByRole("checkbox", { name: /^计算机408(?:\s*\d+)?$/u })
-    .filter({ visible: true });
+  if (receipt.leafScope.mathVisible !== 1 || receipt.leafScope.computerVisible !== 1) {
+    return { status: "category_leaves_not_observed", ...receipt };
+  }
   const readCheckboxes = async locator => {
     const matches = await locator
       .evaluateAll(elements => {
@@ -1917,20 +1963,18 @@ async function observePublicSearchCategoryTree(page, frames) {
     const control = count === 1 ? matches[0] : null;
     return { count, control };
   };
-  const selection = async () => {
-    return math.evaluate((element, isCheckbox) => {
-      if (!isCheckbox) return element.getAttribute("aria-pressed");
+  const selection = () =>
+    math.evaluate(element => {
       if (element instanceof HTMLInputElement && element.type === "checkbox") {
         return String(element.checked);
       }
       return element.getAttribute("aria-checked");
-    }, checkbox);
-  };
+    });
   if ((await selection()) !== "false") {
     return { status: "unexpected_selection_state", ...receipt };
   }
-  const key = checkbox ? "Space" : "Enter";
-  receipt.selectionControl = checkbox ? "checkbox" : "pressed_button";
+  const key = "Space";
+  receipt.selectionControl = "checkbox";
   const beforeMath = await readCheckboxes(computer);
   await math.press(key);
   await expect.poll(selection).toBe("true");
@@ -1947,7 +1991,7 @@ async function observePublicSearchCategoryTree(page, frames) {
   frames.push(await capture(page, "search_category_deselected"));
 
   const dual = { status: "two_checkboxes_not_observed" };
-  if (checkbox && (await computer.count()) === 1) {
+  if ((await computer.count()) === 1) {
     const computerState = async () => {
       return computer.evaluate(element => {
         if (element instanceof HTMLInputElement && element.type === "checkbox") {
@@ -1957,14 +2001,11 @@ async function observePublicSearchCategoryTree(page, frames) {
       });
     };
     if ((await computerState()) === "false") {
-      const mathIncludingHidden = main.getByRole("checkbox", {
-        name: mathName,
-        includeHidden: true,
-      });
+      const mathIncludingHidden = mathBranch.hiddenLeaf;
       const describeMath = async () => {
         const total = await mathIncludingHidden.count();
         const visible = await math.count();
-        const matches = await readCheckboxes(mathCheckbox.filter({ visible: true }));
+        const matches = await readCheckboxes(math);
         const { count: visibleCheckboxes, control } = matches;
         const checked = control?.state;
         const selected = checked === "true" ? true : checked === "false" ? false : null;
