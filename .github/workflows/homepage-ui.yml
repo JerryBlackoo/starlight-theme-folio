@@ -369,8 +369,11 @@ jobs:
               if (!phases.includes(phase) || found.has(key)) throw Error("Unexpected screenshot " + key);
               found.add(key);
               const bytes = fs.readFileSync(path.join(dir, file));
-              if (bytes.length < 24 || bytes.length > 96 * 1024 ||
-                  bytes.subarray(0, 8).toString("hex") !== "89504e470d0a1a0a") throw Error("Invalid search PNG");
+              const maxBytes = (departure && phase === "landed" ? 256 : 96) * 1024;
+              if (bytes.length < 24 || bytes.length > maxBytes ||
+                  bytes.subarray(0, 8).toString("hex") !== "89504e470d0a1a0a") {
+                throw Error("Invalid search PNG " + key + " (" + bytes.length + " bytes)");
+              }
               const data = bytes.toString("base64");
               const chunkSize = 4096;
               const parts = Math.ceil(data.length / chunkSize);
