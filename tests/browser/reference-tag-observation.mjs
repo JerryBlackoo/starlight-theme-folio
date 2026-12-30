@@ -1677,14 +1677,14 @@ async function observePublicExplicitBlankSearch(page, frames) {
     return value === searchHistoryQuery ? "seed" : "other";
   };
   const inspect = async () => {
-    const query = queryState(new URL(page.url()).searchParams.get("q"));
-    const inputState = queryState(await input.inputValue());
-    if (query === "seed" || inputState === "seed") {
+    const readQuery = () => queryState(new URL(page.url()).searchParams.get("q"));
+    if (readQuery() === "seed" || (await input.inputValue()) === searchHistoryQuery) {
       await result.waitFor({ timeout: 5000 }).catch(error => {
         if (error.name !== "TimeoutError") throw error;
       });
     }
-    return { query, input: inputState, resultVisible: await result.isVisible() };
+    const [value, resultVisible] = await Promise.all([input.inputValue(), result.isVisible()]);
+    return { query: readQuery(), input: queryState(value), resultVisible };
   };
   const locate = async match => {
     const targets = await links.evaluateAll(elements =>
