@@ -306,7 +306,8 @@ test("F030 records Pagefind section links beneath a result", async ({ page }, te
   await expect(page).toHaveURL(
     url => url.pathname === "/fixtures/reading/" && url.hash === "#small-table"
   );
-  await expect(page.locator("html")).toHaveAttribute("data-folio-section-fixture-arrival", "opened");
+  const arrival = page.locator("html");
+  await expect(arrival).toHaveAttribute("data-folio-section-fixture-arrival", "opened");
   await expect(page.getByRole("heading", { name: "Small table", exact: true })).toBeInViewport();
   await captureLinks("section-opened");
   const receipt = { profile: testInfo.project.name, links };
