@@ -1813,23 +1813,98 @@ async function observePublicSearchCategoryTree(page, frames) {
   await expect(page).toHaveURL(
     url => url.origin === home.origin && searchPagePaths.includes(url.pathname)
   );
-  const waitForTarget = () =>
-    result.waitFor({ timeout: 3500 }).catch(error => {
-      if (error.name !== "TimeoutError") throw error;
+  const observeResultState = async (expectKnownResult = false) => {
+    if (expectKnownResult) {
+      await result.waitFor({ timeout: 4000 }).catch(error => {
+        if (error.name !== "TimeoutError") throw error;
+      });
+    }
+    const links = main.locator('a[href*="/posts/"]').filter({ visible: true });
+    const read = async () => ({
+      knownArticle: await result.isVisible(),
+      visiblePostPaths: await links.evaluateAll(anchors => {
+        const paths = new Set();
+        for (const anchor of anchors) {
+          const url = new URL(anchor.href);
+          if (url.origin === location.origin && url.pathname.startsWith("/posts/")) {
+            paths.add(url.pathname.replace(/\/$/u, ""));
+          }
+        }
+        return paths.size;
+      }),
+      queryRetained: new URL(page.url()).searchParams.get("q") === searchHistoryQuery,
     });
-  await waitForTarget();
+    // These are bounded observations of visible links, including an empty result state.
+    await page.waitForTimeout(650);
+    let state = await read();
+    let consecutive = 1;
+    for (let step = 0; step < 6 && consecutive < 3; step++) {
+      await page.waitForTimeout(200);
+      const next = await read();
+      consecutive = JSON.stringify(state) === JSON.stringify(next) ? consecutive + 1 : 1;
+      state = next;
+    }
+    return { ...state, stableSample: consecutive === 3 };
+  };
+
+  const selected = await observeResultState();
   frames.push(await capture(page, "search_category_selected"));
-  const visibleWithSelection = await result.isVisible();
 
   await math.press(key);
   await expect.poll(selection).toBe("false");
-  await waitForTarget();
+  const deselected = await observeResultState(true);
   frames.push(await capture(page, "search_category_deselected"));
+
+  const computer = main
+    .getByRole("checkbox", { name: /^计算机408(?:\s*\d+)?$/u })
+    .filter({ visible: true });
+  const dual = { status: "two_checkboxes_not_observed" };
+  if (checkbox && (await computer.count()) === 1) {
+    const computerState = async () => {
+      return computer.evaluate(element => {
+        if (element instanceof HTMLInputElement && element.type === "checkbox") {
+          return String(element.checked);
+        }
+        return element.getAttribute("aria-checked");
+      });
+    };
+    if ((await computerState()) === "false") {
+      await computer.press("Space");
+      await expect.poll(computerState).toBe("true");
+      await expect.poll(selection).toBe("false");
+      const computerOnly = await observeResultState();
+      frames.push(await capture(page, "search_category_computer_only"));
+
+      await math.press(key);
+      await expect.poll(selection).toBe("true");
+      await expect.poll(computerState).toBe("true");
+      const both = await observeResultState();
+      frames.push(await capture(page, "search_category_both"));
+
+      await computer.press("Space");
+      await expect.poll(computerState).toBe("false");
+      await expect.poll(selection).toBe("true");
+      const mathOnly = await observeResultState();
+
+      await math.press(key);
+      await expect.poll(selection).toBe("false");
+      const restored = await observeResultState(true);
+      frames.push(await capture(page, "search_category_both_cleared"));
+      Object.assign(dual, {
+        status: "two_checkboxes_toggled",
+        computerOnly,
+        both,
+        mathOnly,
+        restored,
+      });
+    }
+  }
   return {
     ...receipt,
     status: "category_control_toggled",
-    visibleWithSelection,
-    queryRetained: new URL(page.url()).searchParams.get("q") === searchHistoryQuery,
+    selected,
+    deselected,
+    dual,
   };
 }
 
