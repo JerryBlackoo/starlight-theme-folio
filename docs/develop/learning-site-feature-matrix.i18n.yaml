@@ -1,0 +1,55 @@
+# 由 scripts/i18n-check.mjs --write 生成，不要手改。
+source: zh
+en: docs/develop/learning-site-feature-matrix.en.md
+sections:
+  s0:
+    zh: "e3b0c44298fc1c14"
+    en: "e3b0c44298fc1c14"
+  s1:
+    zh: "65a5e184c0a61fb3"
+    en: "f0e191776ed74aa9"
+  s2:
+    zh: "d21545948b5d15ed"
+    en: "541c8e1463fbaebc"
+  s3:
+    zh: "023243dba5790fb5"
+    en: "35149b9d50e7f350"
+  s4:
+    zh: "4eebb6abed46cbaa"
+    en: "6b6255c8eb9e5491"
+  s5:
+    zh: "b0d525467e2e81b4"
+    en: "fe95c82113def6c8"
+  s6:
+    zh: "f0fd5ac5232ca578"
+    en: "30a8f161a255be47"
+  s7:
+    zh: "035c9f5ec64acec6"
+    en: "a2d7ae1536e1b3e7"
+  s8:
+    zh: "29de439b78fd0656"
+    en: "cfa4b9ce47c55a16"
+  s9:
+    zh: "9d874d2e602c0c47"
+    en: "e759d35a0ccc753b"
+  s10:
+    zh: "fb1d44ed4e7d3e39"
+    en: "a2d4d0de423288af"
+  s11:
+    zh: "96d16761617d0a90"
+    en: "18c859ddcf9b37d6"
+  s12:
+    zh: "c819765db5bb2572"
+    en: "d88b5864253bebe0"
+  s13:
+    zh: "5c015dd9aa01aad7"
+    en: "a674c84cda27bf65"
+  s14:
+    zh: "d47efc5db0838581"
+    en: "9e7684785a4bb59a"
+  s15:
+    zh: "b5b6fadfdffa50f7"
+    en: "d7335bfbf71a1b1e"
+  s16:
+    zh: "c6e3005f818ece9a"
+    en: "7a613bb249bdf19f"

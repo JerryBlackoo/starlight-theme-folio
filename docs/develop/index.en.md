@@ -18,6 +18,8 @@ The [learning-site source map](learning-site-source-map.en.md) records the F-002
 3. Run the verification gates in [`testing.en.md`](testing.en.md) for your branch.
 4. Split commits by feature or module using Conventional Commits.
 
+- [Learning-site frontend feature baseline (partial)](learning-site-feature-matrix.en.md): separates reference observations, unverified items, and independent acceptance gates.
+
 ## Common commands
 
 ```bash
