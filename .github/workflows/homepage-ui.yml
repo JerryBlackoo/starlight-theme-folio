@@ -142,6 +142,57 @@ jobs:
           node --check "$FOLIO_HOME_REPORT/homepage.config.mts"
       - name: Real four-view interaction assertions and original captures
         run: ../harness/node_modules/.bin/playwright test --config "$FOLIO_HOME_REPORT/homepage.config.mts"
+      - name: Verify original generated search in WebKit
+        if: matrix.mode == 'available'
+        shell: bash
+        env:
+          FOLIO_SEARCH_BROWSER: webkit
+        run: |
+          mkdir "$FOLIO_HOME_REPORT/webkit"
+          node --input-type=module <<'NODE'
+          import fs from "node:fs";
+          import path from "node:path";
+          import { createHash } from "node:crypto";
+          const root = process.env.FOLIO_HOME_REPORT;
+          const out = path.join(root, "webkit");
+          const input = path.join(root, "homepage.config.mts");
+          const engine = process.env.FOLIO_SEARCH_BROWSER;
+          const overrides = {
+            outputDir: path.join(out, "tests"),
+            reporter: [["list"], ["json", { outputFile: path.join(out, "results.json") }]],
+          };
+          const config = [
+            'import chromium from "../homepage.config.mts";',
+            'export default {',
+            '  ...chromium,',
+            '  ...' + JSON.stringify(overrides) + ',',
+            '  use: { ...chromium.use, browserName: ' + JSON.stringify(engine) + ' },',
+            '};',
+            '',
+          ].join("\n");
+          fs.writeFileSync(path.join(out, "homepage.config.mts"), config);
+          const source = JSON.parse(fs.readFileSync(path.join(root, "source.json"), "utf8"));
+          const digest = data => createHash("sha256").update(data).digest("hex");
+          if (digest(fs.readFileSync(input)) !== source.configSha256) {
+            throw Error("Unexpected generated Chromium fixture configuration");
+          }
+          fs.writeFileSync(path.join(out, "source.json"), JSON.stringify({
+            sourceCommit: source.sourceCommit,
+            sourceTree: source.sourceTree,
+            fixtureClass: source.fixtureClass,
+            runId: source.runId,
+            runAttempt: source.runAttempt,
+            browserName: engine,
+            chromiumConfigSha256: source.configSha256,
+            configSha256: digest(config),
+          }, null, 2) + "\n");
+          NODE
+          (
+            cd ../harness
+            bunx playwright install --with-deps webkit
+          )
+          ../harness/node_modules/.bin/playwright test --config "$FOLIO_HOME_REPORT/webkit/homepage.config.mts" \
+            --grep 'F030 searches and restores a Chinese generated index|F030 reaches the last unique result in the generated search index'
       - name: Export original homepage review details
         if: ${{ !cancelled() }}
         shell: bash
