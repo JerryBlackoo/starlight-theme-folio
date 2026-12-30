@@ -1892,8 +1892,8 @@ async function observePublicSearchCategoryTree(page, frames) {
     });
   });
   const leafName = /^真题(?:\s*\d+)?$/u;
-  const expandLeafBranch = async parent => {
-    const row = parent.locator('xpath=ancestor::*[self::li or @role="treeitem"][1]');
+  const branchFor = parent => parent.locator('xpath=ancestor::*[self::li or @role="treeitem"][1]');
+  const expandLeafBranch = async (parent, row) => {
     const leaf = row.getByRole("checkbox", { name: leafName });
     const hiddenLeaf = row.getByRole("checkbox", { name: leafName, includeHidden: true });
     const visible = leaf.filter({ visible: true });
@@ -1904,7 +1904,9 @@ async function observePublicSearchCategoryTree(page, frames) {
     if (parentCount !== 1 || branchCount !== 1 || before !== 0) {
       return { receipt, visible, hiddenLeaf };
     }
-    const candidate = ':is(summary, [aria-expanded]):not([role="checkbox"])';
+    const candidate =
+      ':is(summary, button[aria-expanded], [role="button"][aria-expanded])' +
+      ':not([role="checkbox"], input[type="checkbox"])';
     const disclosures = row
       .locator(`:scope > ${candidate}, :scope > :is(div, header) > ${candidate}`)
       .filter({ visible: true });
@@ -1926,19 +1928,49 @@ async function observePublicSearchCategoryTree(page, frames) {
     receipt.after = await visible.count();
     return { receipt, visible, hiddenLeaf };
   };
-  const mathBranch = await expandLeafBranch(mathParent);
-  const computerBranch = await expandLeafBranch(computerParent);
+  const mathRow = branchFor(mathParent);
+  const computerRow = branchFor(computerParent);
+  const branchScope = {
+    mathParents: await mathParent.count(),
+    computerParents: await computerParent.count(),
+    mathRows: await mathRow.count(),
+    computerRows: await computerRow.count(),
+    sharedRows: await mathRow.and(computerRow).count(),
+  };
+  const independentlyScoped =
+    branchScope.mathParents === 1 &&
+    branchScope.computerParents === 1 &&
+    branchScope.mathRows === 1 &&
+    branchScope.computerRows === 1 &&
+    branchScope.sharedRows === 0;
+  if (!independentlyScoped) {
+    return { ...receipt, status: "category_leaf_parents_not_observed", branchScope };
+  }
+  const mathBranch = await expandLeafBranch(mathParent, mathRow);
+  const computerBranch = await expandLeafBranch(computerParent, computerRow);
   const math = mathBranch.visible;
   const computer = computerBranch.visible;
   receipt.leafScope = {
     label: "真题",
+    parents: branchScope,
     math: mathBranch.receipt,
     computer: computerBranch.receipt,
     mathVisible: await math.count(),
     computerVisible: await computer.count(),
+    sharedLeaves: await math.and(computer).count(),
   };
   frames.push(await capture(page, "search_category_expanded"));
-  if (receipt.leafScope.mathVisible !== 1 || receipt.leafScope.computerVisible !== 1) {
+  const scope = receipt.leafScope;
+  if (
+    scope.math.parentCount !== 1 ||
+    scope.computer.parentCount !== 1 ||
+    scope.math.branchCount !== 1 ||
+    scope.computer.branchCount !== 1 ||
+    scope.mathVisible !== 1 ||
+    scope.computerVisible !== 1 ||
+    scope.sharedLeaves !== 0 ||
+    (await mathRow.and(computerRow).count()) !== 0
+  ) {
     return { status: "category_leaves_not_observed", ...receipt };
   }
   const readCheckboxes = async locator => {
