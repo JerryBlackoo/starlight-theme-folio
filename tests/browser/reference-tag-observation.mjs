@@ -1736,11 +1736,7 @@ async function readPublicSearchResults(results) {
     };
     const anchors = links.filter(link => post(link));
     const paths = anchors.map(post);
-    for (
-      let item = anchors[0]?.parentElement;
-      item?.parentElement;
-      item = item.parentElement
-    ) {
+    for (let item = anchors[0]?.parentElement; item?.parentElement; item = item.parentElement) {
       const entries = Array.from(item.parentElement.children)
         .map(element => ({
           tag: element.tagName,
@@ -1750,9 +1746,7 @@ async function readPublicSearchResults(results) {
       if (
         entries.length > 1 &&
         entries.reduce((sum, entry) => sum + entry.paths.length, 0) === anchors.length &&
-        entries.every(
-          entry => entry.tag === item.tagName && new Set(entry.paths).size === 1
-        )
+        entries.every(entry => entry.tag === item.tagName && new Set(entry.paths).size === 1)
       ) {
         return { paths, primaryPaths: entries.map(entry => entry.paths[0]) };
       }
