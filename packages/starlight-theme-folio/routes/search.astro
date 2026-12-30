@@ -45,6 +45,7 @@ const categoryTree = folioConfig.categories
     data-unavailable={labels["folio.search.unavailable"]}
     data-searching={labels["folio.search.searching"]}
     data-result-tpl={labels["folio.search.resultCount"]}
+    data-partial-result-tpl={labels["folio.search.partialResultCount"]}
     data-caret-href={iconHref("caret-right")}
     data-pagefind-ignore
     transition:persist={`folio-search-${localeCtx.code}`}
@@ -125,6 +126,7 @@ const categoryTree = folioConfig.categories
   const MAX_SUB_RESULTS = 3;
   const DEBOUNCE_MS = 220;
   const SEARCH_BACK_KEY = "folio-search-back";
+  const SEARCH_FILTER_STATE_KEY = "folioSearchFilters";
 
   const state = {
     inst: null as PagefindInstance | null,
@@ -133,7 +135,7 @@ const categoryTree = folioConfig.categories
     shown: 0,
     token: 0,
     term: "",
-    filters: {} as Record<string, string[]>,
+    filters: new Map<string, string[]>(),
     cost: 0,
   };
 
@@ -149,8 +151,36 @@ const categoryTree = folioConfig.categories
     return url.replace(/\/+$/, "") || "/";
   }
 
-  async function getInstance(root: HTMLElement): Promise<PagefindInstance> {
-    const lang = root.dataset.lang || document.documentElement.lang || "en";
+  type SearchInitialization = {
+    root: HTMLElement;
+    lang: string;
+    ready: Promise<PagefindInstance>;
+  };
+  let pendingInstance: SearchInitialization | undefined;
+
+  function searchLanguage(root: HTMLElement): string {
+    return root.dataset.lang || document.documentElement.lang || "en";
+  }
+
+  function getInstance(root: HTMLElement): Promise<PagefindInstance> {
+    const lang = searchLanguage(root);
+    if (pendingInstance?.root === root && pendingInstance.lang === lang) {
+      return pendingInstance.ready;
+    }
+
+    const previous: Promise<unknown> = pendingInstance?.ready ?? Promise.resolve();
+    // Reuse initialization on the same page and serialize changes across routes.
+    const ready = previous.catch(() => undefined).then(() => initializeInstance(root, lang));
+    pendingInstance = { root, lang, ready };
+    const clear = () => {
+      if (pendingInstance?.ready === ready) pendingInstance = undefined;
+    };
+    void ready.then(clear, clear);
+    return ready;
+  }
+
+  async function initializeInstance(root: HTMLElement, lang: string): Promise<PagefindInstance> {
+    if (!root.isConnected) throw new Error("Search page is no longer active.");
     if (state.inst && state.instLang === lang) return state.inst;
 
     if (state.inst) {
@@ -162,11 +192,6 @@ const categoryTree = folioConfig.categories
       state.inst = null;
     }
 
-    // Ensure document.documentElement.lang matches the search route's locale before Pagefind.init()
-    if (document.documentElement.lang !== lang) {
-      document.documentElement.lang = lang;
-    }
-
     const bundlePath = root.dataset.bundlePath || "/pagefind/";
     const mod = (await import(/* @vite-ignore */ `${bundlePath}pagefind.js`)) as {
       createInstance?: (opts: Record<string, unknown>) => PagefindInstance;
@@ -174,6 +199,13 @@ const categoryTree = folioConfig.categories
       search?: PagefindInstance["search"];
       filters?: PagefindInstance["filters"];
     };
+
+    // Pagefind reads the document language when it creates the index instance.
+    // The route can detach while module loading or locale cleanup is in progress.
+    if (!root.isConnected) throw new Error("Search page is no longer active.");
+    if (document.documentElement.lang !== lang) {
+      document.documentElement.lang = lang;
+    }
     const inst: PagefindInstance =
       typeof mod.createInstance === "function"
         ? mod.createInstance({ basePath: bundlePath, noWorker: true })
@@ -184,11 +216,69 @@ const categoryTree = folioConfig.categories
     return inst;
   }
 
-  function syncUrlAndBack(term: string): void {
+  function searchHistoryRecord(): Record<string, unknown> | null {
+    const current: unknown = window.history.state;
+    return current !== null &&
+      typeof current === "object" &&
+      Object.getPrototypeOf(current) === Object.prototype
+      ? (current as Record<string, unknown>)
+      : null;
+  }
+
+  function readHistoryFilters(root: HTMLElement): Map<string, string[]> {
+    const filters = new Map<string, string[]>();
+    const value = searchHistoryRecord()?.[SEARCH_FILTER_STATE_KEY];
+    if (value === null || typeof value !== "object") return filters;
+    const saved = value as { path?: unknown; lang?: unknown; entries?: unknown };
+    if (
+      saved.path !== window.location.pathname ||
+      saved.lang !== searchLanguage(root) ||
+      !Array.isArray(saved.entries)
+    ) {
+      return filters;
+    }
+    for (const entry of saved.entries) {
+      if (
+        !Array.isArray(entry) ||
+        entry.length !== 2 ||
+        typeof entry[0] !== "string" ||
+        !entry[0] ||
+        !Array.isArray(entry[1]) ||
+        !entry[1].length ||
+        !entry[1].every((item: unknown) => typeof item === "string" && item.length > 0)
+      ) {
+        return new Map();
+      }
+      filters.set(entry[0], [...new Set<string>(entry[1])]);
+    }
+    return filters;
+  }
+
+  function syncUrlAndBack(root: HTMLElement, term: string): void {
     const url = new URL(window.location.href);
     if (term) url.searchParams.set("q", term);
     else url.searchParams.delete("q");
-    window.history.replaceState(null, "", url.pathname + url.search);
+    let next: unknown = window.history.state;
+    const previous = searchHistoryRecord();
+    if (state.filters.size && (next === null || previous)) {
+      next = {
+        ...previous,
+        [SEARCH_FILTER_STATE_KEY]: {
+          path: url.pathname,
+          lang: searchLanguage(root),
+          entries: [...state.filters],
+        },
+      };
+    } else if (
+      !state.filters.size &&
+      previous &&
+      Object.hasOwn(previous, SEARCH_FILTER_STATE_KEY)
+    ) {
+      const rest = { ...previous };
+      delete rest[SEARCH_FILTER_STATE_KEY];
+      next = rest;
+    }
+    window.history.replaceState(next, "", url.pathname + url.search);
     try {
       sessionStorage.setItem(SEARCH_BACK_KEY, url.pathname + url.search);
     } catch {
@@ -201,35 +291,60 @@ const categoryTree = folioConfig.categories
    * categories within a group performs an OR union instead of an empty AND intersection.
    */
   function activeFilterObject(): Record<string, { any: string[] }> | undefined {
-    const out: Record<string, { any: string[] }> = {};
-    let hasAny = false;
-    for (const [group, values] of Object.entries(state.filters)) {
-      if (values.length > 0) {
-        out[group] = { any: [...values] };
-        hasAny = true;
-      }
-    }
-    return hasAny ? out : undefined;
+    if (!state.filters.size) return undefined;
+    return Object.fromEntries(
+      [...state.filters].map(([group, values]) => [group, { any: [...values] }])
+    );
+  }
+
+  function resultSummary(root: HTMLElement): string {
+    const total = state.results.length;
+    const template =
+      state.shown < total
+        ? root.dataset.partialResultTpl || "Showing {shown} of {count} results ({ms} ms)"
+        : root.dataset.resultTpl || "{count} results ({ms} ms)";
+    return template
+      .replace("{shown}", String(state.shown))
+      .replace("{count}", String(total))
+      .replace("{ms}", String(state.cost));
   }
 
   async function renderBatch(root: HTMLElement, token: number): Promise<void> {
     const list = root.querySelector<HTMLOListElement>("#folio-search-results");
     const more = root.querySelector<HTMLButtonElement>("#folio-search-more");
-    if (!list || !more) return;
+    if (!list || !more || token !== state.token || more.getAttribute("aria-disabled") === "true") {
+      return;
+    }
 
     const slice = state.results.slice(state.shown, state.shown + PAGE_SIZE);
-    const loaded = await Promise.all(slice.map(r => r.data()));
+    if (slice.length === 0) return;
+    more.setAttribute("aria-disabled", "true");
+    let loaded: ResultData[];
+    try {
+      loaded = await Promise.all(slice.map(r => r.data()));
+    } finally {
+      if (token === state.token) more.removeAttribute("aria-disabled");
+    }
     if (token !== state.token) return;
 
     const frag = document.createDocumentFragment();
     for (const item of loaded) {
       const li = document.createElement("li");
       li.className = "folio-search-result";
-      const title = escapeHtml(item.meta?.title || item.url);
+      const title = item.meta?.title || item.url;
       const baseUrlNorm = normalizeResultUrl(item.url);
+      const topAnchor = "#_top";
 
       const subHits = (item.sub_results ?? [])
-        .filter(sub => sub.url && normalizeResultUrl(sub.url) !== baseUrlNorm)
+        .filter(sub => {
+          if (!sub.url || normalizeResultUrl(sub.url) === baseUrlNorm) return false;
+          // Pagefind also reports the page title anchor as a section hit.
+          return !(
+            sub.title === title &&
+            sub.url.endsWith(topAnchor) &&
+            normalizeResultUrl(sub.url.slice(0, -topAnchor.length)) === baseUrlNorm
+          );
+        })
         .slice(0, MAX_SUB_RESULTS);
 
       const subHtml =
@@ -252,7 +367,7 @@ const categoryTree = folioConfig.categories
       li.innerHTML =
         `<div class="folio-search-result-card">` +
         `<a class="folio-search-result-link" href="${escapeHtml(item.url)}">` +
-        `<span class="folio-search-result-title">${title}</span>` +
+        `<span class="folio-search-result-title">${escapeHtml(title)}</span>` +
         `<p class="folio-search-result-excerpt">${item.excerpt}</p>` +
         `</a>` +
         subHtml +
@@ -260,12 +375,25 @@ const categoryTree = folioConfig.categories
       frag.appendChild(li);
     }
 
+    const renderedCount = state.shown + loaded.length;
+    const reachedEnd = renderedCount >= state.results.length;
+    // The focused pagination button leaves the tab order on the final page.
+    const focusTarget =
+      reachedEnd && root.ownerDocument.activeElement === more
+        ? frag.querySelector<HTMLAnchorElement>(".folio-search-result-link")
+        : null;
+
     list.appendChild(frag);
-    state.shown += loaded.length;
-    more.hidden = state.shown >= state.results.length;
+    state.shown = renderedCount;
+    more.hidden = reachedEnd;
+    const status = root.querySelector("#folio-search-status");
+    if (status) status.textContent = resultSummary(root);
+    focusTarget?.focus();
   }
 
   async function runSearch(root: HTMLElement, term: string): Promise<void> {
+    // A queued edit can outlive its Search page during an Astro navigation.
+    if (!root.isConnected) return;
     const status = root.querySelector<HTMLElement>("#folio-search-status");
     const list = root.querySelector<HTMLOListElement>("#folio-search-results");
     const empty = root.querySelector<HTMLElement>("#folio-search-empty");
@@ -275,17 +403,19 @@ const categoryTree = folioConfig.categories
 
     const trimmed = term.trim();
     state.term = trimmed;
-    if (clearBtn) clearBtn.hidden = trimmed.length === 0;
-    syncUrlAndBack(trimmed);
+    if (clearBtn) clearBtn.hidden = term.length === 0;
+    syncUrlAndBack(root, trimmed);
 
     const token = ++state.token;
     const filters = activeFilterObject();
+    state.results = [];
+    state.shown = 0;
+    list.replaceChildren();
+    empty.hidden = true;
+    more.hidden = true;
+    more.removeAttribute("aria-disabled");
     if (!trimmed && !filters) {
-      state.results = [];
-      state.shown = 0;
-      list.innerHTML = "";
-      empty.hidden = true;
-      more.hidden = true;
+      void initFilters(root);
       status.textContent = "";
       return;
     }
@@ -293,22 +423,17 @@ const categoryTree = folioConfig.categories
     status.textContent = root.dataset.searching || "Searching…";
     try {
       const inst = await getInstance(root);
-      if (token !== state.token) return;
+      if (token !== state.token || !root.isConnected) return;
+      void initFilters(root, inst);
       const started = performance.now();
       const res = await inst.search(trimmed || null, filters ? { filters } : {});
-      if (token !== state.token) return;
+      if (token !== state.token || !root.isConnected) return;
 
       state.cost = Math.max(1, Math.round(performance.now() - started));
       state.results = res.results ?? [];
-      state.shown = 0;
-      list.innerHTML = "";
-
-      const tpl = root.dataset.resultTpl || "{count} results ({ms} ms)";
-      status.textContent = tpl
-        .replace("{count}", String(state.results.length))
-        .replace("{ms}", String(state.cost));
 
       if (state.results.length === 0) {
+        status.textContent = resultSummary(root);
         empty.hidden = false;
         more.hidden = true;
         return;
@@ -317,7 +442,7 @@ const categoryTree = folioConfig.categories
       empty.hidden = true;
       await renderBatch(root, token);
     } catch {
-      if (token !== state.token) return;
+      if (token !== state.token || !root.isConnected) return;
       list.innerHTML = "";
       empty.hidden = true;
       more.hidden = true;
@@ -333,13 +458,14 @@ const categoryTree = folioConfig.categories
     value: string,
     btn: HTMLButtonElement
   ): void {
-    const list = state.filters[group] ?? [];
+    const list = state.filters.get(group) ?? [];
     const idx = list.indexOf(value);
     if (idx >= 0) list.splice(idx, 1);
     else list.push(value);
-    state.filters[group] = list;
+    if (list.length) state.filters.set(group, list);
+    else state.filters.delete(group);
     btn.setAttribute("aria-pressed", idx < 0 ? "true" : "false");
-    void runSearch(root, state.term);
+    root.querySelector<HTMLFormElement>("#folio-search-form")?.requestSubmit();
   }
 
   function createChipButton(
@@ -355,10 +481,7 @@ const categoryTree = folioConfig.categories
     btn.className = isChild ? "folio-search-chip folio-search-chip--child" : "folio-search-chip";
     btn.dataset.filterGroup = group;
     btn.dataset.filterValue = value;
-    btn.setAttribute(
-      "aria-pressed",
-      (state.filters[group] ?? []).includes(value) ? "true" : "false"
-    );
+    btn.setAttribute("aria-pressed", state.filters.get(group)?.includes(value) ? "true" : "false");
     btn.innerHTML =
       `<span class="folio-search-chip-label">${escapeHtml(label)}</span>` +
       `<span class="folio-search-chip-n">${count}</span>`;
@@ -396,19 +519,25 @@ const categoryTree = folioConfig.categories
 
     const consumed = new Set<string>();
 
-    for (const node of tree) {
-      const topCount = values[node.path] ?? 0;
-      const visibleChildren = (node.children ?? []).filter(ch => (values[ch.path] ?? 0) > 0);
-      if (topCount <= 0 && visibleChildren.length === 0) continue;
+    const renderBranch = (node: CategoryTreeNode, depth: number): HTMLElement | null => {
+      const count = values[node.path] ?? 0;
+      const children = (node.children ?? [])
+        .map(child => renderBranch(child, depth + 1))
+        .filter(child => child !== null);
+      if (count <= 0 && children.length === 0) return null;
 
       consumed.add(node.path);
+      if (depth > 0 && children.length === 0) {
+        return createChipButton(root, "category", node.path, node.name, count, true);
+      }
+
       const branch = document.createElement("div");
       branch.className = "folio-search-cat-branch";
-
       const row = document.createElement("div");
       row.className = "folio-search-cat-row";
+      branch.appendChild(row);
 
-      if (visibleChildren.length > 0) {
+      if (children.length > 0) {
         const expBtn = document.createElement("button");
         expBtn.type = "button";
         expBtn.className = "folio-search-cat-toggle";
@@ -418,21 +547,9 @@ const categoryTree = folioConfig.categories
 
         const subWrap = document.createElement("div");
         subWrap.className = "folio-search-cat-children";
+        if (depth >= 3) subWrap.classList.add("folio-search-cat-children--compact");
         subWrap.hidden = true;
-
-        for (const child of visibleChildren) {
-          consumed.add(child.path);
-          subWrap.appendChild(
-            createChipButton(
-              root,
-              "category",
-              child.path,
-              child.name,
-              values[child.path] ?? 0,
-              true
-            )
-          );
-        }
+        subWrap.append(...children);
 
         expBtn.addEventListener("click", () => {
           const open = expBtn.getAttribute("aria-expanded") === "true";
@@ -441,27 +558,28 @@ const categoryTree = folioConfig.categories
         });
 
         row.appendChild(expBtn);
-        row.appendChild(
-          createChipButton(
-            root,
-            "category",
-            node.path,
-            node.name,
-            topCount || visibleChildren.length
-          )
-        );
-        branch.appendChild(row);
         branch.appendChild(subWrap);
       } else {
         const spacer = document.createElement("span");
         spacer.className = "folio-search-cat-spacer";
         spacer.setAttribute("aria-hidden", "true");
         row.appendChild(spacer);
-        row.appendChild(createChipButton(root, "category", node.path, node.name, topCount));
-        branch.appendChild(row);
       }
 
-      list.appendChild(branch);
+      if (count > 0) {
+        row.appendChild(createChipButton(root, "category", node.path, node.name, count, depth > 0));
+      } else {
+        const label = document.createElement("span");
+        label.className = "folio-search-cat-label";
+        label.textContent = node.name;
+        row.appendChild(label);
+      }
+      return branch;
+    };
+
+    for (const node of tree) {
+      const branch = renderBranch(node, 0);
+      if (branch) list.appendChild(branch);
     }
 
     // Fallback for any category keys present in the index that were not in the configured tree.
@@ -480,19 +598,43 @@ const categoryTree = folioConfig.categories
     return sec;
   }
 
-  async function initFilters(root: HTMLElement): Promise<void> {
+  function revealSelectedCategoryBranches(root: HTMLElement): void {
+    const branches = root.querySelectorAll<HTMLElement>(".folio-search-cat-children[hidden]");
+    for (const children of branches) {
+      if (!children.querySelector('.folio-search-chip[aria-pressed="true"]')) continue;
+      children.hidden = false;
+      const toggle = children.previousElementSibling?.querySelector(".folio-search-cat-toggle");
+      toggle?.setAttribute("aria-expanded", "true");
+    }
+  }
+
+  const filterLoads = new WeakMap<HTMLElement, { lang: string }>();
+
+  async function initFilters(root: HTMLElement, instance?: PagefindInstance): Promise<void> {
     const panel = root.querySelector<HTMLElement>("#folio-search-filter-panel");
     const host = root.querySelector<HTMLElement>("#folio-search-filters");
     const details = root.querySelector<HTMLDetailsElement>(".folio-search-filter-details");
-    if (!panel || !host) return;
+    if (!root.isConnected || !panel || !host) return;
+
+    const load = { lang: searchLanguage(root) };
+    if (filterLoads.get(root)?.lang === load.lang) return;
+    filterLoads.set(root, load);
+    const isCurrent = () => {
+      if (filterLoads.get(root) !== load) return false;
+      if (root.isConnected) return true;
+      filterLoads.delete(root);
+      return false;
+    };
 
     if (details && matchMedia("(max-width: 49.99rem)").matches) {
       details.open = false;
     }
 
     try {
-      const inst = await getInstance(root);
+      const inst = await (instance ?? getInstance(root));
+      if (!isCurrent()) return;
       const raw = await inst.filters();
+      if (!isCurrent()) return;
       const entries = Object.entries(raw).filter(([, map]) => Object.keys(map).length > 0);
       if (entries.length === 0) {
         panel.hidden = true;
@@ -524,11 +666,16 @@ const categoryTree = folioConfig.categories
           host.appendChild(sec);
         }
       }
+      revealSelectedCategoryBranches(host);
       panel.hidden = host.childElementCount === 0;
     } catch {
+      if (!isCurrent()) return;
+      filterLoads.delete(root);
       panel.hidden = true;
     }
   }
+
+  const restoreSearchQuery = new WeakMap<HTMLElement, (query: string | null) => void>();
 
   function initSearchPage(): void {
     const root = document.getElementById("folio-search-root");
@@ -536,25 +683,22 @@ const categoryTree = folioConfig.categories
 
     const input = root.querySelector<HTMLInputElement>("#folio-search-input");
     if (window.location.hash === "#folio-search-input") input?.focus();
-    const urlQ = new URLSearchParams(window.location.search).get("q") ?? "";
+    const urlQ = new URLSearchParams(window.location.search).get("q");
 
     // If persisted across navigations, sync new ?q= query and ensure locale matches.
     if (root.dataset.folioSearchInit === "1") {
-      const pageLang = root.dataset.lang || document.documentElement.lang || "en";
+      const pageLang = searchLanguage(root);
       if (state.instLang && state.instLang !== pageLang) {
-        state.filters = {};
+        state.filters.clear();
         void initFilters(root);
       }
-      if (input && urlQ && urlQ !== state.term) {
-        input.value = urlQ;
-        void runSearch(root, urlQ);
-      }
+      restoreSearchQuery.get(root)?.(urlQ);
       return;
     }
     root.dataset.folioSearchInit = "1";
 
     // Reset filter selections cleanly for a freshly mounted locale search page.
-    state.filters = {};
+    state.filters.clear();
     state.term = "";
 
     const form = root.querySelector<HTMLFormElement>("#folio-search-form");
@@ -563,45 +707,100 @@ const categoryTree = folioConfig.categories
     if (!form || !input || !clear || !more) return;
 
     let timer: ReturnType<typeof setTimeout> | undefined;
+    let composing = false;
+    const cancelSearch = () => {
+      if (timer !== undefined) clearTimeout(timer);
+      timer = undefined;
+    };
+    const restoreFromUrl = (query: string | null) => {
+      const nextValue = query ?? "";
+      const filters = readHistoryFilters(root);
+      const filtersChanged = JSON.stringify([...state.filters]) !== JSON.stringify([...filters]);
+      if (filtersChanged) {
+        state.filters = filters;
+        for (const chip of root.querySelectorAll<HTMLButtonElement>(".folio-search-chip")) {
+          const group = chip.dataset.filterGroup ?? "";
+          const value = chip.dataset.filterValue ?? "";
+          chip.setAttribute("aria-pressed", filters.get(group)?.includes(value) ? "true" : "false");
+        }
+        revealSelectedCategoryBranches(root);
+      }
+      const hadPendingEdit = timer !== undefined || composing;
+      cancelSearch();
+      composing = false;
+      if (
+        !filtersChanged &&
+        !hadPendingEdit &&
+        input.value === nextValue &&
+        state.term === nextValue.trim()
+      ) {
+        // A present but empty q explicitly clears the saved return query.
+        if (query === "") syncUrlAndBack(root, "");
+        return;
+      }
+      input.value = nextValue;
+      void runSearch(root, nextValue);
+    };
+    restoreSearchQuery.set(root, restoreFromUrl);
+
     const schedule = () => {
-      if (timer) clearTimeout(timer);
+      cancelSearch();
+      // A response for the old term can settle before the next search starts.
+      if (input.value.trim() !== state.term) state.token += 1;
       timer = setTimeout(() => {
+        timer = undefined;
         void runSearch(root, input.value);
       }, DEBOUNCE_MS);
     };
 
-    input.addEventListener("input", schedule);
+    input.addEventListener("compositionstart", () => {
+      composing = true;
+      cancelSearch();
+    });
+    input.addEventListener("compositionend", () => {
+      composing = false;
+      schedule();
+    });
+    input.addEventListener("input", event => {
+      clear.hidden = input.value.length === 0;
+      if (event instanceof InputEvent) composing = event.isComposing;
+      if (!composing) schedule();
+    });
     form.addEventListener("submit", e => {
       e.preventDefault();
-      if (timer) clearTimeout(timer);
+      if (composing) return;
+      cancelSearch();
       void runSearch(root, input.value);
     });
 
     const resetInput = () => {
       input.value = "";
       input.focus();
-      if (timer) clearTimeout(timer);
+      cancelSearch();
       void runSearch(root, "");
     };
 
     clear.addEventListener("click", resetInput);
     input.addEventListener("keydown", e => {
-      if (e.key === "Escape") {
+      if (e.key === "Escape" && !composing && !e.isComposing) {
         e.preventDefault();
         resetInput();
       }
     });
 
     more.addEventListener("click", () => {
-      void renderBatch(root, state.token);
+      if (timer !== undefined && input.value.trim() !== state.term) return;
+      const token = state.token;
+      void renderBatch(root, token).catch(() => {
+        if (token !== state.token) return;
+        const status = root.querySelector("#folio-search-status");
+        if (status) status.textContent = root.dataset.unavailable || "Search unavailable.";
+      });
     });
 
     void initFilters(root);
 
-    if (urlQ) {
-      input.value = urlQ;
-      void runSearch(root, urlQ);
-    }
+    restoreFromUrl(urlQ);
   }
 
   initSearchPage();
@@ -623,13 +822,21 @@ const categoryTree = folioConfig.categories
 
   .folio-search-input {
     inline-size: 100%;
-    padding: 0.7rem 4.5rem 0.7rem 0.95rem;
+    padding: 0.7rem 0.95rem;
     border: 1px solid var(--sl-color-gray-5);
     border-radius: var(--folio-radius-control, 8px);
     background: var(--sl-color-bg);
     color: var(--sl-color-fg);
     font: inherit;
     font-size: 1rem;
+  }
+
+  .folio-search-form:has(.folio-search-clear:not([hidden])) .folio-search-input {
+    padding-inline-end: 4.5rem;
+  }
+
+  .folio-search-page[data-folio-search-init="1"] .folio-search-input::-webkit-search-cancel-button {
+    display: none;
   }
 
   .folio-search-input:focus {
@@ -654,7 +861,7 @@ const categoryTree = folioConfig.categories
 
   .folio-search-layout {
     display: grid;
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
     gap: 1.25rem;
     align-items: start;
   }
@@ -782,6 +989,21 @@ const categoryTree = folioConfig.categories
     padding-inline-start: 1.55rem;
   }
 
+  .folio-search-cat-children--compact {
+    padding-inline-start: 0;
+  }
+
+  .folio-search-cat-children > .folio-search-cat-branch {
+    flex: 1 1 100%;
+    min-inline-size: 0;
+  }
+
+  .folio-search-cat-label {
+    color: var(--sl-color-gray-2);
+    font-size: 0.78rem;
+    overflow-wrap: anywhere;
+  }
+
   .folio-search-cat-children[hidden] {
     display: none;
   }
@@ -795,6 +1017,9 @@ const categoryTree = folioConfig.categories
   .folio-search-chip {
     display: inline-flex;
     align-items: center;
+    min-inline-size: 0;
+    max-inline-size: 100%;
+    text-align: start;
     gap: 0.3rem;
     margin: 0 !important;
     padding: 0.22rem 0.55rem;
@@ -829,7 +1054,13 @@ const categoryTree = folioConfig.categories
     color: var(--sl-color-text-accent);
   }
 
+  .folio-search-chip-label {
+    min-inline-size: 0;
+    overflow-wrap: anywhere;
+  }
+
   .folio-search-chip-n {
+    flex-shrink: 0;
     font-size: 0.72rem;
     color: var(--sl-color-gray-3);
     font-variant-numeric: tabular-nums;
@@ -873,6 +1104,11 @@ const categoryTree = folioConfig.categories
     padding: 0.85rem 1rem;
     text-decoration: none !important;
     color: var(--sl-color-gray-2);
+  }
+
+  .folio-search-result-link:focus-visible {
+    outline: 2px solid var(--sl-color-accent);
+    outline-offset: -2px;
   }
 
   .folio-search-result-title {
@@ -951,6 +1187,11 @@ const categoryTree = folioConfig.categories
     font: inherit;
     font-size: 0.875rem;
     cursor: pointer;
+  }
+
+  .folio-search-more[aria-disabled="true"] {
+    cursor: wait;
+    opacity: 0.65;
   }
 
   .folio-search-more:hover {

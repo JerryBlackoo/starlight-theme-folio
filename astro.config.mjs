@@ -28,7 +28,12 @@ export default defineConfig({
       title: "Learning Site Fixture",
       description: "Original practice samples for checking a private learning-site application.",
       defaultLocale: "root",
-      locales: { root: { label: "English", lang: "en" } },
+      locales: {
+        root: { label: "English", lang: "en" },
+        ...(process.env.FOLIO_HOME_MODE === "available"
+          ? { "zh-cn": { label: "简体中文", lang: "zh-CN" } }
+          : {}),
+      },
       sidebar: learningSidebarLinks,
       customCss: ["./src/styles/learning-navigation.css"],
       plugins: [

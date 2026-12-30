@@ -5,6 +5,11 @@ import { readFile } from "node:fs/promises";
 
 const before = process.env.FOLIO_RENDER_STAGE === "before";
 const mathPath = "/fixtures/archive/doc-math/";
+const leafPath = "depth-fixture/level-two/level-three/level-four";
+const nestedNotePath = `/${leafPath}/deep-note/`;
+const readingPath = "/fixtures/reading/";
+const readingQuestion = "What is the sum of two and three?";
+const readingAnswerStart = /the sum is/iu;
 
 if (before) {
   test("@F009.before the original parent has no archive reading route", async ({
@@ -169,8 +174,11 @@ if (before) {
     const indexedUrls = indexRecords
       .map(row => new URL(row.url, "http://127.0.0.1:4173").pathname)
       .sort();
-    // Exact combined original public fixture routes. Withheld archive pages remain absent.
+    // Exact original public fixtures, including the catalog and nested note additions.
     expect(indexedUrls).toEqual([
+      nestedNotePath,
+      "/fixtures/catalog-archive-alpha/",
+      "/fixtures/catalog-archive-beta/",
       "/fixtures/catalog-dated/",
       "/fixtures/catalog-undated/",
       "/fixtures/reading/",
@@ -181,6 +189,30 @@ if (before) {
       .replace(/\s+/gu, " ")
       .toLowerCase();
     expect(indexedPayload).toContain("what is the sum of two and three");
+    expect(indexedPayload).toContain("write a short question that distinguishes a definition");
+    expect(indexedPayload).toContain("write the prerequisite in one sentence");
+    expect(indexedPayload).toContain("mark the first unfamiliar step");
+    const nestedRecord = indexRecords.find(
+      entry => new URL(entry.url, "http://127.0.0.1:4173").pathname === nestedNotePath
+    );
+    expect(nestedRecord?.content).toContain("distinguishes a definition");
+    expect(nestedRecord?.content).not.toContain("depth-fixture");
+    expect(nestedRecord?.excerpt).not.toContain("depth-fixture");
+    const readingRecord = indexRecords.find(
+      entry => new URL(entry.url, "http://127.0.0.1:4173").pathname === readingPath
+    );
+    expect(readingRecord?.content).toContain(readingQuestion);
+    expect(readingRecord?.content).not.toMatch(readingAnswerStart);
+    expect(readingRecord?.excerpt).not.toMatch(readingAnswerStart);
+    expect(indexedPayload).not.toContain("the sum is five");
+    process.stdout.write(
+      `F030_SEARCH_FOLDED_ANSWER ${JSON.stringify({
+        project: testInfo.project.name,
+        questionPresent: readingRecord?.content.includes(readingQuestion),
+        answerPrefixInContent: readingAnswerStart.test(readingRecord?.content ?? ""),
+        answerPrefixInExcerpt: readingAnswerStart.test(readingRecord?.excerpt ?? ""),
+      })}\n`
+    );
     for (const excluded of [
       receipt.pin.manifestSha256,
       "0f8769a3e8e61c4680b662c01f00cd8311d08f2a0aa827438e45799fb9ee5dfd",
@@ -219,7 +251,9 @@ if (before) {
           links.map(link => new URL(link.getAttribute("href")!, location.origin).pathname)
         );
       expect(urls.every(url => indexedUrls.includes(url))).toBe(true);
-      if (query === "original-render-v1") expect(urls).toEqual(["/fixtures/reading/"]);
+      if (query === "original-render-v1") {
+        expect([...urls].sort()).toEqual([nestedNotePath, "/fixtures/reading/"]);
+      }
       queryChecks.push({ query, urls });
     }
     await search.fill("piecewise");
@@ -228,7 +262,93 @@ if (before) {
     await expect(page.locator("#folio-search-status")).toHaveText(/^0 results \(\d+ ms\)$/u);
     await expect(page.locator("#folio-search-empty")).toBeVisible();
     await expect(page.locator(".folio-search-result-link")).toHaveCount(0);
-    await capture(page, testInfo, "F009.render", "search-excluded");
+    await capture(page, testInfo, "F009.render", "search-excluded", { fullPage: false });
+
+    await search.press("Escape");
+    await expect(search).toHaveValue("");
+    await expect(page).toHaveURL(url => !url.searchParams.has("q"));
+    const filters = page.locator(".folio-search-filter-details");
+    await expect(filters).toBeVisible();
+    if (!(await filters.evaluate(element => (element as HTMLDetailsElement).open))) {
+      await filters.locator("summary").click();
+    }
+    const tree = page.locator(".folio-search-cat-tree");
+    const leaf = tree.locator(`[data-filter-group="category"][data-filter-value="${leafPath}"]`);
+    const opened = ["Nested samples", "Research collection", "Notes collection"];
+    for (const name of opened) {
+      const toggle = tree.getByRole("button", { name, exact: true });
+      await expect(toggle).toBeVisible();
+      await expect(leaf).toBeHidden();
+      await toggle.press("Enter");
+      await expect(toggle).toHaveAttribute("aria-expanded", "true");
+    }
+    await expect(leaf).toBeVisible();
+    const layout = await leaf.evaluate(element => {
+      let depth = 0;
+      for (let node = element.parentElement; node; node = node.parentElement) {
+        if (node.classList.contains("folio-search-cat-branch")) depth++;
+      }
+      return {
+        label: element.querySelector(".folio-search-chip-label")?.textContent ?? null,
+        fallback: element.parentElement?.classList.contains("folio-search-filter-chips") ?? false,
+        depth,
+      };
+    });
+    expect(layout).toEqual({ label: "Leaf collection", fallback: false, depth: 3 });
+    await capture(page, testInfo, "F009.render", "search-tree-expanded", { fullPage: false });
+
+    await leaf.press("Enter");
+    await expect(leaf).toHaveAttribute("aria-pressed", "true");
+    await expect(page).toHaveURL(url => !url.searchParams.has("q"));
+    const matches = page.locator(".folio-search-result-link");
+    await expect(matches).toHaveCount(1);
+    await expect(matches.first()).toHaveAttribute("href", nestedNotePath);
+    const resultExcerpt = page.locator(".folio-search-result-excerpt");
+    await expect(resultExcerpt).toContainText("distinguishes a definition");
+    await expect(resultExcerpt).not.toContainText("depth-fixture");
+    await capture(page, testInfo, "F009.render", "search-tree-selected", { fullPage: false });
+
+    const samplesToggle = tree.getByRole("button", { name: "Synthetic samples", exact: true });
+    const reading = tree.locator(
+      '[data-filter-group="category"][data-filter-value="fixtures/reading"]'
+    );
+    await expect(reading).toBeHidden();
+    await samplesToggle.press("Enter");
+    await expect(samplesToggle).toHaveAttribute("aria-expanded", "true");
+    await expect(reading).toBeVisible();
+
+    const matchingPaths = () =>
+      matches.evaluateAll(links =>
+        links.map(link => new URL(link.getAttribute("href")!, location.origin).pathname).sort()
+      );
+    await reading.press("Enter");
+    await expect(leaf).toHaveAttribute("aria-pressed", "true");
+    await expect(reading).toHaveAttribute("aria-pressed", "true");
+    await expect(page).toHaveURL(url => !url.searchParams.has("q"));
+    await expect.poll(matchingPaths).toEqual([nestedNotePath, readingPath]);
+    const union = await matchingPaths();
+    await capture(page, testInfo, "F009.render", "search-category-union", { fullPage: false });
+
+    await leaf.press("Enter");
+    await expect(leaf).toHaveAttribute("aria-pressed", "false");
+    await expect(reading).toHaveAttribute("aria-pressed", "true");
+    await expect.poll(matchingPaths).toEqual([readingPath]);
+    const retained = await matchingPaths();
+    const readingExcerpt = page.locator(".folio-search-result-excerpt");
+    await expect(readingExcerpt).toContainText(readingQuestion);
+    await expect(readingExcerpt).not.toContainText(readingAnswerStart);
+    await capture(page, testInfo, "F009.render", "search-category-retained", { fullPage: false });
+
+    await reading.press("Enter");
+    await expect(reading).toHaveAttribute("aria-pressed", "false");
+    await expect(matches).toHaveCount(0);
+    await expect(page.locator("#folio-search-status")).toHaveText("");
+    const rootToggle = tree.getByRole("button", { name: "Nested samples", exact: true });
+    await rootToggle.press("Enter");
+    await expect(rootToggle).toHaveAttribute("aria-expanded", "false");
+    await expect(leaf).toBeHidden();
+    const categoryReceipt = { project: testInfo.project.name, opened, ...layout, union, retained };
+    process.stdout.write(`F030_SEARCH_CATEGORY_TREE ${JSON.stringify(categoryReceipt)}\n`);
     await testInfo.attach("built-search-index-and-query-results", {
       body: Buffer.from(JSON.stringify({ indexedUrls, queryChecks }, null, 2)),
       contentType: "application/json",

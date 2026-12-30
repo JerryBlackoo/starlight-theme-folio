@@ -217,8 +217,14 @@ test("@F012.navigation search shortcut, input and compact TOC", async ({ page },
   await page.goto("/fixtures/reading/");
   await choosePalette(page, palette(info));
   await page.keyboard.press("Control+k");
-  await expect(page).toHaveURL(/\/search\/?$/);
+  await expect(page).toHaveURL(
+    url =>
+      url.pathname.replace(/\/$/u, "") === "/search" &&
+      url.search === "" &&
+      ["", "#folio-search-input"].includes(url.hash)
+  );
   const input = page.getByRole("searchbox", { name: "Search this site", exact: true });
+  if (phase === "after") await expect(input).toBeFocused();
   await input.fill("sum");
   await input.press("Enter");
   const result = page.locator(".folio-search-result-link").filter({ hasText: "Reading sample" });

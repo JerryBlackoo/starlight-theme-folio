@@ -130,6 +130,7 @@ export const zhCN: Record<FolioTranslationKey, string> = {
   "folio.search.devHint": "开发模式提示：请先运行一次构建生成本地 Pagefind 索引。",
   "folio.search.searching": "正在搜索…",
   "folio.search.resultCount": "共找到 {count} 条结果（{ms} ms）",
+  "folio.search.partialResultCount": "已显示 {count} 条结果中的 {shown} 条（{ms} ms）",
 
   // Categories
   "folio.categories.title": "分类",

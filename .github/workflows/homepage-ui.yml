@@ -11,6 +11,7 @@ on:
       - "tests/homepage-view.test.ts"
       - "tests/fixtures/*homepage*"
       - "tests/e2e/homepage.spec.ts"
+      - "tests/browser/search-retry-layout.mjs"
       - "packages/starlight-theme-folio/components/Search.astro"
       - "packages/starlight-theme-folio/routes/search.astro"
       - "tsconfig.homepage.json"
@@ -69,7 +70,7 @@ jobs:
   homepage:
     needs: verify
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: ${{ matrix.mode == 'available' && 25 || 15 }}
     strategy:
       fail-fast: false
       matrix:
@@ -108,7 +109,11 @@ jobs:
             cp "$FOLIO_HOME_FIXTURE/receipt.json" "$FOLIO_HOME_REPORT/fixture.json"
           fi
       - name: Build the actual observed current archive homepage
-        run: bun run build
+        run: |
+          if [[ "$FOLIO_HOME_MODE" == available ]]; then
+            node tests/fixtures/prepare-homepage-search.mjs
+          fi
+          bun run build
       - name: Install the frozen browser harness
         working-directory: harness
         run: |
@@ -126,7 +131,7 @@ jobs:
           const git=(cwd,...args)=>execFileSync('git',args,{cwd,encoding:'utf8'}).trim();
           const harnessCommit=git(harness,'rev-parse','HEAD');
           if(harnessCommit!=='5ddcf75ae142aec851d478121a8789b47d8fe6da') throw Error('Fixed harness mismatch');
-          const sourcePaths=['src/components/HomePage.astro','src/components/StudyStats.astro','src/lib/homepage-view.ts','src/lib/learning-home-data.ts','src/content/docs/index.mdx','tests/fixtures/homepage-fixture.mjs','tests/fixtures/prepare-homepage.mjs','tests/e2e/homepage.spec.ts','packages/starlight-theme-folio/components/Search.astro','packages/starlight-theme-folio/routes/search.astro'];
+          const sourcePaths=['astro.config.mjs','src/components/HomePage.astro','src/components/StudyStats.astro','src/lib/homepage-view.ts','src/lib/learning-home-data.ts','src/content/docs/index.mdx','tests/fixtures/homepage-fixture.mjs','tests/fixtures/prepare-homepage.mjs','tests/fixtures/prepare-homepage-search.mjs','tests/e2e/homepage.spec.ts','tests/browser/search-retry-layout.mjs','packages/starlight-theme-folio/components/Search.astro','packages/starlight-theme-folio/routes/search.astro'];
           const hashes=Object.fromEntries(sourcePaths.map(p=>[p,createHash('sha256').update(fs.readFileSync(path.join(app,p))).digest('hex')]));
           const harnessHashes=Object.fromEntries(['playwright.config.ts','tests/e2e/helpers.ts'].map(p=>[p,createHash('sha256').update(fs.readFileSync(path.join(harness,p))).digest('hex')]));
           const overrides={testDir:path.join(app,'tests/e2e'),testMatch:'homepage.spec.ts',outputDir:path.join(out,'tests'),reporter:[['list'],['json',{outputFile:path.join(out,'results.json')}]]};
@@ -137,6 +142,57 @@ jobs:
           node --check "$FOLIO_HOME_REPORT/homepage.config.mts"
       - name: Real four-view interaction assertions and original captures
         run: ../harness/node_modules/.bin/playwright test --config "$FOLIO_HOME_REPORT/homepage.config.mts"
+      - name: Verify original generated search in WebKit
+        if: matrix.mode == 'available'
+        shell: bash
+        env:
+          FOLIO_SEARCH_BROWSER: webkit
+        run: |
+          mkdir "$FOLIO_HOME_REPORT/webkit"
+          node --input-type=module <<'NODE'
+          import fs from "node:fs";
+          import path from "node:path";
+          import { createHash } from "node:crypto";
+          const root = process.env.FOLIO_HOME_REPORT;
+          const out = path.join(root, "webkit");
+          const input = path.join(root, "homepage.config.mts");
+          const engine = process.env.FOLIO_SEARCH_BROWSER;
+          const overrides = {
+            outputDir: path.join(out, "tests"),
+            reporter: [["list"], ["json", { outputFile: path.join(out, "results.json") }]],
+          };
+          const config = [
+            'import chromium from "../homepage.config.mts";',
+            'export default {',
+            '  ...chromium,',
+            '  ...' + JSON.stringify(overrides) + ',',
+            '  use: { ...chromium.use, browserName: ' + JSON.stringify(engine) + ' },',
+            '};',
+            '',
+          ].join("\n");
+          fs.writeFileSync(path.join(out, "homepage.config.mts"), config);
+          const source = JSON.parse(fs.readFileSync(path.join(root, "source.json"), "utf8"));
+          const digest = data => createHash("sha256").update(data).digest("hex");
+          if (digest(fs.readFileSync(input)) !== source.configSha256) {
+            throw Error("Unexpected generated Chromium fixture configuration");
+          }
+          fs.writeFileSync(path.join(out, "source.json"), JSON.stringify({
+            sourceCommit: source.sourceCommit,
+            sourceTree: source.sourceTree,
+            fixtureClass: source.fixtureClass,
+            runId: source.runId,
+            runAttempt: source.runAttempt,
+            browserName: engine,
+            chromiumConfigSha256: source.configSha256,
+            configSha256: digest(config),
+          }, null, 2) + "\n");
+          NODE
+          (
+            cd ../harness
+            bunx playwright install --with-deps webkit
+          )
+          ../harness/node_modules/.bin/playwright test --config "$FOLIO_HOME_REPORT/webkit/homepage.config.mts" \
+            --grep 'F030 searches and restores a Chinese generated index|F030 displays progress for the Chinese generated pagination index|F030 reaches the last unique result in the generated search index|F030 records the layout of a long search filter label|F030 records initialization completing after leaving Search|F030 records filter-only results across browser Back|F030 reveals the active category branch across browser Back|F030 isolates filters between persisted Search entries|F030 records Pagefind section links beneath a result|F030 records an index chunk interruption and retry|F030 retries an interrupted filter inventory on Enter'
       - name: Export original homepage review details
         if: ${{ !cancelled() }}
         shell: bash
@@ -297,12 +353,24 @@ jobs:
           }
           if (found.size !== profiles.length * phases.length) throw Error("Missing Home jump capture");
           NODE
-      - name: Export exact search shortcut screenshot evidence
+      - name: Export exact Search interaction screenshot evidence
         if: ${{ !cancelled() && matrix.mode == 'available' }}
         shell: bash
         run: |
           export SEARCH_SHORTCUT_REVIEW="$(git show -s --format='%(trailers:key=Folio-Review-Search-Shortcut,valueonly)' HEAD)"
-          if [[ "$SEARCH_SHORTCUT_REVIEW" != baseline && "$SEARCH_SHORTCUT_REVIEW" != candidate ]]; then exit 0; fi
+          export SEARCH_PAGINATION_REVIEW="$(git show -s --format='%(trailers:key=Folio-Review-Search-Pagination,valueonly)' HEAD)"
+          export SEARCH_GENERATED_INDEX="$(git show -s --format='%(trailers:key=Folio-Review-Search-Generated-Index,valueonly)' HEAD)"
+          export SEARCH_PAGINATION_ACTIVATION="$(git show -s --format='%(trailers:key=Folio-Review-Search-Pagination-Activation,valueonly)' HEAD)"
+          export SEARCH_FILTER_REVIEW="$(git show -s --format='%(trailers:key=Folio-Review-Search-Filter,valueonly)' HEAD)"
+          export SEARCH_HISTORY_REVIEW="$(git show -s --format='%(trailers:key=Folio-Review-Search-History,valueonly)' HEAD)"
+          export SEARCH_DEPARTURE_REVIEW="$(git show -s --format='%(trailers:key=Folio-Review-Search-Departure,valueonly)' HEAD)"
+          export SEARCH_LOCALE_REVIEW="$(git show -s --format='%(trailers:key=Folio-Review-Search-Locale,valueonly)' HEAD)"
+          export SEARCH_IME_REVIEW="$(git show -s --format='%(trailers:key=Folio-Review-Search-Ime,valueonly)' HEAD)"
+          export SEARCH_ORDER_REVIEW="$(git show -s --format='%(trailers:key=Folio-Review-Search-Order,valueonly)' HEAD)"
+          export SEARCH_INITIALIZATION_REVIEW="$(git show -s --format='%(trailers:key=Folio-Review-Search-Initialization,valueonly)' HEAD)"
+          export SEARCH_DEBOUNCE_REVIEW="$(git show -s --format='%(trailers:key=Folio-Review-Search-Debounce,valueonly)' HEAD)"
+          export SEARCH_RETRY_REVIEW="$(git show -s --format='%(trailers:key=Folio-Review-Search-Retry,valueonly)' HEAD)"
+          if [[ "$SEARCH_SHORTCUT_REVIEW" != baseline && "$SEARCH_SHORTCUT_REVIEW" != candidate && "$SEARCH_PAGINATION_REVIEW" != yes && "$SEARCH_PAGINATION_ACTIVATION" != yes && "$SEARCH_GENERATED_INDEX" != yes && "$SEARCH_GENERATED_INDEX" != pagination && "$SEARCH_GENERATED_INDEX" != fragment-retry && "$SEARCH_GENERATED_INDEX" != filters && "$SEARCH_GENERATED_INDEX" != chinese && "$SEARCH_FILTER_REVIEW" != yes && "$SEARCH_HISTORY_REVIEW" != yes && "$SEARCH_HISTORY_REVIEW" != navigation && "$SEARCH_HISTORY_REVIEW" != blank-entry && "$SEARCH_DEPARTURE_REVIEW" != yes && "$SEARCH_LOCALE_REVIEW" != yes && "$SEARCH_IME_REVIEW" != yes && "$SEARCH_ORDER_REVIEW" != yes && "$SEARCH_INITIALIZATION_REVIEW" != yes && "$SEARCH_DEBOUNCE_REVIEW" != yes && "$SEARCH_RETRY_REVIEW" != yes && "$SEARCH_RETRY_REVIEW" != blank ]]; then exit 0; fi
           node --input-type=module <<'NODE'
           import fs from "node:fs";
           import path from "node:path";
@@ -311,9 +379,66 @@ jobs:
           const source = JSON.parse(fs.readFileSync(path.join(root, "source.json"), "utf8"));
           if (source.mode !== "available" || source.runId !== process.env.GITHUB_RUN_ID ||
               source.fixtureClass !== "original-public-synthetic") throw Error("Unexpected search source");
-          const phases = process.env.SEARCH_SHORTCUT_REVIEW === "baseline"
+          const pagination = process.env.SEARCH_PAGINATION_REVIEW === "yes";
+          const generated = process.env.SEARCH_GENERATED_INDEX === "yes";
+          const generatedPages = process.env.SEARCH_GENERATED_INDEX === "pagination";
+          const generatedRetry = process.env.SEARCH_GENERATED_INDEX === "fragment-retry";
+          const generatedFilters = process.env.SEARCH_GENERATED_INDEX === "filters";
+          const generatedChinese = process.env.SEARCH_GENERATED_INDEX === "chinese";
+          const activation = process.env.SEARCH_PAGINATION_ACTIVATION === "yes";
+          const filter = process.env.SEARCH_FILTER_REVIEW === "yes";
+          const history = process.env.SEARCH_HISTORY_REVIEW === "yes";
+          const route = process.env.SEARCH_HISTORY_REVIEW === "navigation";
+          const blankEntry = process.env.SEARCH_HISTORY_REVIEW === "blank-entry";
+          const departure = process.env.SEARCH_DEPARTURE_REVIEW === "yes";
+          const locale = process.env.SEARCH_LOCALE_REVIEW === "yes";
+          const ime = process.env.SEARCH_IME_REVIEW === "yes";
+          const order = process.env.SEARCH_ORDER_REVIEW === "yes";
+          const initialization = process.env.SEARCH_INITIALIZATION_REVIEW === "yes";
+          const debounce = process.env.SEARCH_DEBOUNCE_REVIEW === "yes";
+          const retry = process.env.SEARCH_RETRY_REVIEW === "yes";
+          const blankRetry = process.env.SEARCH_RETRY_REVIEW === "blank";
+          const phases = generatedChinese ? ["query", "opened", "returned", "empty"] : generatedFilters ? ["initial", "single", "union", "intersection", "refined-union", "cleared"] : generatedRetry ? ["unavailable", "recovered"] : generatedPages ? ["initial", "middle", "terminal", "opened", "returned"] : generated ? ["focused", "opened", "returned"] : activation ? ["pager", "result", "archive", "native-return", "returned"] : blankEntry ? ["opened", "home", "return"] : locale ? ["queued", "landed", "back"] : blankRetry ? ["unavailable", "recovered", "filtered", "keyword", "cleared", "whitespace"] : retry ? ["initializing", "unavailable", "recovered", "filtered"] : debounce ? ["before-debounce", "debounced", "pager-before-debounce", "pager-debounced"] : initialization ? ["initializing", "before"] : order ? ["newer", "older-settled"] : ime ? ["composing", "committed"] : departure ? ["queued", "landed", "back"] : route ? ["submitted", "blank-route", "back"] : history ? ["submitted", "returned", "cleared"] : filter ? ["initial", "selected"] : pagination ? ["before", "pending", "settled", "replacement-waiting", "replacement-settled", "keyboard-before", "keyboard-final", "focus-retained-pending", "focus-retained-settled"] : process.env.SEARCH_SHORTCUT_REVIEW === "baseline"
             ? ["before", "arrived"] : ["before", "arrived", "refocused", "cleared"];
-          const pattern = /^F030-search-shortcut-(desktop-light|desktop-dark|mobile-light|mobile-dark)-(before|arrived|refocused|cleared)\.png$/;
+          const pattern = generatedChinese
+            ? /^F030-search-generated-chinese-(desktop-light|desktop-dark|mobile-light|mobile-dark)-(query|opened|returned|empty)\.png$/
+            : generatedFilters
+            ? /^F030-search-generated-filters-(desktop-light|desktop-dark|mobile-light|mobile-dark)-(initial|single|union|intersection|refined-union|cleared)\.png$/
+            : generatedRetry
+            ? /^F030-search-generated-retry-(desktop-light|desktop-dark|mobile-light|mobile-dark)-(unavailable|recovered)\.png$/
+            : generatedPages
+            ? /^F030-search-generated-pages-(desktop-light|desktop-dark|mobile-light|mobile-dark)-(initial|middle|terminal|opened|returned)\.png$/
+            : generated
+            ? /^F030-search-generated-(desktop-light|desktop-dark|mobile-light|mobile-dark)-(focused|opened|returned)\.png$/
+            : activation
+            ? /^F030-search-pagination-activation-(desktop-light|desktop-dark|mobile-light|mobile-dark)-(pager|result|archive|native-return|returned)\.png$/
+            : blankEntry
+            ? /^F030-search-blank-entry-(desktop-light|desktop-dark|mobile-light|mobile-dark)-(opened|home|return)\.png$/
+            : locale
+            ? /^F030-search-locale-(desktop-light|desktop-dark|mobile-light|mobile-dark)-(queued|landed|back)\.png$/
+            : blankRetry
+            ? /^F030-search-retry-blank-(desktop-light|desktop-dark|mobile-light|mobile-dark)-(unavailable|recovered|filtered|keyword|cleared|whitespace)\.png$/
+            : retry
+            ? /^F030-search-retry-(desktop-light|desktop-dark|mobile-light|mobile-dark)-(initializing|unavailable|recovered|filtered)\.png$/
+            : debounce
+            ? /^F030-search-order-(desktop-light|desktop-dark|mobile-light|mobile-dark)-(before-debounce|debounced|pager-before-debounce|pager-debounced)\.png$/
+            : initialization
+            ? /^F030-search-pagination-(desktop-light|desktop-dark|mobile-light|mobile-dark)-(initializing|before)\.png$/
+            : order
+            ? /^F030-search-order-(desktop-light|desktop-dark|mobile-light|mobile-dark)-(newer|older-settled)\.png$/
+            : ime
+            ? /^F030-search-ime-(desktop-light|desktop-dark|mobile-light|mobile-dark)-(composing|committed)\.png$/
+            : departure
+            ? /^F030-search-departure-(desktop-light|desktop-dark|mobile-light|mobile-dark)-(queued|landed|back)\.png$/
+            : route
+            ? /^F030-search-route-(desktop-light|desktop-dark|mobile-light|mobile-dark)-(submitted|blank-route|back)\.png$/
+            : history
+            ? /^F030-search-history-(desktop-light|desktop-dark|mobile-light|mobile-dark)-(submitted|returned|cleared)\.png$/
+            : filter
+            ? /^F030-search-filter-(desktop-light|desktop-dark|mobile-light|mobile-dark)-(initial|selected)\.png$/
+            : pagination
+            ? /^F030-search-pagination-(desktop-light|desktop-dark|mobile-light|mobile-dark)-(before|pending|settled|replacement-waiting|replacement-settled|keyboard-before|keyboard-final|focus-retained-pending|focus-retained-settled)\.png$/
+            : /^F030-search-shortcut-(desktop-light|desktop-dark|mobile-light|mobile-dark)-(before|arrived|refocused|cleared)\.png$/;
           const report = path.join(root, "tests");
           const found = new Set();
           for (const child of fs.readdirSync(report, {withFileTypes:true}).filter(d => d.isDirectory())) {
@@ -326,14 +451,18 @@ jobs:
               if (!phases.includes(phase) || found.has(key)) throw Error("Unexpected screenshot " + key);
               found.add(key);
               const bytes = fs.readFileSync(path.join(dir, file));
-              if (bytes.length < 24 || bytes.length > 96 * 1024 ||
-                  bytes.subarray(0, 8).toString("hex") !== "89504e470d0a1a0a") throw Error("Invalid search PNG");
+              const maxBytes = (locale || blankEntry ? 384 : departure && phase === "landed" ? 256 : 96) * 1024;
+              if (bytes.length < 24 || bytes.length > maxBytes ||
+                  bytes.subarray(0, 8).toString("hex") !== "89504e470d0a1a0a") {
+                throw Error("Invalid search PNG " + key + " (" + bytes.length + " bytes)");
+              }
               const data = bytes.toString("base64");
               const chunkSize = 4096;
               const parts = Math.ceil(data.length / chunkSize);
               const sha256 = createHash("sha256").update(bytes).digest("hex");
               for (let part = 0; part < parts; part++) {
-                const line = "FOLIO_SEARCH_SHORTCUT_PNG " + JSON.stringify({
+                const tag = generatedChinese ? "FOLIO_SEARCH_GENERATED_CHINESE_PNG" : generatedFilters ? "FOLIO_SEARCH_GENERATED_FILTERS_PNG" : generatedRetry ? "FOLIO_SEARCH_GENERATED_FRAGMENT_RETRY_PNG" : generatedPages ? "FOLIO_SEARCH_GENERATED_PAGINATION_PNG" : generated ? "FOLIO_SEARCH_GENERATED_INDEX_PNG" : activation ? "FOLIO_SEARCH_PAGINATION_ACTIVATION_PNG" : blankEntry ? "FOLIO_SEARCH_BLANK_ENTRY_PNG" : locale ? "FOLIO_SEARCH_LOCALE_PNG" : retry || blankRetry ? "FOLIO_SEARCH_RETRY_PNG" : debounce ? "FOLIO_SEARCH_DEBOUNCE_PNG" : initialization ? "FOLIO_SEARCH_INITIALIZATION_PNG" : order ? "FOLIO_SEARCH_ORDER_PNG" : ime ? "FOLIO_SEARCH_IME_PNG" : departure ? "FOLIO_SEARCH_DEPARTURE_PNG" : route ? "FOLIO_SEARCH_ROUTE_PNG" : history ? "FOLIO_SEARCH_HISTORY_PNG" : filter ? "FOLIO_SEARCH_FILTER_PNG" : pagination ? "FOLIO_SEARCH_PAGINATION_PNG" : "FOLIO_SEARCH_SHORTCUT_PNG";
+                const line = tag + " " + JSON.stringify({
                   sourceCommit: source.sourceCommit, sourceTree: source.sourceTree, mode: source.mode,
                   profile, phase, width: bytes.readUInt32BE(16), height: bytes.readUInt32BE(20),
                   bytes: bytes.length, sha256, part, parts,
@@ -345,7 +474,147 @@ jobs:
               }
             }
           }
-          if (found.size !== 4 * phases.length) throw Error("Missing search shortcut screenshots");
+          if (found.size !== 4 * phases.length) throw Error("Missing search interaction screenshots");
+          NODE
+      - name: Index cross-browser search screenshots
+        if: ${{ !cancelled() && matrix.mode == 'available' }}
+        shell: bash
+        env:
+          FOLIO_SEARCH_EVIDENCE_JOB_STATUS: ${{ job.status }}
+        run: |
+          export FOLIO_SEARCH_RAW_FEATURE="$(git show -s --format='%(trailers:key=Folio-Search-Raw-Feature,valueonly)' HEAD)"
+          node --input-type=module <<'NODE'
+          import fs from "node:fs";
+          import path from "node:path";
+          import { createHash } from "node:crypto";
+
+          const root = process.env.FOLIO_HOME_REPORT;
+          const alternate = path.join(root, "webkit");
+          const requireEvidence = process.env.FOLIO_SEARCH_EVIDENCE_JOB_STATUS !== "failure";
+          const engines = [["chromium", root], ["webkit", alternate]];
+          const missingSource = engines.find(([, directory]) => !fs.existsSync(path.join(directory, "source.json")));
+          if (missingSource) {
+            if (requireEvidence) throw Error("Missing search source identity: " + missingSource[0]);
+            process.exit(0);
+          }
+          const chromium = JSON.parse(fs.readFileSync(path.join(root, "source.json"), "utf8"));
+          const webkit = JSON.parse(fs.readFileSync(path.join(alternate, "source.json"), "utf8"));
+          if (chromium.sourceCommit !== webkit.sourceCommit || chromium.sourceTree !== webkit.sourceTree ||
+              chromium.runId !== process.env.GITHUB_RUN_ID || chromium.runId !== webkit.runId ||
+              chromium.runAttempt !== process.env.GITHUB_RUN_ATTEMPT || chromium.runAttempt !== webkit.runAttempt ||
+              chromium.mode !== "available" || chromium.fixtureClass !== "original-public-synthetic" ||
+              chromium.fixtureClass !== webkit.fixtureClass || webkit.browserName !== "webkit" ||
+              !/^[a-f0-9]{64}$/.test(chromium.configSha256) ||
+              chromium.configSha256 !== webkit.chromiumConfigSha256) {
+            throw Error("Unexpected engine comparison source");
+          }
+
+          if (requireEvidence) {
+            for (const [engine, directory] of engines) {
+              const file = path.join(directory, "results.json");
+              if (!fs.existsSync(file)) throw Error("Missing search test results: " + engine);
+              const { stats } = JSON.parse(fs.readFileSync(file, "utf8"));
+              if (stats?.unexpected !== 0 || !Number.isInteger(stats.expected) || stats.expected < 1) {
+                throw Error("Search test results are not passing: " + engine);
+              }
+            }
+          }
+
+          const viewports = {
+            "desktop-light": [1440, 900],
+            "desktop-dark": [1440, 900],
+            "mobile-light": [390, 844],
+            "mobile-dark": [390, 844],
+          };
+          const phases = {
+            chinese: ["query", "opened", "returned", "keyboard-resumed", "empty"],
+            "chinese-progress": ["initial", "middle", "complete"],
+            "filter-width": ["focused", "selected"],
+            "init-departure": ["waiting", "departed", "returned"],
+            "filter-history": ["filtered", "opened", "returned"],
+            "tree-history": ["filtered", "opened", "returned"],
+            "persisted-tree": ["first", "second", "back", "forward"],
+            "section-links": ["results", "section-focus", "section-opened"],
+            "index-retry": ["interrupted", "recovered"],
+            "filter-retry": ["interrupted", "after-enter"],
+            "chinese-filter-retry": ["interrupted", "after-enter"],
+            pages: ["initial", "middle", "terminal", "opened", "native-return", "recovered", "returned",
+              "status-initial", "status-middle", "status-final"],
+          };
+          const rawFeature = process.env.FOLIO_SEARCH_RAW_FEATURE;
+          if (rawFeature && !Object.hasOwn(phases, rawFeature)) throw Error("Unknown Search evidence feature");
+          const expected = new Set(engines.flatMap(([engine]) =>
+            Object.entries(phases).flatMap(([feature, stages]) =>
+              Object.keys(viewports).flatMap(profile =>
+                stages.map(phase => [engine, feature, profile, phase].join("/"))))));
+          const pattern = /^F030-search-(generated-(?:chinese-progress|chinese|pages)|filter-width|init-departure|filter-history|tree-history|persisted-tree|section-links|index-retry|filter-retry|chinese-filter-retry)-(desktop-light|desktop-dark|mobile-light|mobile-dark)-([a-z-]+)\.png$/;
+          const records = [];
+          const found = new Set();
+          for (const [browserName, directory] of engines) {
+            const results = path.join(directory, "tests");
+            if (!fs.existsSync(results)) continue;
+            for (const suite of fs.readdirSync(results, { withFileTypes: true })) {
+              if (!suite.isDirectory()) continue;
+              const location = path.join(results, suite.name);
+              for (const file of fs.readdirSync(location)) {
+                const match = pattern.exec(file);
+                if (!match) continue;
+                const [, capture, profile, phase] = match;
+                const feature = capture.replace(/^generated-/, "");
+                const key = [browserName, feature, profile, phase].join("/");
+                if (!expected.has(key)) throw Error("Unexpected search screenshot " + key);
+                if (found.has(key)) throw Error("Duplicate search screenshot " + key);
+                found.add(key);
+                const filePath = path.join(location, file);
+                const bytes = fs.readFileSync(filePath);
+                if (bytes.length < 24 || bytes.subarray(0, 8).toString("hex") !== "89504e470d0a1a0a") {
+                  throw Error("Invalid search screenshot " + key);
+                }
+                const width = bytes.readUInt32BE(16);
+                const height = bytes.readUInt32BE(20);
+                const [viewportWidth, viewportHeight] = viewports[profile];
+                const fullViewport = feature === "chinese" || feature === "filter-width" ||
+                  feature === "init-departure" || feature === "filter-history" ||
+                  feature === "tree-history" || feature === "persisted-tree" ||
+                  feature === "section-links" || feature.endsWith("filter-retry") || phase === "native-return";
+                if (width !== viewportWidth || height < 1 || height > viewportHeight ||
+                    (fullViewport && height !== viewportHeight)) {
+                  throw Error("Unexpected search screenshot dimensions " + key + ": " + width + "x" + height);
+                }
+                const record = {
+                  browserName, feature, profile, phase, sourceCommit: chromium.sourceCommit,
+                  path: path.relative(root, filePath), width, height,
+                  bytes: bytes.length, sha256: createHash("sha256").update(bytes).digest("hex"),
+                };
+                records.push(record);
+                const representative = feature === "filter-history" || feature === "init-departure" ||
+                  feature === "filter-width" || feature === "chinese-progress" ||
+                  (feature === "chinese" && ["returned", "keyboard-resumed"].includes(phase)) ||
+                  (feature === "pages" && ["terminal", "native-return", "recovered",
+                    "status-initial", "status-middle", "status-final"].includes(phase));
+                if (rawFeature ? feature === rawFeature : representative) {
+                  if (bytes.length > 384 * 1024) throw Error("Representative screenshot too large " + key);
+                  const data = bytes.toString("base64");
+                  const size = 4096;
+                  const parts = Math.ceil(data.length / size);
+                  for (let part = 0; part < parts; part++) {
+                    const line = "FOLIO_SEARCH_ENGINE_PNG " + JSON.stringify({
+                      ...record, part, parts, data: data.slice(part * size, (part + 1) * size),
+                    });
+                    await new Promise((resolve, reject) => {
+                      process.stdout.write(line + "\n", error => error ? reject(error) : resolve());
+                    });
+                  }
+                }
+              }
+            }
+          }
+          if (requireEvidence) {
+            const missing = [...expected].filter(key => !found.has(key));
+            if (missing.length) throw Error("Missing cross-browser search screenshots: " + missing.join(", "));
+          }
+          fs.writeFileSync(path.join(root, "search-engine-captures.json"), JSON.stringify(records, null, 2) + "\n");
+          console.log("FOLIO_SEARCH_ENGINE_CAPTURES " + JSON.stringify(records));
           NODE
       - uses: actions/upload-artifact@v4
         if: always()
@@ -354,3 +623,194 @@ jobs:
           path: ${{ env.FOLIO_HOME_REPORT }}
           if-no-files-found: error
           retention-days: 14
+
+  compare-search-pagination:
+    if: >-
+      github.repository == 'JerryBlackoo/starlight-theme-folio' &&
+      github.event_name == 'pull_request' &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          persist-credentials: false
+      - name: Compare original keyboard captures from consecutive commits
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          artifact_ids="$(git show -s --format='%(trailers:key=Folio-Compare-Search-Keyboard,valueonly)' HEAD)"
+          if [[ -z "$artifact_ids" ]]; then exit 0; fi
+          if [[ ! "$artifact_ids" =~ ^([1-9][0-9]*):([1-9][0-9]*)$ ]]; then
+            echo "Expected parent-artifact-id:candidate-artifact-id" >&2
+            exit 1
+          fi
+          parent_id="${BASH_REMATCH[1]}"
+          candidate_id="${BASH_REMATCH[2]}"
+          archive_dir="$(mktemp -d)"
+          trap 'rm -rf "$archive_dir"' EXIT
+          for id in "$parent_id" "$candidate_id"; do
+            endpoint="repos/$GITHUB_REPOSITORY/actions/artifacts/$id"
+            gh api "$endpoint" > "$archive_dir/$id.json"
+            gh api "$endpoint/zip" > "$archive_dir/$id.zip"
+          done
+          candidate_sha="$(jq -er '.workflow_run.head_sha | select(test("^[a-f0-9]{40}$"))' "$archive_dir/$candidate_id.json")"
+          gh api "repos/$GITHUB_REPOSITORY/commits/$candidate_sha" > "$archive_dir/commit.json"
+          python3 - "$archive_dir" "$parent_id" "$candidate_id" <<'PY'
+          import hashlib
+          import json
+          import pathlib
+          import re
+          import struct
+          import sys
+          import zipfile
+
+          root = pathlib.Path(sys.argv[1])
+          ids = sys.argv[2:]
+          profiles = ("desktop-light", "desktop-dark", "mobile-light", "mobile-dark")
+          phases = ("keyboard-before", "keyboard-final")
+          expected = {f"F030-search-pagination-{profile}-{phase}.png"
+                      for profile in profiles for phase in phases}
+          captures = []
+          sources = []
+          for artifact_id in ids:
+              meta = json.loads((root / f"{artifact_id}.json").read_text())
+              run = meta["workflow_run"]
+              with zipfile.ZipFile(root / f"{artifact_id}.zip") as archive:
+                  source = json.loads(archive.read("source.json"))
+                  attempt = source["runAttempt"]
+                  if (str(meta["id"]) != artifact_id or meta["expired"] is not False
+                      or source["runId"] != str(run["id"]) or not re.fullmatch(r"[1-9]\d*", attempt)
+                      or meta["name"] != f'folio-home-available-{run["id"]}-{attempt}'
+                      or source["sourceCommit"] != run["head_sha"] or source["mode"] != "available"
+                      or source["fixtureClass"] != "original-public-synthetic"):
+                      raise ValueError(f"Unexpected screenshot provenance for artifact {artifact_id}")
+                  images = {}
+                  for entry in archive.infolist():
+                      parts = pathlib.PurePosixPath(entry.filename).parts
+                      if len(parts) != 3 or parts[0] != "tests" or parts[-1] not in expected:
+                          continue
+                      if parts[-1] in images or not 24 <= entry.file_size <= 96 * 1024:
+                          raise ValueError(f"Duplicate or oversized screenshot {entry.filename}")
+                      png = archive.read(entry)
+                      if png[:8] != b"\x89PNG\r\n\x1a\n" or png[12:16] != b"IHDR":
+                          raise ValueError(f"Invalid screenshot {entry.filename}")
+                      images[parts[-1]] = png
+              if images.keys() != expected:
+                  raise ValueError(f"Missing screenshots in artifact {artifact_id}: {expected - images.keys()}")
+              captures.append(images)
+              sources.append({"artifactId": int(artifact_id), "runId": run["id"],
+                              "commit": source["sourceCommit"], "tree": source["sourceTree"]})
+
+          baseline, candidate = sources
+          commit = json.loads((root / "commit.json").read_text())
+          if (commit["sha"] != candidate["commit"] or commit["commit"]["tree"]["sha"] != candidate["tree"]
+              or [parent["sha"] for parent in commit["parents"]] != [baseline["commit"]]):
+              raise ValueError("Expected the candidate's direct parent")
+          pairs = []
+          for name in sorted(expected):
+              before, after = [images[name] for images in captures]
+              frames = []
+              for png in (before, after):
+                  width, height = struct.unpack(">II", png[16:24])
+                  if width < 1 or height < 1:
+                      raise ValueError(f"Invalid screenshot dimensions for {name}")
+                  frames.append({"width": width, "height": height, "bytes": len(png),
+                                 "sha256": hashlib.sha256(png).hexdigest()})
+              pairs.append({"file": name, "identical": before == after,
+                            "parent": frames[0], "candidate": frames[1]})
+          receipt = {"parent": baseline, "candidate": candidate, "pairs": pairs}
+          print("FOLIO_SEARCH_KEYBOARD_COMPARISON " + json.dumps(receipt, separators=(",", ":")))
+          PY
+      - name: Read the exact parent filter history originals
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          id="$(git show -s --format='%(trailers:key=Folio-Filter-History-Parent,valueonly)' HEAD)"
+          if [[ -z "$id" ]]; then exit 0; fi
+          if [[ ! "$id" =~ ^[1-9][0-9]*$ ]]; then
+            echo "Expected a parent Search artifact ID" >&2
+            exit 1
+          fi
+          parent="$(git cat-file -p HEAD | sed -n '2s/^parent //p')"
+          if [[ ! "$parent" =~ ^[a-f0-9]{40}$ ]]; then
+            echo "Expected the exact parent SHA" >&2
+            exit 1
+          fi
+          archive_dir="$(mktemp -d)"
+          trap 'rm -rf "$archive_dir"' EXIT
+          endpoint="repos/$GITHUB_REPOSITORY/actions/artifacts/$id"
+          gh api "$endpoint" > "$archive_dir/metadata.json"
+          gh api "$endpoint/zip" > "$archive_dir/images.zip"
+          python3 - "$archive_dir" "$id" "$parent" <<'PY'
+          import base64
+          import hashlib
+          import json
+          import pathlib
+          import struct
+          import sys
+          import zipfile
+
+          directory = pathlib.Path(sys.argv[1])
+          artifact_id, parent = sys.argv[2:]
+          meta = json.loads((directory / "metadata.json").read_text())
+          run = meta["workflow_run"]
+          viewports = {"desktop-light": (1440, 900), "desktop-dark": (1440, 900),
+                       "mobile-light": (390, 844), "mobile-dark": (390, 844)}
+          phases = ("filtered", "opened", "returned")
+          prefixes = {"chromium": ("tests",), "webkit": ("webkit", "tests")}
+          expected = {(engine, profile, phase) for engine in prefixes
+                      for profile in viewports for phase in phases}
+
+          with zipfile.ZipFile(directory / "images.zip") as archive:
+              source = json.loads(archive.read("source.json"))
+              attempt = source["runAttempt"]
+              if (str(meta["id"]) != artifact_id or meta["expired"] is not False
+                  or run["head_sha"] != parent or source["sourceCommit"] != parent
+                  or source["runId"] != str(run["id"])
+                  or meta["name"] != f'folio-home-available-{run["id"]}-{attempt}'
+                  or source["mode"] != "available"
+                  or source["fixtureClass"] != "original-public-synthetic"):
+                  raise ValueError("Unexpected parent screenshot provenance")
+              records = [row for row in json.loads(archive.read("search-engine-captures.json"))
+                         if row["feature"] == "filter-history"]
+              keys = [(row["browserName"], row["profile"], row["phase"]) for row in records]
+              if len(keys) != len(expected) or set(keys) != expected:
+                  raise ValueError("Unexpected parent filter-history screenshot matrix")
+              print("FOLIO_FILTER_HISTORY_PARENT " + json.dumps({
+                  "artifactId": int(artifact_id), "commit": parent, "tree": source["sourceTree"],
+              }))
+              for row in records:
+                  engine, profile, phase = (row[key] for key in ("browserName", "profile", "phase"))
+                  parts = pathlib.PurePosixPath(row["path"]).parts
+                  prefix = prefixes[engine]
+                  name = f"F030-search-filter-history-{profile}-{phase}.png"
+                  if (len(parts) != len(prefix) + 2 or parts[:len(prefix)] != prefix
+                      or parts[-1] != name or row["sourceCommit"] != parent):
+                      raise ValueError("Unexpected parent screenshot path: " + row["path"])
+                  info = archive.getinfo(row["path"])
+                  if not 24 <= info.file_size <= 384 * 1024 or info.file_size != row["bytes"]:
+                      raise ValueError("Unexpected parent screenshot size: " + row["path"])
+                  png = archive.read(info)
+                  width, height = struct.unpack(">II", png[16:24])
+                  if (png[:8] != b"\x89PNG\r\n\x1a\n" or png[12:16] != b"IHDR"
+                      or (width, height) != viewports[profile]
+                      or (width, height) != (row["width"], row["height"])
+                      or hashlib.sha256(png).hexdigest() != row["sha256"]):
+                      raise ValueError("Unexpected parent screenshot content: " + row["path"])
+                  encoded = base64.b64encode(png).decode("ascii")
+                  size = 4096
+                  count = (len(encoded) + size - 1) // size
+                  for index in range(count):
+                      print("FOLIO_SEARCH_ENGINE_PNG " + json.dumps({
+                          **row, "part": index, "parts": count,
+                          "data": encoded[index * size:(index + 1) * size],
+                      }))
+              print("FOLIO_SEARCH_ENGINE_CAPTURES " + json.dumps(records))
+          PY
