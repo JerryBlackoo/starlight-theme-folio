@@ -1720,7 +1720,8 @@ async function observePublicSearchCategoryTree(page, frames) {
   const choice = chips.nth(deepest.index);
   await choice.press("Enter");
   await expect(choice).toHaveAttribute("aria-pressed", "true");
-  await expect(page).toHaveURL(url => url.origin === home.origin && url.pathname === route.pathname);
+  const onSearch = url => url.origin === home.origin && url.pathname === route.pathname;
+  await expect(page).toHaveURL(onSearch);
   frames.push(await capture(page, "search_category_selected"));
   return {
     status: "category_selected",
