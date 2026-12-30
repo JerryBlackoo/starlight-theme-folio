@@ -248,7 +248,7 @@ Fork 首页新增近期更新直达入口。独立云端在有资料和未配置
 
 **F-030 显式空查询的返回。** Fork 的四种托管 Chromium 配置先提交查询，再访问带空 `q` 和额外参数的搜索页，从首页点击搜索入口返回。基线恢复旧查询及结果。修复后移除空 `q`，保留额外参数和空白输入，返回时旧结果未出现。直接打开无 `q` 的搜索页仍保留此前保存的返回地址。独立复核核对了 12 组全视口原图。8 组逐字节相同，其余 4 张都为返回页，差异集中在查询、结果和空态区域及页脚回流。 [基线原图](https://github.com/JerryBlackoo/starlight-theme-folio/actions/runs/52668689412/artifacts/18205804601) [修复后原图](https://github.com/JerryBlackoo/starlight-theme-folio/actions/runs/52669491179/artifacts/18207726179)
 
-在公开参考的后置采样中，1440 × 900 的两种配色均从首页恢复原查询、输入和实际结果。390 × 844 的灰色配置在返回时超时，深色配置未定位到唯一的搜索入口。两种实现的返回行为已在桌面配置中观察到差异。参考回执含 9 份截图元数据，参考原图对照、模拟移动视口的后置采样、真机和 Fork 实际搜索服务仍待验收。 [公开参考回执](https://github.com/JerryBlackoo/starlight-theme-folio/actions/runs/52674310508/artifacts/18208729083) [Fork 草稿](https://github.com/JerryBlackoo/starlight-theme-folio/pull/121)
+在公开参考的后置采样中，1440 × 900 的两种配色均从首页恢复原查询、输入和实际结果。390 × 844 的灰色配置在返回时超时，深色配置未定位到唯一的搜索入口。首次复测记录了 9 份截图元数据。后续在首页 URL 更新且旧搜索输入框不可见后确认搜索链接唯一，并在截图后重新定位。两种宽度及两种配色的四组复测均在等待结果后确认，参考端恢复原查询、输入和实际结果。该次记录有 12 份截图元数据。两种实现的返回行为差异已覆盖这四种托管 Chromium 配置。参考原图对照、真机和 Fork 实际搜索服务仍待验收。 [首次参考回执](https://github.com/JerryBlackoo/starlight-theme-folio/actions/runs/52674310508/artifacts/18208729083) [四组复测回执](https://github.com/JerryBlackoo/starlight-theme-folio/actions/runs/52675625255/artifacts/18208664056) [Fork 草稿](https://github.com/JerryBlackoo/starlight-theme-folio/pull/121)
 
 ## 阅读、显示与打印
 
