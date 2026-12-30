@@ -126,6 +126,7 @@ jobs:
             search-retry-blank) scenario=(search-retry-blank) ;;
             search-pagination) scenario=(search-pagination) ;;
             keyboard-search-pagination) scenario=(search-pagination-keyboard) ;;
+            search-pagination-category-query) scenario=(search-pagination-category-query) ;;
             keyboard-search-pagination-final) scenario=(search-pagination-final) ;;
             pointer-home-category-cards) scenario=(home-category-cards) ;;
             keyboard-home-category-cards) scenario=(home-category-cards-keyboard) ;;
@@ -300,6 +301,7 @@ jobs:
             const keyboardCards = categoryCards && reference.categoryCardActivation === "keyboard";
             const keyboardPagination = searchPagination && reference.searchPaginationActivation === "keyboard";
             const terminalPagination = keyboardPagination && reference.searchPaginationBoundary === "terminal";
+            const categoryPagination = searchPagination && reference.searchPaginationQuery !== undefined;
             const phases = new Map(searchPagination ? [
               ["search_shortcut_home", "/"],
               [terminalPagination ? "search_pagination_final_before" : "search_pagination_before", "/search/"],
@@ -391,7 +393,12 @@ jobs:
                   (pagerKeys.reportedTotal === null || pagerKeys.reportedTotal === item.after?.count) &&
                   Number.isInteger(pagerKeys.activations) && pagerKeys.activations >= 1 && pagerKeys.activations <= 7 &&
                   Number.isInteger(pagerKeys.queryIndex) && pagerKeys.queryIndex >= 0 && pagerKeys.queryIndex <= 2);
-              const interactionVerified = searchPagination ? paginationVerified && paginationKeyboardVerified
+              const paginationQueryVerified = !categoryPagination ||
+                keyboardPagination && !terminalPagination && reference.searchPaginationQuery === "2026 真题" &&
+                  item.query === reference.searchPaginationQuery && item.beforeMatchesQuery === true &&
+                  item.afterMatchesQuery === true;
+              const interactionVerified = searchPagination
+                ? paginationVerified && paginationKeyboardVerified && paginationQueryVerified
                 : searchShortcut ? shortcutVerified : categoryCards
                 ? counts(item.before) && counts(item.after) && item.response === true && keyboardVerified
                 : updatesJump ? jumpVerified

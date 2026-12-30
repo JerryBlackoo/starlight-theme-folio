@@ -50,13 +50,14 @@ const publicSearchInput = 'input:is([type="search"], [name="q"])';
 const searchOrder = process.argv[2] === "search-order";
 const searchOrderQueries = ["红黑树", searchHistoryQuery];
 const categorySearchQuery = "2026 真题";
+const searchCategoryPagination = process.argv[2] === "search-pagination-category-query";
 const categorySearchWitnesses = {
   math: "/posts/graduate-entrance/math/real/2026-math1",
   computer: "/posts/graduate-entrance/408/codes/408-true-questions",
 };
 const allowedSearchQueries = new Set([
   ...(searchHistory || searchDeparture || searchIme || searchExcerpt ? [searchHistoryQuery] : []),
-  ...(searchCategoryTree ? [categorySearchQuery] : []),
+  ...(searchCategoryTree || searchCategoryPagination ? [categorySearchQuery] : []),
   ...(searchBlankEntry ? [searchHistoryQuery, ""] : []),
   ...(searchDeparture ? [searchDepartureDraft] : []),
   ...(searchIme ? [searchImeDraft] : []),
@@ -65,7 +66,9 @@ const allowedSearchQueries = new Set([
 ]);
 const searchPaginationFinal = process.argv[2] === "search-pagination-final";
 const searchPaginationKeyboard =
-  process.argv[2] === "search-pagination-keyboard" || searchPaginationFinal;
+  process.argv[2] === "search-pagination-keyboard" ||
+  searchPaginationFinal ||
+  searchCategoryPagination;
 const searchPagination = process.argv[2] === "search-pagination" || searchPaginationKeyboard;
 const observeSearch =
   searchShortcut ||
@@ -3212,7 +3215,8 @@ async function observeHomeNavigation(browser, dimensions, requestedTheme) {
           };
         }
         await page.waitForLoadState("load");
-        await input.fill("计算机");
+        const query = searchCategoryPagination ? categorySearchQuery : "计算机";
+        await input.fill(query);
         await input.press("Enter");
 
         step = "await_public_initial_results";
@@ -3235,6 +3239,11 @@ async function observeHomeNavigation(browser, dimensions, requestedTheme) {
             documentReceipts,
           };
         }
+        const queryMatches = async () => {
+          const urlQuery = new URL(page.url()).searchParams.get("q");
+          return urlQuery === query && (await input.inputValue()) === query;
+        };
+        const beforeMatchesQuery = searchCategoryPagination && (await queryMatches());
         const initial = await readResults();
         const before = summarize(initial.primaryPaths);
         const visibleMore = more.filter({ visible: true });
@@ -3304,6 +3313,9 @@ async function observeHomeNavigation(browser, dimensions, requestedTheme) {
         frames.push(await capture(page, "search_pagination_after"));
         return {
           status: orderPreserved ? "observed" : "primary_results_unverified",
+          ...(searchCategoryPagination
+            ? { query, beforeMatchesQuery, afterMatchesQuery: await queryMatches() }
+            : {}),
           ...(keyboard ? { keyboard } : {}),
           dimensions,
           requestedTheme,
@@ -4086,6 +4098,7 @@ await writeFile(
         ? {
             searchPaginationActivation: searchPaginationKeyboard ? "keyboard" : "pointer",
             searchPaginationBoundary: searchPaginationFinal ? "terminal" : "one_page",
+            ...(searchCategoryPagination ? { searchPaginationQuery: categorySearchQuery } : {}),
           }
         : {}),
       probeSha256: sourceHash,
