@@ -50,7 +50,9 @@ const publicSearchInput = 'input:is([type="search"], [name="q"])';
 const searchOrder = process.argv[2] === "search-order";
 const searchOrderQueries = ["红黑树", searchHistoryQuery];
 const allowedSearchQueries = new Set([
-  ...(searchHistory || searchDeparture || searchIme || searchExcerpt ? [searchHistoryQuery] : []),
+  ...(searchHistory || searchDeparture || searchIme || searchExcerpt || searchCategoryTree
+    ? [searchHistoryQuery]
+    : []),
   ...(searchBlankEntry ? [searchHistoryQuery, ""] : []),
   ...(searchDeparture ? [searchDepartureDraft] : []),
   ...(searchIme ? [searchImeDraft] : []),
@@ -1706,72 +1708,93 @@ async function observePublicSearchExcerpt(page, frames) {
 async function observePublicSearchCategoryTree(page, frames) {
   const route = new URL("/search/", home);
   await page.goto(route.href, { waitUntil: "domcontentloaded" });
-  const input = page.locator(`main :is(${publicSearchInput})`).filter({ visible: true });
+  const main = page.locator("main");
+  const input = main.locator(publicSearchInput).filter({ visible: true });
   await input.waitFor();
-  const details = page.locator("main .folio-search-filter-details").filter({ visible: true });
-  await details.waitFor({ timeout: 6000 }).catch(error => {
+
+  const filterHeading = main.getByText(/^(分类|筛选|分类筛选|Filters|Categories)$/u);
+  const disclosures = main.locator(
+    'summary, button[aria-expanded], [role="button"][aria-expanded]'
+  );
+  const chips = main.locator('button[aria-pressed], [role="button"][aria-pressed]');
+  const signal = async () => ({
+    headings: await filterHeading.filter({ visible: true }).count(),
+    visibleDisclosures: await disclosures.filter({ visible: true }).count(),
+    visiblePressedControls: await chips.filter({ visible: true }).count(),
+    knownCategoryLabels: await main
+      .getByText(/^(硕士研究生招生考试|考研数学|计算机408)$/u)
+      .filter({ visible: true })
+      .count(),
+  });
+  const initial = await signal();
+  frames.push(await capture(page, "search_category_controls"));
+  await input.fill(searchHistoryQuery);
+  await input.press("Enter");
+
+  const knownResult = [article.pathname, articleAlias.pathname]
+    .map(href => `a[href="${href}"]`)
+    .join(", ");
+  const result = main.locator(knownResult).filter({ visible: true }).first();
+  await result.waitFor({ timeout: 12000 }).catch(error => {
     if (error.name !== "TimeoutError") throw error;
   });
-  frames.push(await capture(page, "search_category_controls"));
-  if ((await details.count()) !== 1) return { status: "one_filter_panel_not_observed" };
-  if (!(await details.evaluate(element => element.open))) {
-    await details.locator("summary").click();
+  const searched = await signal();
+  const queryPresent = new URL(page.url()).searchParams.get("q") === searchHistoryQuery;
+  const targetObserved = await result.isVisible();
+  frames.push(await capture(page, "search_category_query"));
+  const receipt = { initial, searched, queryPresent, targetObserved, opened: [] };
+  if (!queryPresent || !targetObserved) return { status: "query_not_observed", ...receipt };
+
+  const math = chips.and(main.getByRole("button", { name: /^考研数学(?:\s*\d+)?$/u }));
+  if ((await math.filter({ visible: true }).count()) === 0) {
+    const parents = [
+      ["filters", /^(分类|筛选|分类筛选|Filters|Categories)$/u],
+      ["exam", /^(?:(?:展开|收起)\s*)?硕士研究生招生考试(?:\s*\d+)?$/u],
+    ];
+    for (const [label, name] of parents) {
+      const named = main.getByText(name).or(main.getByRole("button", { name }));
+      const toggle = disclosures.and(named);
+      const visible = toggle.filter({ visible: true });
+      if ((await visible.count()) !== 1) continue;
+      const alreadyOpen = await visible.evaluate(element =>
+        element.tagName === "SUMMARY"
+          ? element.parentElement?.open === true
+          : element.getAttribute("aria-expanded") === "true"
+      );
+      if (!alreadyOpen) {
+        await visible.press("Enter");
+        receipt.opened.push(label);
+      }
+    }
   }
-  const tree = details.locator(".folio-search-cat-tree");
-  if (!(await tree.isVisible())) return { status: "category_tree_not_observed" };
-  let group = tree;
-  let expanded = 0;
-  for (let depth = 0; depth < 4; depth++) {
-    const branches = group.locator(":scope > .folio-search-cat-branch");
-    const branchIndex = await branches.evaluateAll(nodes => {
-      const depths = nodes.map(node => {
-        if (!node.querySelector(":scope > .folio-search-cat-row .folio-search-cat-toggle")) {
-          return -1;
-        }
-        const chips = [...node.querySelectorAll('button[data-filter-group="category"]')];
-        const chipDepths = chips.map(chip => (chip.dataset.filterValue ?? "").split("/").length);
-        return Math.max(0, ...chipDepths);
-      });
-      const deepest = Math.max(-1, ...depths);
-      return deepest < 0 ? -1 : depths.indexOf(deepest);
-    });
-    if (branchIndex === -1) break;
-    const branch = branches.nth(branchIndex);
-    const toggle = branch.locator(
-      ':scope > .folio-search-cat-row button[type="button"][aria-expanded]'
-    );
-    if (!(await toggle.isVisible())) break;
-    if ((await toggle.getAttribute("aria-expanded")) === "false") await toggle.press("Enter");
-    await expect(toggle).toHaveAttribute("aria-expanded", "true");
-    expanded++;
-    group = branch.locator(":scope > .folio-search-cat-children");
-  }
-  const chips = tree
-    .locator('button[type="button"][data-filter-group="category"][aria-pressed]')
-    .filter({ visible: true });
-  const categories = await chips.evaluateAll(elements =>
-    elements.map((element, index) => ({
-      index,
-      depth: (element.dataset.filterValue ?? "").split("/").length,
-      fallback: element.parentElement.classList.contains("folio-search-filter-chips"),
-    }))
-  );
+  receipt.expanded = await signal();
   frames.push(await capture(page, "search_category_expanded"));
-  const deepest = [...categories].sort((a, b) => b.depth - a.depth)[0];
-  if (!deepest) return { status: "category_choices_not_observed", expanded };
-  const choice = chips.nth(deepest.index);
-  await choice.press("Enter");
-  await expect(choice).toHaveAttribute("aria-pressed", "true");
-  const onSearch = url => url.origin === home.origin && url.pathname === route.pathname;
-  await expect(page).toHaveURL(onSearch);
+  const visibleMath = math.filter({ visible: true });
+  if ((await visibleMath.count()) !== 1) return { status: "math_control_not_observed", ...receipt };
+  const selection = await visibleMath.getAttribute("aria-pressed");
+  if (selection !== "false") return { status: "unexpected_selection_state", ...receipt };
+  await visibleMath.press("Enter");
+  await expect(visibleMath).toHaveAttribute("aria-pressed", "true");
+  await expect(page).toHaveURL(
+    url => url.origin === home.origin && searchPagePaths.includes(url.pathname)
+  );
+  const waitForTarget = () =>
+    result.waitFor({ timeout: 3500 }).catch(error => {
+      if (error.name !== "TimeoutError") throw error;
+    });
+  await waitForTarget();
   frames.push(await capture(page, "search_category_selected"));
+  const visibleWithSelection = await result.isVisible();
+
+  await visibleMath.press("Enter");
+  await expect(visibleMath).toHaveAttribute("aria-pressed", "false");
+  await waitForTarget();
+  frames.push(await capture(page, "search_category_deselected"));
   return {
-    status: "category_selected",
-    expanded,
-    selectedDepth: deepest.depth,
-    selectedFallback: deepest.fallback,
-    visibleFallbackDepths: categories.filter(item => item.fallback).map(item => item.depth),
-    queryPresent: new URL(page.url()).searchParams.has("q"),
+    ...receipt,
+    status: "category_control_toggled",
+    visibleWithSelection,
+    queryRetained: new URL(page.url()).searchParams.get("q") === searchHistoryQuery,
   };
 }
 
