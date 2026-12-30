@@ -170,6 +170,50 @@ jobs:
         env:
           FOLIO_RENDER_STAGE: after
         run: ../harness/node_modules/.bin/playwright test --config "$FOLIO_RENDER_REPORT/after.config.mts"
+      - name: Export the four original Search exclusion screenshots for review
+        shell: bash
+        run: |
+          node --input-type=module <<'NODE'
+          import fs from "node:fs";
+          import path from "node:path";
+          import { createHash } from "node:crypto";
+          const out = path.join(process.env.FOLIO_RENDER_REPORT, "after");
+          const source = JSON.parse(fs.readFileSync(path.join(out, "source.json"), "utf8"));
+          const tests = path.join(out, "tests");
+          const frame = "F009.render-search-excluded";
+          const profiles = new Set(["desktop-light", "desktop-dark", "mobile-light", "mobile-dark"]);
+          for (const directory of fs.readdirSync(tests, { withFileTypes: true })) {
+            if (!directory.isDirectory()) continue;
+            const folder = path.join(tests, directory.name);
+            const metadata = path.join(folder, frame + ".json");
+            if (!fs.existsSync(metadata)) continue;
+            const receipt = JSON.parse(fs.readFileSync(metadata, "utf8"));
+            const bytes = fs.readFileSync(path.join(folder, frame + ".png"));
+            const proof = JSON.parse(fs.readFileSync(path.join(folder, receipt.stabilization.captureProof), "utf8"));
+            const sha256 = createHash("sha256").update(bytes).digest("hex");
+            if (!profiles.delete(receipt.project) || receipt.sourceCommit !== source.sourceCommit ||
+                source.evidenceClass !== "original-synthetic-fixture" || proof.sourceCommit !== source.sourceCommit ||
+                receipt.screenshot.sha256 !== sha256 || receipt.screenshot.area !== "viewport" ||
+                !proof.stable || proof.attempts.length < 2 ||
+                !proof.attempts.slice(-2).every(attempt => attempt.sha256 === sha256) ||
+                !bytes.subarray(0, 8).equals(Buffer.from("89504e470d0a1a0a", "hex")) ||
+                bytes.length > 384 * 1024) throw Error("Invalid original Search screenshot");
+            const width = bytes.readUInt32BE(16);
+            const height = bytes.readUInt32BE(20);
+            if (width !== receipt.viewport.width || height !== receipt.viewport.height) {
+              throw Error("Search screenshot viewport mismatch");
+            }
+            const encoded = bytes.toString("base64");
+            const chunks = encoded.match(/.{1,16000}/g);
+            console.log("FOLIO_SEARCH_INDEX_FRAME " + JSON.stringify({ project: receipt.project,
+              theme: receipt.theme, url: receipt.url, sourceCommit: source.sourceCommit,
+              sourceTree: source.sourceTree, width, height, sha256, bytes: bytes.length, parts: chunks.length }));
+            for (const [i, chunk] of chunks.entries()) {
+              console.log("FOLIO_SEARCH_INDEX_PNG " + receipt.project + " " + (i + 1) + " " + chunk);
+            }
+          }
+          if (profiles.size) throw Error("Missing original Search exclusion screenshots");
+          NODE
       - name: Preserve both actual stages and their assertions
         if: always()
         uses: actions/upload-artifact@v4

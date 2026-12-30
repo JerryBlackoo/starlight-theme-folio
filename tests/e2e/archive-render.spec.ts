@@ -169,8 +169,11 @@ if (before) {
     const indexedUrls = indexRecords
       .map(row => new URL(row.url, "http://127.0.0.1:4173").pathname)
       .sort();
-    // Exact combined original public fixture routes. Withheld archive pages remain absent.
+    // Exact original public fixtures, including the catalog and nested note additions.
     expect(indexedUrls).toEqual([
+      "/depth-fixture/level-two/level-three/level-four/deep-note/",
+      "/fixtures/catalog-archive-alpha/",
+      "/fixtures/catalog-archive-beta/",
       "/fixtures/catalog-dated/",
       "/fixtures/catalog-undated/",
       "/fixtures/reading/",
@@ -181,6 +184,9 @@ if (before) {
       .replace(/\s+/gu, " ")
       .toLowerCase();
     expect(indexedPayload).toContain("what is the sum of two and three");
+    expect(indexedPayload).toContain("write a short question that distinguishes a definition");
+    expect(indexedPayload).toContain("write the prerequisite in one sentence");
+    expect(indexedPayload).toContain("mark the first unfamiliar step");
     for (const excluded of [
       receipt.pin.manifestSha256,
       "0f8769a3e8e61c4680b662c01f00cd8311d08f2a0aa827438e45799fb9ee5dfd",
@@ -228,7 +234,7 @@ if (before) {
     await expect(page.locator("#folio-search-status")).toHaveText(/^0 results \(\d+ ms\)$/u);
     await expect(page.locator("#folio-search-empty")).toBeVisible();
     await expect(page.locator(".folio-search-result-link")).toHaveCount(0);
-    await capture(page, testInfo, "F009.render", "search-excluded");
+    await capture(page, testInfo, "F009.render", "search-excluded", { fullPage: false });
     await testInfo.attach("built-search-index-and-query-results", {
       body: Buffer.from(JSON.stringify({ indexedUrls, queryChecks }, null, 2)),
       contentType: "application/json",
