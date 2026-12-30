@@ -54,8 +54,11 @@ const searchCategoryPaginationDirect =
   process.argv[2] === "search-pagination-category-query-direct";
 const searchCategoryPaginationFinal =
   process.argv[2] === "search-pagination-category-query-terminal" || searchCategoryPaginationDirect;
+const searchPaginationBack = process.argv[2] === "search-pagination-category-query-back";
 const searchCategoryPagination =
-  process.argv[2] === "search-pagination-category-query" || searchCategoryPaginationFinal;
+  process.argv[2] === "search-pagination-category-query" ||
+  searchCategoryPaginationFinal ||
+  searchPaginationBack;
 const categorySearchWitnesses = {
   math: "/posts/graduate-entrance/math/real/2026-math1",
   computer: "/posts/graduate-entrance/408/codes/408-true-questions",
@@ -150,6 +153,7 @@ const documentPaths = new Set(
     searchHistory || searchDeparture
       ? [home.pathname, ...searchPagePaths, article.pathname, articleAlias.pathname]
       : null,
+    searchPaginationBack ? [home.pathname, ...searchPagePaths, archive.pathname, archiveAlias.pathname] : null,
     observeSearch ? [home.pathname, ...searchPagePaths] : null,
     homeUpdatesKeyboard ? [home.pathname] : null,
     observeHomeArchive ? [home.pathname, archive.pathname, archiveAlias.pathname] : null,
@@ -2817,10 +2821,16 @@ async function observeHomeNavigation(browser, dimensions, requestedTheme) {
     if (observeSearch) {
       step = "open_search_with_shortcut";
       frames.push(await capture(page, "search_shortcut_home"));
-      await page.keyboard.press("Control+k");
-      await page.waitForURL(
-        url => url.origin === home.origin && searchPagePaths.includes(url.pathname)
-      );
+      if (searchPaginationBack) {
+        const target = new URL("/search/", home);
+        target.searchParams.set("q", categorySearchQuery);
+        await page.goto(target.href, { waitUntil: "load", timeout: 12000 });
+      } else {
+        await page.keyboard.press("Control+k");
+        await page.waitForURL(
+          url => url.origin === home.origin && searchPagePaths.includes(url.pathname)
+        );
+      }
       const input = main.locator('input:is([type="search"], [name="q"])').filter({ visible: true });
       await input.waitFor();
       if (searchHistory || searchDeparture) {
@@ -3315,8 +3325,10 @@ async function observeHomeNavigation(browser, dimensions, requestedTheme) {
         }
         await page.waitForLoadState("load");
         const query = searchCategoryPagination ? categorySearchQuery : "计算机";
-        await input.fill(query);
-        await input.press("Enter");
+        if (!searchPaginationBack) {
+          await input.fill(query);
+          await input.press("Enter");
+        }
 
         step = "await_public_initial_results";
         try {
@@ -3405,11 +3417,52 @@ async function observeHomeNavigation(browser, dimensions, requestedTheme) {
                 return "other";
               });
         }
-        frames.push(await capture(page, "search_pagination_after"));
+        const afterFrame = await capture(page, "search_pagination_after");
+        frames.push(afterFrame);
+        const afterMatchesQuery = searchCategoryPagination && (await queryMatches(query));
+        let archiveBack;
+        if (searchPaginationBack && orderPreserved && before && after && afterMatchesQuery) {
+          step = "open_allowed_public_archive_after_pagination";
+          const response = await page.goto(archive.href, {
+            waitUntil: "domcontentloaded",
+            timeout: 12000,
+          });
+          await main.getByRole("heading", { level: 1 }).filter({ visible: true }).first().waitFor();
+          if (!response?.ok() || page.url() !== archive.href) {
+            return { status: "incomplete", step, dimensions, requestedTheme, frames, documentReceipts };
+          }
+          frames.push(await capture(page, "search_pagination_archive"));
+
+          step = "observe_native_public_pagination_return";
+          await page.goBack({ waitUntil: "domcontentloaded" });
+          await page.waitForURL(url => url.origin === home.origin && searchPagePaths.includes(url.pathname));
+          await expect.poll(() => queryMatches(query)).toBe(true);
+          await results.first().waitFor();
+          const returned = await readResults();
+          const returnedFrame = await capture(page, "search_pagination_native_return");
+          frames.push(returnedFrame);
+          const activeRegion = await input.evaluate(node => {
+            const active = document.activeElement;
+            if (active === document.body) return "body";
+            if (active === node) return "search";
+            return active instanceof HTMLAnchorElement ? "link" : "other";
+          });
+          archiveBack = {
+            beforeScrollY: afterFrame.scrollY,
+            returnedScrollY: returnedFrame.scrollY,
+            activeRegion,
+            queryRestored: await queryMatches(query),
+            initialOrderRestored: initial.primaryPaths.every(
+              (post, position) => returned.primaryPaths?.[position] === post
+            ),
+            mounted: summarize(returned.primaryPaths),
+          };
+        }
         return {
           status: orderPreserved ? "observed" : "primary_results_unverified",
+          ...(archiveBack ? { archiveBack } : {}),
           ...(searchCategoryPagination
-            ? { query, beforeMatchesQuery, afterMatchesQuery: await queryMatches(query) }
+            ? { query, beforeMatchesQuery, afterMatchesQuery }
             : {}),
           ...(keyboard ? { keyboard } : {}),
           dimensions,
@@ -4192,6 +4245,7 @@ await writeFile(
       ...(searchPagination
         ? {
             searchPaginationActivation: searchPaginationKeyboard ? "keyboard" : "pointer",
+            ...(searchPaginationBack ? { searchPaginationBack: true } : {}),
             searchPaginationBoundary: searchPaginationFinal ? "terminal" : "one_page",
             ...(searchCategoryPagination ? { searchPaginationQuery: categorySearchQuery } : {}),
             ...(searchCategoryPaginationDirect

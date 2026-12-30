@@ -127,6 +127,7 @@ jobs:
             search-pagination) scenario=(search-pagination) ;;
             keyboard-search-pagination) scenario=(search-pagination-keyboard) ;;
             search-pagination-category-query) scenario=(search-pagination-category-query) ;;
+            search-pagination-category-query-back) scenario=(search-pagination-category-query-back) ;;
             search-pagination-category-query-terminal) scenario=(search-pagination-category-query-terminal) ;;
             search-pagination-category-query-direct) scenario=(search-pagination-category-query-direct) ;;
             keyboard-search-pagination-final) scenario=(search-pagination-final) ;;
@@ -148,6 +149,7 @@ jobs:
           printf 'Public observation request: %s\n' "$requested"
           bun ./reference-tag-observation.mjs "${scenario[@]}"
           if [[ "$requested" == "search-pagination-category-query" ||
+                "$requested" == "search-pagination-category-query-back" ||
                 "$requested" == "search-pagination-category-query-terminal" ||
                 "$requested" == "search-pagination-category-query-direct" ]]; then
             test -s "${INTEGRATION_REPORT}/reference-search-pagination-observation.json"
@@ -310,12 +312,15 @@ jobs:
             const keyboardPagination = searchPagination && reference.searchPaginationActivation === "keyboard";
             const terminalPagination = keyboardPagination && reference.searchPaginationBoundary === "terminal";
             const categoryPagination = searchPagination && reference.searchPaginationQuery !== undefined;
+            const archiveBackMode = categoryPagination && reference.searchPaginationBack === true;
             const appendedViewportMode = categoryPagination &&
               reference.searchPaginationViewport === "first_appended_link";
             const phases = new Map(searchPagination ? [
               ["search_shortcut_home", "/"],
               [terminalPagination ? "search_pagination_final_before" : "search_pagination_before", "/search/"],
               [terminalPagination ? "search_pagination_final_after" : "search_pagination_after", "/search/"],
+              ...(archiveBackMode ? [["search_pagination_archive", "/archives/"],
+                                    ["search_pagination_native_return", "/search/"]] : []),
             ] : searchShortcut ? [
               ["search_shortcut_home", "/"],
               ["search_shortcut_arrived", "/search/"],
@@ -439,9 +444,17 @@ jobs:
                   typeof afterKey.exposed === "boolean" && (!afterKey.exposed || afterKey.inViewport) &&
                   afterScroll?.matched === true && afterScroll.inViewport === true &&
                   afterScroll.exposed === true;
+              const returned = item.archiveBack;
+              const archiveBackVerified = !archiveBackMode ||
+                returned?.queryRestored === true && returned.initialOrderRestored === true &&
+                Number.isInteger(returned.beforeScrollY) && returned.beforeScrollY >= 0 &&
+                Number.isInteger(returned.returnedScrollY) && returned.returnedScrollY >= 0 &&
+                ["body", "search", "link", "other"].includes(returned.activeRegion) &&
+                [item.before?.count, item.after?.count].includes(returned.mounted?.count) &&
+                returned.mounted?.unique === returned.mounted?.count;
               const interactionVerified = searchPagination
                 ? paginationVerified && paginationKeyboardVerified && paginationQueryVerified &&
-                  categoryTerminalTrace && appendedViewportVerified
+                  categoryTerminalTrace && appendedViewportVerified && archiveBackVerified
                 : searchShortcut ? shortcutVerified : categoryCards
                 ? counts(item.before) && counts(item.after) && item.response === true && keyboardVerified
                 : updatesJump ? jumpVerified
