@@ -1771,41 +1771,41 @@ async function observePublicSearchCategoryTree(page, frames) {
     }
   }
   receipt.expanded = await signal();
-  receipt.mathControl = await main
-    .getByText(mathName)
-    .filter({ visible: true })
-    .evaluateAll(labels =>
-      labels.slice(0, 8).map(label => {
-        const nativeLabel = label.closest("label");
-        const disclosure = label.closest("summary");
-        const button = label.closest('button, [role="button"]');
-        const row = label.closest('li, [role="treeitem"]');
-        const input = nativeLabel?.control;
-        return {
-          labelIsDisclosure: Boolean(disclosure),
-          labelIsButton: Boolean(button),
-          labelIsLink: Boolean(label.closest("a[href]")),
-          hasTreeAncestor: Boolean(row),
-          nativeLabelForCheckbox: input?.tagName === "INPUT" && input.type === "checkbox",
-          ancestorHasCheckbox: Boolean(
-            row?.querySelector('input[type="checkbox"], [role="checkbox"]')
-          ),
-          ancestorHasSelectButton: Boolean(row?.querySelector('button[aria-pressed]')),
-        };
-      })
-    );
+  const mathLabels = main.getByText(mathName).filter({ visible: true });
+  receipt.mathControl = await mathLabels.evaluateAll(labels => {
+    return labels.slice(0, 8).map(label => {
+      const nativeLabel = label.closest("label");
+      const disclosure = label.closest("summary");
+      const button = label.closest('button, [role="button"]');
+      const row = label.closest('li, [role="treeitem"]');
+      const input = nativeLabel?.control;
+      const rowCheckbox = row?.querySelector('input[type="checkbox"], [role="checkbox"]');
+      return {
+        labelIsDisclosure: Boolean(disclosure),
+        labelIsButton: Boolean(button),
+        labelIsLink: Boolean(label.closest("a[href]")),
+        hasTreeAncestor: Boolean(row),
+        nativeLabelForCheckbox: input?.tagName === "INPUT" && input.type === "checkbox",
+        ancestorHasCheckbox: Boolean(rowCheckbox),
+        ancestorHasSelectButton: Boolean(row?.querySelector('button[aria-pressed]')),
+      };
+    });
+  });
   frames.push(await capture(page, "search_category_expanded"));
   if ((await math.count()) !== 1) return { status: "math_control_not_observed", ...receipt };
   const checkbox = (await mathCheckbox.filter({ visible: true }).count()) === 1;
-  const selection = () =>
-    math.evaluate((element, isCheckbox) => {
+  const selection = async () => {
+    return math.evaluate((element, isCheckbox) => {
       if (!isCheckbox) return element.getAttribute("aria-pressed");
       if (element instanceof HTMLInputElement && element.type === "checkbox") {
         return String(element.checked);
       }
       return element.getAttribute("aria-checked");
     }, checkbox);
-  if ((await selection()) !== "false") return { status: "unexpected_selection_state", ...receipt };
+  };
+  if ((await selection()) !== "false") {
+    return { status: "unexpected_selection_state", ...receipt };
+  }
   const key = checkbox ? "Space" : "Enter";
   receipt.selectionControl = checkbox ? "checkbox" : "pressed_button";
   await math.press(key);
