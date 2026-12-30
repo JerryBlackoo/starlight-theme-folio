@@ -48,6 +48,13 @@ jobs:
         run: |
           mkdir "$FOLIO_HOME_REPORT"
           node --test --test-reporter=tap tests/archive-*.test.* tests/learning-home-data.test.ts tests/homepage-view.test.ts | tee "$FOLIO_HOME_REPORT/tests.tap"
+      - name: Read the exact formatter patch for Search
+        shell: bash
+        run: |
+          original="packages/starlight-theme-folio/routes/search.astro"
+          formatted="$(mktemp)"
+          bunx prettier "$original" > "$formatted"
+          diff -u --label original --label formatted "$original" "$formatted" || [[ "$?" == "1" ]]
       - name: Format lint application types and documentation
         run: |
           bun run format:check
