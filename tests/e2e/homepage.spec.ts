@@ -408,7 +408,19 @@ test("F030 appends each delayed search result once", async ({ page }, testInfo) 
       result.matches(":focus-visible") &&
       Number.parseFloat(getComputedStyle(result).outlineWidth) > 0
   );
-  await firstFinalResult.scrollIntoViewIfNeeded();
+  const finalFocusViewport = await firstFinalResult.evaluate(result => {
+    const bounds = result.getBoundingClientRect();
+    const top = Math.max(bounds.top, 0);
+    const bottom = Math.min(bounds.bottom, innerHeight);
+    const left = Math.max(bounds.left, 0);
+    const right = Math.min(bounds.right, innerWidth);
+    const inViewport = top < bottom && left < right;
+    const hit = inViewport
+      ? document.elementFromPoint((left + right) / 2, (top + bottom) / 2)
+      : null;
+    return { inViewport, exposed: result.contains(hit) };
+  });
+  expect(finalFocusViewport).toEqual({ inViewport: true, exposed: true });
   await capture(firstFinalResult, "keyboard-final");
   if (focusAfterFinalPage === "first-new-result") {
     await page.keyboard.press("Tab");
@@ -494,6 +506,7 @@ test("F030 appends each delayed search result once", async ({ page }, testInfo) 
     tabsFromSearchInput,
     focusAfterFinalPage,
     finalFocusVisible,
+    finalFocusViewport,
   });
   process.stdout.write(`F030_PAGINATION_KEYBOARD ${keyboardReceipt}\n`);
   await writeFile(
