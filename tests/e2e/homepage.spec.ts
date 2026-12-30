@@ -2597,6 +2597,116 @@ test("F030 reveals the active category branch across browser Back", async ({ pag
   await expect(page.locator("#folio-search-status")).toHaveText("");
 });
 
+test("F030 isolates filters between persisted Search entries", async ({ page }, testInfo) => {
+  test.skip(mode !== "available", "Original generated Search history fixture");
+  const root = page.locator("#folio-search-root");
+  const html = page.locator("html");
+  const input = page.locator("#folio-search-input");
+  const details = page.locator(".folio-search-filter-details");
+  const searchLink = page.locator("site-search a.folio-search-link").first();
+  const tree = details.locator(".folio-search-cat-tree");
+  const category = "depth-fixture/level-two/level-three/level-four";
+  const leaf = tree.locator(`[data-filter-value="${category}"]`);
+  const reading = tree.locator('[data-filter-value="fixtures/reading"]');
+  const labels = ["Nested samples", "Research collection", "Notes collection"];
+  const ancestors = labels.map(name => tree.getByRole("button", { name, exact: true }));
+  const samples = tree.getByRole("button", { name: "Synthetic samples", exact: true });
+  const links = page.locator("#folio-search-results .folio-search-result-link");
+  const firstQuery = "Nested study note";
+  const secondQuery = "Reading sample";
+  const nestedNote = `/${category}/deep-note/`;
+  const readingNote = "/fixtures/reading/";
+  const retainedRoot = () =>
+    expect(root).toHaveAttribute("data-folio-fixture-persisted", "category-history");
+
+  const markNavigation = (phase: string) =>
+    page.evaluate(value => {
+      document.addEventListener(
+        "astro:page-load",
+        () => {
+          document.documentElement.dataset.folioSearchFixtureArrival = value;
+        },
+        { once: true }
+      );
+    }, phase);
+
+  const checkEntry = async (query: string, path: string, selected: Locator, cleared: Locator) => {
+    await expect(page).toHaveURL(
+      url => url.pathname === "/search/" && url.searchParams.get("q") === query
+    );
+    await retainedRoot();
+    await expect(input).toHaveValue(query);
+    await expect(links).toHaveCount(1);
+    await expect(links.first()).toHaveAttribute("href", path);
+    await expect(selected).toBeVisible();
+    await expect(selected).toHaveAttribute("aria-pressed", "true");
+    await expect(cleared).toHaveAttribute("aria-pressed", "false");
+  };
+
+  const captureEntry = async (phase: string) => {
+    await input.focus();
+    await input.scrollIntoViewIfNeeded();
+    const file = "F030-search-persisted-tree-" + testInfo.project.name + "-" + phase + ".png";
+    await page.screenshot({ path: testInfo.outputPath(file), animations: "disabled" });
+  };
+
+  await page.goto("/");
+  await choosePalette(page, palette(testInfo));
+  await page.goto("/search/");
+  await expect(searchLink).toHaveAttribute("href", /\/search\/?$/);
+  await root.evaluate(element => {
+    element.setAttribute("data-folio-fixture-persisted", "category-history");
+  });
+  await expect(details).toBeVisible();
+  if (!(await details.evaluate(element => (element as HTMLDetailsElement).open))) {
+    await details.locator("summary").press("Enter");
+  }
+  for (const toggle of ancestors) {
+    await toggle.press("Enter");
+  }
+  await leaf.press("Enter");
+  await input.fill(firstQuery);
+  await input.press("Enter");
+  await checkEntry(firstQuery, nestedNote, leaf, reading);
+  await captureEntry("first");
+
+  await markNavigation("blank");
+  await searchLink.click();
+  await expect(html).toHaveAttribute("data-folio-search-fixture-arrival", "blank");
+  await retainedRoot();
+  await expect(page).toHaveURL(url => url.pathname === "/search/" && !url.searchParams.has("q"));
+  await expect(input).toHaveValue("");
+  await expect(leaf).toHaveAttribute("aria-pressed", "false");
+  await expect(reading).toHaveAttribute("aria-pressed", "false");
+  await expect(links).toHaveCount(0);
+
+  await samples.press("Enter");
+  await reading.press("Enter");
+  await input.fill(secondQuery);
+  await input.press("Enter");
+  await ancestors[0].press("Enter");
+  await expect(leaf).toBeHidden();
+  await checkEntry(secondQuery, readingNote, reading, leaf);
+  await captureEntry("second");
+
+  await markNavigation("back");
+  await page.goBack();
+  await expect(html).toHaveAttribute("data-folio-search-fixture-arrival", "back");
+  await checkEntry(firstQuery, nestedNote, leaf, reading);
+  for (const toggle of ancestors) {
+    await expect(toggle).toHaveAttribute("aria-expanded", "true");
+  }
+  await captureEntry("back");
+
+  await markNavigation("forward");
+  await page.goForward();
+  await expect(html).toHaveAttribute("data-folio-search-fixture-arrival", "forward");
+  await checkEntry(secondQuery, readingNote, reading, leaf);
+  await captureEntry("forward");
+  const receipt = { profile: testInfo.project.name, back: nestedNote, forward: readingNote };
+  process.stdout.write("F030_PERSISTED_TREE_HISTORY " + JSON.stringify(receipt) + "\n");
+});
+
 test("F030 records initialization completing after leaving Search", async ({ page }, testInfo) => {
   test.skip(mode !== "available", "Original provider fixture with pending initialization");
   await page.route("**/pagefind/pagefind.js", route =>
