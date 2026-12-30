@@ -1802,7 +1802,8 @@ async function observePublicSearchCategoryTree(page, frames) {
     }
     return null;
   };
-  const paginationName = /^(?:加载更多(?:结果)?|更多结果|下一页|Load more(?: results)?|Next page)$/iu;
+  const paginationName =
+    /^(?:加载更多(?:结果)?|更多结果|下一页|Load more(?: results)?|Next page)$/iu;
   const namedPagination = main
     .getByRole("button", { name: paginationName })
     .or(main.getByRole("link", { name: paginationName }))
@@ -1812,7 +1813,7 @@ async function observePublicSearchCategoryTree(page, frames) {
   );
   const observeSemanticCues = async () => {
     const liveTexts = await liveCandidates.filter({ visible: true }).allTextContents();
-    const declared = liveTexts.map(text => declaredResultCount(text)).filter(value => value !== null);
+    const declared = liveTexts.map(declaredResultCount).filter(value => value !== null);
     const declaredTotals = [...new Set(declared)].sort((left, right) => left - right);
     const listShape = await resultLinks.evaluateAll(anchors => {
       const posts = anchors.filter(anchor => {
