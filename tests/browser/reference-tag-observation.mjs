@@ -1769,13 +1769,18 @@ async function observePublicSearchCategoryTree(page, frames) {
   const observeResultCues = () =>
     visibleStatus.filter({ visible: true }).evaluateAll(nodes => {
       const labels = nodes.map(node => node.textContent.trim()).filter(label => label.length <= 90);
-      const empty = /^(?:未找到|没有找到|没有|暂无|无).{0,14}(?:相关结果|搜索结果|匹配结果|条结果)[。！!]?$/u;
+      const empty =
+        /^(?:未找到|没有找到|没有|暂无|无).{0,14}(?:相关结果|搜索结果|匹配结果|条结果)[。！!]?$/u;
+      const error = /(?:搜索|索引).{0,10}(?:失败|出错|暂不可用)/u;
+      const loading = /^(?:搜索中|正在搜索|加载中|正在加载)(?:[.…]+)?$/u;
+      const results = /^(?:搜索结果|相关结果|找到\s*\d+\s*条结果)/u;
+      const suggestion = /^(?:推荐阅读|热门搜索|热门文章|搜索建议|最近搜索)/u;
       return {
         emptyResult: labels.some(label => empty.test(label)),
-        searchError: labels.some(label => /(?:搜索|索引).{0,10}(?:失败|出错|暂不可用)/u.test(label)),
-        loading: labels.some(label => /^(?:搜索中|正在搜索|加载中|正在加载)(?:[.…]+)?$/u.test(label)),
-        namedResults: labels.some(label => /^(?:搜索结果|相关结果|找到\s*\d+\s*条结果)/u.test(label)),
-        suggestions: labels.some(label => /^(?:推荐阅读|热门搜索|热门文章|搜索建议|最近搜索)/u.test(label)),
+        searchError: labels.some(label => error.test(label)),
+        loading: labels.some(label => loading.test(label)),
+        namedResults: labels.some(label => results.test(label)),
+        suggestions: labels.some(label => suggestion.test(label)),
       };
     });
   const observeResultState = async phase => {
