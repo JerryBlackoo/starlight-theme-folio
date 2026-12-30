@@ -34,7 +34,9 @@ const observeHomeCards = process.argv[2] === "home-category-cards" || homeCardsK
 const homeNavigation = process.argv[2] === "home-navigation";
 const searchShortcut = process.argv[2] === "search-shortcut";
 const searchHistory = process.argv[2] === "search-history";
+const searchDeparture = process.argv[2] === "search-departure";
 const searchHistoryQuery = "线性代数";
+const searchDepartureDraft = "红黑树";
 const searchIme = process.argv[2] === "search-ime";
 const searchImeDraft = "xianxingdaishu";
 const searchRetryBlank = process.argv[2] === "search-retry-blank";
@@ -45,7 +47,8 @@ const publicSearchInput = 'input:is([type="search"], [name="q"])';
 const searchOrder = process.argv[2] === "search-order";
 const searchOrderQueries = ["红黑树", searchHistoryQuery];
 const allowedSearchQueries = new Set([
-  ...(searchHistory || searchIme ? [searchHistoryQuery] : []),
+  ...(searchHistory || searchDeparture || searchIme ? [searchHistoryQuery] : []),
+  ...(searchDeparture ? [searchDepartureDraft] : []),
   ...(searchIme ? [searchImeDraft] : []),
   ...(searchOrder ? searchOrderQueries : []),
   ...(searchRetry ? [searchRetryQuery] : []),
@@ -55,7 +58,13 @@ const searchPaginationKeyboard =
   process.argv[2] === "search-pagination-keyboard" || searchPaginationFinal;
 const searchPagination = process.argv[2] === "search-pagination" || searchPaginationKeyboard;
 const observeSearch =
-  searchShortcut || searchPagination || searchHistory || searchIme || searchOrder || searchRetry;
+  searchShortcut ||
+  searchPagination ||
+  searchHistory ||
+  searchDeparture ||
+  searchIme ||
+  searchOrder ||
+  searchRetry;
 const observeHome =
   homeNavigation || observeHomeArchive || observeHomeCards || homeUpdatesKeyboard || observeSearch;
 const categoryMastheadDark = process.argv[2] === "category-masthead-dark";
@@ -116,7 +125,7 @@ const documentPaths = new Set(
       ? [mindmapCategory.pathname, mindmapCategoryAlias.pathname, organizationCategory.pathname]
       : null,
     observePosts ? [posts.pathname, graduate.pathname, graduateAlias.pathname] : null,
-    searchHistory
+    searchHistory || searchDeparture
       ? [home.pathname, ...searchPagePaths, article.pathname, articleAlias.pathname]
       : null,
     observeSearch ? [home.pathname, ...searchPagePaths] : null,
@@ -1513,6 +1522,140 @@ function readPublicSearchRetryState({ selector, query, title, phase }) {
   };
 }
 
+async function observePublicSearchDeparture(page, input, target, frames) {
+  const searchRoute = url => url.origin === home.origin && searchPagePaths.includes(url.pathname);
+  const articleRoute = url => allowedArticles.includes(url.origin + url.pathname);
+  const savedSearch = () => page.evaluate(() => sessionStorage.getItem("folio-search-back"));
+  const initialUrl = new URL(page.url());
+  if (
+    !searchRoute(initialUrl) ||
+    initialUrl.searchParams.get("q") !== searchHistoryQuery ||
+    (await input.inputValue()) !== searchHistoryQuery ||
+    !(await target.isVisible())
+  ) {
+    return { status: "incomplete", step: "departure_starting_query" };
+  }
+  const initialSaved = await savedSearch();
+
+  await input.evaluate((element, draft) => {
+    const schedule = window.setTimeout;
+    const cancel = window.clearTimeout;
+    const restore = () => {
+      window.setTimeout = schedule;
+      window.clearTimeout = cancel;
+    };
+    const searchRoot = element.closest("#folio-search-root") ?? element;
+    const trial = {
+      restore,
+      release: null,
+      cancelled: false,
+      detached: () => !searchRoot.isConnected,
+    };
+    globalThis.folioReferenceSearchDeparture = trial;
+    window.setTimeout = (callback, delay, ...args) => {
+      if (delay !== 220 || typeof callback !== "function" || element.value !== draft) {
+        return schedule(callback, delay, ...args);
+      }
+      window.setTimeout = schedule;
+      const held = schedule(() => {}, 60_000);
+      window.clearTimeout = id => {
+        if (id === held) trial.cancelled = true;
+        cancel(id);
+      };
+      trial.release = () => {
+        restore();
+        cancel(held);
+        if (!trial.cancelled) callback(...args);
+        return trial.cancelled ? "cancelled" : "released";
+      };
+      return held;
+    };
+  }, searchDepartureDraft);
+  await input.fill(searchDepartureDraft);
+  const timerHeld = await page.evaluate(() => {
+    const trial = globalThis.folioReferenceSearchDeparture;
+    if (trial?.release) return true;
+    trial?.restore();
+    return false;
+  });
+  const pending = {
+    timerHeld,
+    draftVisible: (await input.inputValue()) === searchDepartureDraft,
+    urlMatchesQuery: new URL(page.url()).searchParams.get("q") === searchHistoryQuery,
+    resultVisible: await target.isVisible(),
+  };
+  if (!Object.values(pending).every(Boolean)) {
+    return { status: "incomplete", step: "departure_pending_edit", pending };
+  }
+  frames.push(await capture(page, "search_departure_queued"));
+
+  await target.click();
+  await page.waitForURL(articleRoute);
+  await page
+    .locator("main")
+    .getByRole("heading", { level: 1 })
+    .filter({ visible: true })
+    .first()
+    .waitFor();
+  await page
+    .waitForFunction(
+      () => {
+        const trial = globalThis.folioReferenceSearchDeparture;
+        return !trial || trial.detached();
+      },
+      undefined,
+      { timeout: 4000 }
+    )
+    .catch(error => {
+      if (error.name !== "TimeoutError") throw error;
+    });
+  const queryBeforeRelease = new URL(page.url()).searchParams.has("q");
+  const savedBeforeRelease = await savedSearch();
+  const release = await page.evaluate(() => {
+    const trial = globalThis.folioReferenceSearchDeparture;
+    if (!trial) return "document_replaced";
+    if (!trial.detached()) {
+      trial.restore();
+      return "search_still_connected";
+    }
+    return trial.release();
+  });
+  frames.push(await capture(page, "search_departure_landed"));
+  const saved = await savedSearch();
+  const landed = {
+    queryPresent: new URL(page.url()).searchParams.has("q"),
+    saved: initialSaved === null ? "not_observed" : saved === initialSaved ? "same" : "changed",
+  };
+
+  await page.goBack({ waitUntil: "domcontentloaded" });
+  await page.waitForURL(searchRoute);
+  await input.waitFor();
+  const resultRestored = await target
+    .waitFor({ timeout: 5000 })
+    .then(() => true)
+    .catch(error => {
+      if (error.name !== "TimeoutError") throw error;
+      return false;
+    });
+  const returned = {
+    urlMatchesQuery: new URL(page.url()).searchParams.get("q") === searchHistoryQuery,
+    inputMatchesQuery: (await input.inputValue()) === searchHistoryQuery,
+    resultRestored,
+  };
+  frames.push(await capture(page, "search_departure_back"));
+  return {
+    status: release === "released" || release === "cancelled" ? "observed" : "incomplete",
+    pending,
+    release,
+    beforeRelease: {
+      queryPresent: queryBeforeRelease,
+      matchesInitialSaved: savedBeforeRelease === initialSaved,
+    },
+    landed,
+    returned,
+  };
+}
+
 async function observePublicBlankSearchNavigation(page, input, target, frames) {
   const allowed = url => url.origin === home.origin && searchPagePaths.includes(url.pathname);
   const paths = searchPagePaths.flatMap(pathname => [pathname, new URL(pathname, home).href]);
@@ -2009,7 +2152,7 @@ async function observeHomeNavigation(browser, dimensions, requestedTheme) {
       );
       const input = main.locator('input:is([type="search"], [name="q"])').filter({ visible: true });
       await input.waitFor();
-      if (searchHistory) {
+      if (searchHistory || searchDeparture) {
         step = "find_public_search_result";
         const resultHrefs = [article.pathname, articleAlias.pathname, ...allowedArticles];
         const allowedResult = resultHrefs.map(href => `a[href="${href}"]`).join(", ");
@@ -2067,6 +2210,18 @@ async function observeHomeNavigation(browser, dimensions, requestedTheme) {
             dimensions,
             requestedTheme,
             attempts,
+            frames,
+            documentReceipts,
+          };
+        }
+        if (searchDeparture) {
+          step = "observe_public_search_departure";
+          const publicDeparture = await observePublicSearchDeparture(page, input, target, frames);
+          return {
+            ...publicDeparture,
+            attempts,
+            dimensions,
+            requestedTheme,
             frames,
             documentReceipts,
           };
@@ -3229,6 +3384,7 @@ const surfaces = [
   { enabled: observeCategoryDeep, name: "category-deep", source: organizationCategory },
   { enabled: observePosts, name: "posts", source: posts },
   { enabled: searchHistory, name: "search-history", source: home },
+  { enabled: searchDeparture, name: "search-departure", source: home },
   { enabled: searchIme, name: "search-ime", source: home },
   { enabled: searchOrder, name: "search-order", source: home },
   { enabled: searchRetry, name: "search-retry", source: home },
