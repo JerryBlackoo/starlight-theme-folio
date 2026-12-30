@@ -1452,6 +1452,94 @@ test("F030 leaves pending search edits on Search", async ({ page }, testInfo) =>
   expect(landed).toEqual({ query: null, saved: before.saved });
 });
 
+test("F030 keeps an explicitly empty query empty on return", async ({ page }, testInfo) => {
+  test.skip(mode !== "available", "Original archive with a saved Search return address");
+  await page.route("**/pagefind/pagefind.js", route =>
+    route.fulfill({
+      contentType: "text/javascript",
+      body: `
+        export function createInstance() {
+          return {
+            async init() {},
+            async filters() { return {}; },
+            async search() {
+              return { results: [{
+                async data() {
+                  return {
+                    url: "/",
+                    meta: { title: "Original blank query result" },
+                    excerpt: "A result for the previously submitted query.",
+                  };
+                },
+              }] };
+            },
+          };
+        }
+      `,
+    })
+  );
+
+  const input = page.locator("#folio-search-input");
+  const result = page.getByRole("link", { name: "Original blank query result" });
+  const html = page.locator("html");
+  const query = "saved original query";
+  const marker = "explicit-blank";
+  const snapshot = () =>
+    page.evaluate(() => ({
+      query: new URLSearchParams(location.search).get("q"),
+      marker: new URLSearchParams(location.search).get("fixture"),
+      saved: sessionStorage.getItem("folio-search-back"),
+    }));
+  const captureBlank = (phase: string) =>
+    page.screenshot({
+      path: testInfo.outputPath(`F030-search-blank-entry-${testInfo.project.name}-${phase}.png`),
+      animations: "disabled",
+    });
+
+  await page.goto("/search/");
+  await choosePalette(page, palette(testInfo));
+  await input.fill(query);
+  await input.press("Enter");
+  await expect(result).toBeVisible();
+  const submitted = await snapshot();
+  expect(submitted.query).toBe(query);
+  expect(submitted.saved).toContain("q=");
+
+  await page.goto("/search/");
+  await expect(input).toHaveValue("");
+  expect(await snapshot()).toEqual({ query: null, marker: null, saved: submitted.saved });
+
+  await page.goto("/search/?" + new URLSearchParams({ q: "", fixture: marker }));
+  await expect(html).toHaveAttribute("data-theme", palette(testInfo));
+  await expect(input).toHaveValue("");
+  await expect(result).toHaveCount(0);
+  const opened = await snapshot();
+  await captureBlank("opened");
+
+  await page.locator('.folio-swap-title a[href="/"]:visible').first().click();
+  await expect(page).toHaveURL(url => url.pathname === "/");
+  await expect(input).toHaveCount(0);
+  const searchLink = page.locator("site-search a.folio-search-link").first();
+  await expect(searchLink).toBeVisible();
+  const header = await searchLink.evaluate(link => {
+    const address = new URL(link.getAttribute("href") ?? "", location.href);
+    return { query: address.searchParams.get("q"), marker: address.searchParams.get("fixture") };
+  });
+  await captureBlank("home");
+
+  await searchLink.click();
+  await expect(input).toHaveValue(query);
+  await expect(result).toBeVisible();
+  const returned = await snapshot();
+  await captureBlank("return");
+
+  const receipt = { profile: testInfo.project.name, opened, header, returned };
+  process.stdout.write(`F030_SEARCH_BLANK_ENTRY ${JSON.stringify(receipt)}\n`);
+  expect(opened).toEqual({ query: "", marker, saved: submitted.saved });
+  expect(header).toEqual({ query, marker: null });
+  expect(returned).toEqual(submitted);
+});
+
 test("F030 keeps a deferred locale initialization on Search", async ({ page }, testInfo) => {
   test.skip(mode !== "available", "Original single-locale fixture with a queued second locale");
   await page.route("**/pagefind/pagefind.js", route =>
