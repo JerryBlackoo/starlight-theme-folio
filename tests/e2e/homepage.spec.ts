@@ -1631,6 +1631,118 @@ test("F030 retries filter loading without a keyword", async ({ page }, testInfo)
   );
 });
 
+test("F030 records the layout of a long search filter label", async ({ page }, testInfo) => {
+  test.skip(mode !== "available", "Use an original provider fixture for filter layout");
+  const filter = "PendulumCalibrationAndAtmosphericPressureObservationNotesForTheWorkshopShelf";
+  const query = "Workshop register";
+  await page.route("**/pagefind/pagefind.js", route =>
+    route.fulfill({
+      contentType: "text/javascript",
+      body: [
+        "export function createInstance() {",
+        "  return {",
+        "    async init() {},",
+        "    async filters() { return { category: { [" + JSON.stringify(filter) + "]: 2 } }; },",
+        "    async search(term, options) {",
+        "      const selected = options?.filters?.category?.any ?? [];",
+        "      document.documentElement.dataset.folioFixtureLongFilter = JSON.stringify({ term, selected });",
+        "      const title = selected.length ? 'Recorded sample' : 'Workshop samples';",
+        "      return { results: [{ async data() {",
+        "        return { url: '/fixtures/filter-width/', meta: { title }, excerpt: 'Original workshop record.' };",
+        "      } }] };",
+        "    },",
+        "  };",
+        "}",
+      ].join("\n"),
+    })
+  );
+  const input = page.locator("#folio-search-input");
+  const details = page.locator(".folio-search-filter-details");
+  const summary = details.locator("summary");
+  const chip = details.locator('[data-filter-value="' + filter + '"]');
+  const result = page.locator("#folio-search-results .folio-search-result-title");
+
+  await page.goto("/");
+  await choosePalette(page, palette(testInfo));
+  await page.goto("/search/?" + new URLSearchParams({ q: query }));
+  await expect(input).toHaveValue(query);
+  await expect(result).toHaveText("Workshop samples");
+  await expect(details).toBeVisible();
+  await input.focus();
+  if (!(await details.evaluate(element => (element as HTMLDetailsElement).open))) {
+    await tabTo(page, summary);
+    await page.keyboard.press("Enter");
+  }
+  await tabTo(page, chip);
+  await expect(chip).toBeFocused();
+  await expect(chip).toHaveAttribute("aria-pressed", "false");
+  await expect(chip.locator(".folio-search-chip-label")).toHaveText(filter);
+  await expect(chip.locator(".folio-search-chip-n")).toHaveText("2");
+
+  const measure = () =>
+    chip.evaluate(button => {
+      const label = button.querySelector(".folio-search-chip-label");
+      const count = button.querySelector(".folio-search-chip-n");
+      const panel = button.closest("#folio-search-filters");
+      if (!label || !count || !panel) throw new Error("Expected the chip label, count and panel");
+      const chipRect = button.getBoundingClientRect();
+      const panelRect = panel.getBoundingClientRect();
+      const countRect = count.getBoundingClientRect();
+      const words = document.createRange();
+      words.selectNodeContents(label);
+      const labelRects = Array.from(words.getClientRects());
+      const viewport = document.documentElement.clientWidth;
+      const fitsInside = (inner: DOMRect, outer: DOMRect) =>
+        inner.width > 0 && inner.left >= outer.left - 1 && inner.right <= outer.right + 1;
+      const separatesCount = labelRects.every(
+        rect => rect.right <= countRect.left + 1 || rect.left >= countRect.right - 1
+      );
+      return {
+        contained:
+          fitsInside(chipRect, panelRect) &&
+          fitsInside(countRect, chipRect) &&
+          labelRects.every(rect => fitsInside(rect, chipRect)) &&
+          separatesCount &&
+          chipRect.left >= -1 &&
+          chipRect.right <= viewport + 1,
+        labelLines: labelRects.length,
+        chip: [chipRect.left, chipRect.right],
+        panel: [panelRect.left, panelRect.right],
+        count: [countRect.left, countRect.right],
+        viewport,
+        scrollWidth: document.documentElement.scrollWidth,
+        focusVisible: button.matches(":focus-visible"),
+      };
+    });
+  const capture = (phase: string) =>
+    page.screenshot({
+      path: testInfo.outputPath(
+        "F030-search-filter-width-" + testInfo.project.name + "-" + phase + ".png"
+      ),
+      animations: "disabled",
+    });
+
+  const focused = await measure();
+  expect(focused.focusVisible).toBe(true);
+  expect(focused.contained).toBe(false);
+  await capture("focused");
+
+  await page.keyboard.press("Enter");
+  await expect(chip).toHaveAttribute("aria-pressed", "true");
+  await expect(chip).toBeFocused();
+  await expect(result).toHaveText("Recorded sample");
+  await expect(page.locator("html")).toHaveAttribute(
+    "data-folio-fixture-long-filter",
+    JSON.stringify({ term: query, selected: [filter] })
+  );
+  const selected = await measure();
+  expect(selected.contained).toBe(false);
+  await capture("selected");
+  process.stdout.write(
+    "F030_FILTER_WIDTH " + JSON.stringify({ profile: testInfo.project.name, focused, selected }) + "\n"
+  );
+});
+
 test("F030 applies a category to the latest search input", async ({ page }, testInfo) => {
   test.skip(mode !== "available", "Original search fixture with an indexed category");
   await page.route("**/pagefind/pagefind.js", route =>
