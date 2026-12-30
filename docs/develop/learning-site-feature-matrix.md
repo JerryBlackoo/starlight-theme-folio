@@ -246,6 +246,10 @@ Fork 首页新增近期更新直达入口。独立云端在有资料和未配置
 
 **F-030 离开搜索页时排队的语言初始化。** Fork 的单语言原创夹具挂起首次 Pagefind 初始化，排队一次合成的第二语言请求，再通过站点标题链接离开搜索页。四种配置的基线均将首页的 `lang` 从 `en` 改为 `fr`。修复后首页保留 `en`，浏览器后退复用首次初始化并恢复已提交的查询和结果。独立复核核对了 12 组全视口原图，视口为桌面 1440 × 900 和模拟手机 390 × 844，各用两种配色。10 组逐字节相同，另外两组在页头外观控件处相差 30 和 34 个像素。语言属性与实例次数由浏览器回执验证。公开多语言对应场景、参考原图对照、真机及 Fork 的实际服务验收待完成。 [基线原图](https://github.com/JerryBlackoo/starlight-theme-folio/actions/runs/52658548955/artifacts/18203371216) [修复后原图](https://github.com/JerryBlackoo/starlight-theme-folio/actions/runs/52659328124/artifacts/18203691130) [集成测试](https://github.com/JerryBlackoo/starlight-theme-folio/actions/runs/52659328122/job/162963406961)
 
+**F-030 显式空查询的返回。** Fork 的四种托管 Chromium 配置先提交查询，再访问带空 `q` 和额外参数的搜索页，从首页点击搜索入口返回。基线恢复旧查询及结果。修复后移除空 `q`，保留额外参数和空白输入，返回时旧结果未出现。直接打开无 `q` 的搜索页仍保留此前保存的返回地址。独立复核核对了 12 组全视口原图。8 组逐字节相同，其余 4 张都为返回页，差异集中在查询、结果和空态区域及页脚回流。 [基线原图](https://github.com/JerryBlackoo/starlight-theme-folio/actions/runs/52668689412/artifacts/18205804601) [修复后原图](https://github.com/JerryBlackoo/starlight-theme-folio/actions/runs/52669491179/artifacts/18207726179)
+
+在公开参考的后置采样中，1440 × 900 的两种配色均从首页恢复原查询、输入和实际结果。390 × 844 的灰色配置在返回时超时，深色配置未定位到唯一的搜索入口。两种实现的返回行为已在桌面配置中观察到差异。参考回执含 9 份截图元数据，参考原图对照、模拟移动视口的后置采样、真机和 Fork 实际搜索服务仍待验收。 [公开参考回执](https://github.com/JerryBlackoo/starlight-theme-folio/actions/runs/52674310508/artifacts/18208729083) [Fork 草稿](https://github.com/JerryBlackoo/starlight-theme-folio/pull/121)
+
 ## 阅读、显示与打印
 
 | 功能与任务 | 路由或拟议测试环境 | 参考状态 | 证据 | 观察或待执行检查 | 后备方案 |
