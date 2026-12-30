@@ -2422,6 +2422,116 @@ test("F030 keeps an explicitly empty query empty on return", async ({ page }, te
   expect(returned).toEqual(opened);
 });
 
+test("F030 records initialization completing after leaving Search", async ({ page }, testInfo) => {
+  test.skip(mode !== "available", "Original provider fixture with pending initialization");
+  await page.route("**/pagefind/pagefind.js", route =>
+    route.fulfill({
+      contentType: "text/javascript",
+      body: `
+        const calls = [];
+        const release = "folio-fixture-release-detached-search-init";
+        function mark(method, term) {
+          const at = document.getElementById("folio-search-root") ? "search" : "home";
+          calls.push({ method, at, ...(term === undefined ? {} : { term }) });
+        }
+        document.addEventListener("folio-fixture-sample-detached-search-init", () => {
+          document.documentElement.dataset.folioFixtureDetachedCalls = JSON.stringify(calls);
+        });
+        export function createInstance() {
+          return {
+            async init() {
+              mark("init");
+              document.documentElement.dataset.folioFixtureDetachedWaiting = "true";
+              await new Promise(resolve =>
+                document.addEventListener(release, resolve, { once: true })
+              );
+            },
+            async filters() {
+              mark("filters");
+              return { category: { workshop: 1 } };
+            },
+            async search(term) {
+              mark("search", term);
+              return { results: [{
+                async data() {
+                  return {
+                    url: "/fixtures/detached-search/",
+                    meta: { title: "Original resumed search result" },
+                    excerpt: "Original synthetic record for the initialization check.",
+                  };
+                },
+              }] };
+            },
+          };
+        }
+      `,
+    })
+  );
+  const root = page.locator("#folio-search-root");
+  const html = page.locator("html");
+  const input = page.locator("#folio-search-input");
+  const home = page.locator('.folio-swap-title a[href="/"]:visible').first();
+  const result = page.locator("#folio-search-results .folio-search-result-title");
+  const query = "Workshop measurements";
+  const readCalls = () =>
+    page.evaluate(() => {
+      document.dispatchEvent(new Event("folio-fixture-sample-detached-search-init"));
+      const trace = document.documentElement.dataset.folioFixtureDetachedCalls;
+      if (!trace) throw new Error("Search provider trace was not attached");
+      return JSON.parse(trace) as { method: string; at: string; term?: string }[];
+    });
+  const capture = (phase: string) =>
+    page.screenshot({
+      path: testInfo.outputPath(
+        "F030-search-init-departure-" + testInfo.project.name + "-" + phase + ".png"
+      ),
+      animations: "disabled",
+    });
+
+  await page.goto("/");
+  await choosePalette(page, palette(testInfo));
+  await page.goto("/search/?" + new URLSearchParams({ q: query }));
+  await expect(html).toHaveAttribute("data-folio-fixture-detached-waiting", "true");
+  await expect(input).toHaveValue(query);
+  const initial = [{ method: "init", at: "search" }];
+  expect(await readCalls()).toEqual(initial);
+  await capture("waiting");
+
+  await home.click();
+  await expect(page).toHaveURL(url => url.pathname === "/" && !url.searchParams.has("q"));
+  await expect(root).toHaveCount(0);
+  await page.evaluate(async () => {
+    document.dispatchEvent(new Event("folio-fixture-release-detached-search-init"));
+    await new Promise<void>(resolve =>
+      requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
+    );
+  });
+  const detached = await readCalls();
+  await capture("departed");
+  expect(detached).toEqual([
+    ...initial,
+    { method: "filters", at: "home" },
+    { method: "search", at: "home", term: query },
+  ]);
+
+  await page.goBack();
+  await expect(page).toHaveURL(
+    url => url.pathname === "/search/" && url.searchParams.get("q") === query
+  );
+  await expect(input).toHaveValue(query);
+  await expect(result).toHaveText("Original resumed search result");
+  await expect(root.locator("#folio-search-filter-panel")).toBeVisible();
+  const returned = await readCalls();
+  expect(returned).toEqual([
+    ...detached,
+    { method: "filters", at: "search" },
+    { method: "search", at: "search", term: query },
+  ]);
+  await capture("returned");
+  const receipt = { profile: testInfo.project.name, detached, returned };
+  process.stdout.write("F030_INIT_DEPARTURE " + JSON.stringify(receipt) + "\n");
+});
+
 test("F030 keeps a deferred locale initialization on Search", async ({ page }, testInfo) => {
   test.skip(mode !== "available", "Original single-locale fixture with a queued second locale");
   await page.route("**/pagefind/pagefind.js", route =>
