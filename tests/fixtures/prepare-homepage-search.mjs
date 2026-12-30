@@ -55,7 +55,9 @@ const chineseNotes = [
 for (const [slug, title, description, support] of chineseNotes) {
   const directory = join(chineseCorpus, slug);
   await mkdir(directory);
-  const filter = support ? `<meta data-pagefind-filter="摆锤支架[content]" content="${support}">` : "";
+  const filter = support
+    ? `<meta data-pagefind-filter="摆锤支架[content]" content="${support}">`
+    : "";
   const html = `<!doctype html>
 <html lang="zh-CN">
   <head><meta charset="utf-8">${filter}<title>${title}</title></head>
