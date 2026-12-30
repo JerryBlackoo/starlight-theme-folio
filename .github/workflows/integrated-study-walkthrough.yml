@@ -127,6 +127,7 @@ jobs:
             search-pagination) scenario=(search-pagination) ;;
             keyboard-search-pagination) scenario=(search-pagination-keyboard) ;;
             search-pagination-category-query) scenario=(search-pagination-category-query) ;;
+            search-pagination-category-query-terminal) scenario=(search-pagination-category-query-terminal) ;;
             keyboard-search-pagination-final) scenario=(search-pagination-final) ;;
             pointer-home-category-cards) scenario=(home-category-cards) ;;
             keyboard-home-category-cards) scenario=(home-category-cards-keyboard) ;;
@@ -145,7 +146,8 @@ jobs:
           cp ../application/tests/browser/{reference-tag-observation,search-retry-layout}.mjs ./
           printf 'Public observation request: %s\n' "$requested"
           bun ./reference-tag-observation.mjs "${scenario[@]}"
-          if [[ "$requested" == "search-pagination-category-query" ]]; then
+          if [[ "$requested" == "search-pagination-category-query" ||
+                "$requested" == "search-pagination-category-query-terminal" ]]; then
             test -s "${INTEGRATION_REPORT}/reference-search-pagination-observation.json"
           fi
       - name: Bind exact original scenario and source identities
@@ -397,12 +399,22 @@ jobs:
                   (pagerKeys.reportedTotal === null || pagerKeys.reportedTotal === item.after?.count) &&
                   Number.isInteger(pagerKeys.activations) && pagerKeys.activations >= 1 && pagerKeys.activations <= 7 &&
                   Number.isInteger(pagerKeys.queryIndex) && pagerKeys.queryIndex >= 0 && pagerKeys.queryIndex <= 2);
+              const categoryTerminalTrace = !categoryPagination || !terminalPagination ||
+                Array.isArray(item.steps) && item.steps.length === pagerKeys?.activations &&
+                  item.steps.every((step, i, steps) =>
+                    step.afterMatchesQuery === true && step.orderPreserved === true &&
+                    Number.isInteger(step.before) && Number.isInteger(step.after) && step.after > step.before &&
+                    step.pagerVisible === (i < steps.length - 1) &&
+                    (i === 0 || step.before === steps[i - 1].after)) &&
+                  item.steps.at(-1)?.before === item.before?.count &&
+                  item.steps.at(-1)?.after === item.after?.count;
               const paginationQueryVerified = !categoryPagination ||
-                keyboardPagination && !terminalPagination && reference.searchPaginationQuery === "2026 真题" &&
+                keyboardPagination && reference.searchPaginationQuery === "2026 真题" &&
                   item.query === reference.searchPaginationQuery && item.beforeMatchesQuery === true &&
-                  item.afterMatchesQuery === true;
+                  item.afterMatchesQuery === true &&
+                  (!terminalPagination || item.keyboard?.queryIndex === 0);
               const interactionVerified = searchPagination
-                ? paginationVerified && paginationKeyboardVerified && paginationQueryVerified
+                ? paginationVerified && paginationKeyboardVerified && paginationQueryVerified && categoryTerminalTrace
                 : searchShortcut ? shortcutVerified : categoryCards
                 ? counts(item.before) && counts(item.after) && item.response === true && keyboardVerified
                 : updatesJump ? jumpVerified

@@ -50,7 +50,10 @@ const publicSearchInput = 'input:is([type="search"], [name="q"])';
 const searchOrder = process.argv[2] === "search-order";
 const searchOrderQueries = ["红黑树", searchHistoryQuery];
 const categorySearchQuery = "2026 真题";
-const searchCategoryPagination = process.argv[2] === "search-pagination-category-query";
+const searchCategoryPaginationFinal =
+  process.argv[2] === "search-pagination-category-query-terminal";
+const searchCategoryPagination =
+  process.argv[2] === "search-pagination-category-query" || searchCategoryPaginationFinal;
 const categorySearchWitnesses = {
   math: "/posts/graduate-entrance/math/real/2026-math1",
   computer: "/posts/graduate-entrance/408/codes/408-true-questions",
@@ -64,7 +67,8 @@ const allowedSearchQueries = new Set([
   ...(searchOrder ? searchOrderQueries : []),
   ...(searchRetry ? [searchRetryQuery] : []),
 ]);
-const searchPaginationFinal = process.argv[2] === "search-pagination-final";
+const searchPaginationFinal =
+  process.argv[2] === "search-pagination-final" || searchCategoryPaginationFinal;
 const searchPaginationKeyboard =
   process.argv[2] === "search-pagination-keyboard" ||
   searchPaginationFinal ||
@@ -3004,8 +3008,14 @@ async function observeHomeNavigation(browser, dimensions, requestedTheme) {
             return { paths, primaryPaths: null };
           });
         const summarize = paths => paths && { count: paths.length, unique: new Set(paths).size };
+        const queryMatches = async query => {
+          const urlQuery = new URL(page.url()).searchParams.get("q");
+          return urlQuery === query && (await input.inputValue()) === query;
+        };
         if (searchPaginationFinal) {
-          const queries = ["红黑树", "银行家算法", "死锁检测"];
+          const queries = searchCategoryPaginationFinal
+            ? [categorySearchQuery]
+            : ["红黑树", "银行家算法", "死锁检测"];
           const maxActivations = 7;
           const visibleMore = more.filter({ visible: true });
           const attempts = [];
@@ -3037,6 +3047,11 @@ async function observeHomeNavigation(browser, dimensions, requestedTheme) {
               continue;
             }
 
+            const beforeMatchesQuery = searchCategoryPaginationFinal && (await queryMatches(query));
+            if (searchCategoryPaginationFinal && !beforeMatchesQuery) {
+              attempts.push({ queryIndex: index, status: "initial_query_unverified" });
+              continue;
+            }
             step = "tab_to_public_final_page_control";
             await input.click();
             let tabs;
@@ -3129,13 +3144,20 @@ async function observeHomeNavigation(browser, dimensions, requestedTheme) {
                 if (Date.now() >= deadline) break;
                 await new Promise(resolve => setTimeout(resolve, 200));
               } while (true);
+              const afterMatchesQuery =
+                searchCategoryPaginationFinal && (await queryMatches(query));
               steps.push({
                 before: before.count,
                 after: after?.count ?? null,
                 pagerVisible,
                 orderPreserved,
                 afterRawLinks: next.paths.length,
+                ...(searchCategoryPaginationFinal ? { afterMatchesQuery } : {}),
               });
+              if (searchCategoryPaginationFinal && !afterMatchesQuery) {
+                status = "paged_query_unverified";
+                break;
+              }
               if (
                 !after ||
                 after.count <= before.count ||
@@ -3191,6 +3213,9 @@ async function observeHomeNavigation(browser, dimensions, requestedTheme) {
                   queryIndex: index,
                   reportedTotal,
                 },
+                ...(searchCategoryPaginationFinal
+                  ? { query, beforeMatchesQuery, afterMatchesQuery, steps }
+                  : {}),
                 frames,
                 documentReceipts,
               };
@@ -3202,6 +3227,7 @@ async function observeHomeNavigation(browser, dimensions, requestedTheme) {
               rawLinks: previous.paths.length,
               reportedTotal,
               steps,
+              ...(searchCategoryPaginationFinal ? { beforeMatchesQuery } : {}),
             });
           }
           return {
@@ -3239,11 +3265,7 @@ async function observeHomeNavigation(browser, dimensions, requestedTheme) {
             documentReceipts,
           };
         }
-        const queryMatches = async () => {
-          const urlQuery = new URL(page.url()).searchParams.get("q");
-          return urlQuery === query && (await input.inputValue()) === query;
-        };
-        const beforeMatchesQuery = searchCategoryPagination && (await queryMatches());
+        const beforeMatchesQuery = searchCategoryPagination && (await queryMatches(query));
         const initial = await readResults();
         const before = summarize(initial.primaryPaths);
         const visibleMore = more.filter({ visible: true });
@@ -3314,7 +3336,7 @@ async function observeHomeNavigation(browser, dimensions, requestedTheme) {
         return {
           status: orderPreserved ? "observed" : "primary_results_unverified",
           ...(searchCategoryPagination
-            ? { query, beforeMatchesQuery, afterMatchesQuery: await queryMatches() }
+            ? { query, beforeMatchesQuery, afterMatchesQuery: await queryMatches(query) }
             : {}),
           ...(keyboard ? { keyboard } : {}),
           dimensions,
