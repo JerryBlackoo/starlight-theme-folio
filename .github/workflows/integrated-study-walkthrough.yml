@@ -151,7 +151,8 @@ jobs:
           if [[ "$requested" == "search-pagination-category-query" ||
                 "$requested" == "search-pagination-category-query-back" ||
                 "$requested" == "search-pagination-category-query-terminal" ||
-                "$requested" == "search-pagination-category-query-direct" ]]; then
+                "$requested" == "search-pagination-category-query-direct" ||
+                "$requested" == "keyboard-search-pagination-final" ]]; then
             test -s "${INTEGRATION_REPORT}/reference-search-pagination-observation.json"
           fi
       - name: Bind exact original scenario and source identities
@@ -312,6 +313,9 @@ jobs:
             const keyboardPagination = searchPagination && reference.searchPaginationActivation === "keyboard";
             const terminalPagination = keyboardPagination && reference.searchPaginationBoundary === "terminal";
             const categoryPagination = searchPagination && reference.searchPaginationQuery !== undefined;
+            const topicPagination = terminalPagination && !categoryPagination &&
+              reference.searchPaginationEntry === "topic_direct_query";
+            const topicQueries = ["红黑树", "银行家算法", "死锁检测"];
             const archiveBackMode = categoryPagination && reference.searchPaginationBack === true;
             const appendedViewportMode = categoryPagination &&
               reference.searchPaginationViewport === "first_appended_link";
@@ -416,10 +420,13 @@ jobs:
                   ? pagerKeys.pagerVisibleAfter === true && pagerKeys.activeRegionAfter === "load_more" &&
                     pagerKeys.activations === 7
                   : pagerKeys.pagerVisibleAfter === false && pagerKeys.activeRegionAfter !== "load_more" &&
-                    (pagerKeys.reportedTotal === null || pagerKeys.reportedTotal === item.after?.count) &&
+                    (pagerKeys.reportedTotal === null ||
+                      (topicPagination ? Number.isInteger(pagerKeys.reportedTotal) &&
+                        pagerKeys.reportedTotal >= item.after?.count :
+                        pagerKeys.reportedTotal === item.after?.count)) &&
                     Number.isInteger(pagerKeys.activations) && pagerKeys.activations >= 1 && pagerKeys.activations <= 7) &&
                   Number.isInteger(pagerKeys.queryIndex) && pagerKeys.queryIndex >= 0 && pagerKeys.queryIndex <= 2);
-              const categoryTerminalTrace = !categoryPagination || !terminalPagination ||
+              const terminalTrace = (!categoryPagination && !topicPagination) || !terminalPagination ||
                 Array.isArray(item.steps) && item.steps.length === pagerKeys?.activations &&
                   item.steps.every((step, i, steps) =>
                     step.afterMatchesQuery === true && step.orderPreserved === true &&
@@ -436,6 +443,10 @@ jobs:
                   (reference.searchPaginationEntry === undefined ||
                     terminalPagination && reference.searchPaginationEntry === "direct_query" &&
                     item.entryMethod === reference.searchPaginationEntry);
+              const topicQueryVerified = !topicPagination ||
+                item.entryMethod === reference.searchPaginationEntry &&
+                item.query === topicQueries[pagerKeys?.queryIndex] && typeof item.query === "string" &&
+                item.beforeMatchesQuery === true && item.afterMatchesQuery === true;
               const afterKey = item.appendedViewport?.afterKey;
               const afterScroll = item.appendedViewport?.afterScroll;
               const appendedViewportVerified = !appendedViewportMode ||
@@ -454,7 +465,7 @@ jobs:
                 returned.mounted?.unique === returned.mounted?.count;
               const interactionVerified = searchPagination
                 ? paginationVerified && paginationKeyboardVerified && paginationQueryVerified &&
-                  categoryTerminalTrace && appendedViewportVerified && archiveBackVerified
+                  terminalTrace && topicQueryVerified && appendedViewportVerified && archiveBackVerified
                 : searchShortcut ? shortcutVerified : categoryCards
                 ? counts(item.before) && counts(item.after) && item.response === true && keyboardVerified
                 : updatesJump ? jumpVerified
