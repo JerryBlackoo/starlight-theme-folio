@@ -192,7 +192,7 @@ jobs:
             bunx playwright install --with-deps webkit
           )
           ../harness/node_modules/.bin/playwright test --config "$FOLIO_HOME_REPORT/webkit/homepage.config.mts" \
-            --grep 'F030 searches and restores a Chinese generated index|F030 displays progress for the Chinese generated pagination index|F030 reaches the last unique result in the generated search index|F030 records the layout of a long search filter label|F030 records initialization completing after leaving Search|F030 records filter-only results across browser Back|F030 reveals the active category branch across browser Back|F030 isolates filters between persisted Search entries|F030 records Pagefind section links beneath a result'
+            --grep 'F030 searches and restores a Chinese generated index|F030 displays progress for the Chinese generated pagination index|F030 reaches the last unique result in the generated search index|F030 records the layout of a long search filter label|F030 records initialization completing after leaving Search|F030 records filter-only results across browser Back|F030 reveals the active category branch across browser Back|F030 isolates filters between persisted Search entries|F030 records Pagefind section links beneath a result|F030 records an index chunk interruption and retry'
       - name: Export original homepage review details
         if: ${{ !cancelled() }}
         shell: bash
@@ -535,6 +535,7 @@ jobs:
             "tree-history": ["filtered", "opened", "returned"],
             "persisted-tree": ["first", "second", "back", "forward"],
             "section-links": ["results", "section-focus", "section-opened"],
+            "index-retry": ["interrupted", "recovered"],
             pages: ["initial", "middle", "terminal", "opened", "native-return", "recovered", "returned",
               "status-initial", "status-middle", "status-final"],
           };
@@ -544,7 +545,7 @@ jobs:
             Object.entries(phases).flatMap(([feature, stages]) =>
               Object.keys(viewports).flatMap(profile =>
                 stages.map(phase => [engine, feature, profile, phase].join("/"))))));
-          const pattern = /^F030-search-(generated-(?:chinese-progress|chinese|pages)|filter-width|init-departure|filter-history|tree-history|persisted-tree|section-links)-(desktop-light|desktop-dark|mobile-light|mobile-dark)-([a-z-]+)\.png$/;
+          const pattern = /^F030-search-(generated-(?:chinese-progress|chinese|pages)|filter-width|init-departure|filter-history|tree-history|persisted-tree|section-links|index-retry)-(desktop-light|desktop-dark|mobile-light|mobile-dark)-([a-z-]+)\.png$/;
           const records = [];
           const found = new Set();
           for (const [browserName, directory] of engines) {

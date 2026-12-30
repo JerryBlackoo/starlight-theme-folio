@@ -727,6 +727,70 @@ test("F030 retries a failed fragment from the generated search index", async ({
   process.stdout.write("F030_GENERATED_FRAGMENT_RETRY " + JSON.stringify(receipt) + "\n");
 });
 
+test("F030 records an index chunk interruption and retry", async ({ page }, testInfo) => {
+  test.skip(mode !== "available", "Original generated index with a network interruption");
+  const query = "Copper Kite Workshop";
+  const input = page.locator("#folio-search-input");
+  const status = page.locator("#folio-search-status");
+  const results = page.locator("#folio-search-results .folio-search-result-link");
+  const empty = page.locator("#folio-search-empty");
+  const more = page.locator("#folio-search-more");
+  const failed = new Set<string>();
+  let blockIndex = true;
+
+  await page.goto("/");
+  await choosePalette(page, palette(testInfo));
+  await page.route(/\/pagefind\/index\/[^/?]+\.pf_index$/, async route => {
+    if (blockIndex) {
+      failed.add(route.request().url());
+      await route.abort("failed");
+      return;
+    }
+    await route.continue();
+  });
+
+  const captureIndex = async (phase: string) => {
+    const viewport = page.viewportSize();
+    if (!viewport) throw new Error("Search capture viewport is unavailable");
+    const file = "F030-search-index-retry-" + testInfo.project.name + "-" + phase + ".png";
+    await page.screenshot({
+      path: testInfo.outputPath(file),
+      clip: { x: 0, y: 0, width: viewport.width, height: Math.min(410, viewport.height) },
+      animations: "disabled",
+    });
+  };
+
+  await page.goto("/search/?q=" + encodeURIComponent(query));
+  await expect(status).toHaveText(/^0 results \(\d+ ms\)$/);
+  expect(failed.size).toBeGreaterThan(0);
+  await expect(empty).toBeVisible();
+  await expect(results).toHaveCount(0);
+  await expect(more).toBeHidden();
+  await expect(input).toHaveValue(query);
+  const interruptedStatus = await status.innerText();
+  await captureIndex("interrupted");
+
+  blockIndex = false;
+  const retry = page.waitForResponse(response => failed.has(response.url()) && response.ok());
+  await input.press("Enter");
+  const response = await retry;
+  await expect(results).toHaveCount(10);
+  await expect(status).toHaveText(/^Showing 10 of 21 results \(\d+ ms\)$/);
+  await expect(more).toBeVisible();
+  await expect(input).toBeFocused();
+  await expect(page).toHaveURL(url => url.searchParams.get("q") === query);
+  await captureIndex("recovered");
+
+  const receipt = {
+    profile: testInfo.project.name,
+    failed: [...failed].map(url => new URL(url).pathname),
+    retryStatus: response.status(),
+    interruptedStatus,
+    recoveredStatus: await status.innerText(),
+  };
+  process.stdout.write("F030_INDEX_RETRY " + JSON.stringify(receipt) + "\n");
+});
+
 test("F030 intersects Pagefind filter groups", async ({ page }, testInfo) => {
   test.skip(mode !== "available", "Use the built pagination corpus in the available fixture");
   const query = "Copper Kite Workshop";
