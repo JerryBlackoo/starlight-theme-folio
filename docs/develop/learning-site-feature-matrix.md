@@ -250,6 +250,12 @@ Fork 首页新增近期更新直达入口。独立云端在有资料和未配置
 
 在公开参考的后置采样中，1440 × 900 的两种配色均从首页恢复原查询、输入和实际结果。390 × 844 的灰色配置在返回时超时，深色配置未定位到唯一的搜索入口。首次复测记录了 9 份截图元数据。后续在首页 URL 更新且旧搜索输入框不可见后确认搜索链接唯一，并在截图后重新定位。两种宽度及两种配色的四组复测均在等待结果后确认，参考端恢复原查询、输入和实际结果。该次记录有 12 份截图元数据。两种实现的返回行为差异已覆盖这四种托管 Chromium 配置。参考原图对照、真机和 Fork 实际搜索服务仍待验收。 [首次参考回执](https://github.com/JerryBlackoo/starlight-theme-folio/actions/runs/52674310508/artifacts/18208729083) [四组复测回执](https://github.com/JerryBlackoo/starlight-theme-folio/actions/runs/52675625255/artifacts/18208664056) [Fork 草稿](https://github.com/JerryBlackoo/starlight-theme-folio/pull/121)
 
+**F-030 原创生成索引的多分组筛选。** Fork 的四种托管 Chromium 配置用 Tab 到达筛选摘要和选项，移动视口用 Enter 展开筛选面板。同组 Bridge 与 Harbor 的并集含 14 条唯一结果。选用 Paper 后，Bridge、Bridge 或 Harbor、Harbor 分别返回 4、7、3 条指定路径。清除筛选后恢复原查询和首批结果。独立复核了六个阶段、四种配置的 24 张原始裁图。 [Fork 原图与断言](https://github.com/JerryBlackoo/starlight-theme-folio/actions/runs/52744634492/artifacts/18238731350)
+
+**F-030 公开参考的分类样本。** 四种托管配置均在经分页控件定位并核对主结果分组的同一结果区采样。基础和复位各见 10 条路径。数学「真题」单选 8 条，计算机 408「代码题」单选 4 条，两份样本不相交；双选时该区域有 0 条可见路径。界面未提供可识别的总数或明确空态，证据限于已挂载结果。独立复核了四组状态及 28 帧截图摘要。 [公开参考回执](https://github.com/JerryBlackoo/starlight-theme-folio/actions/runs/52746382408/artifacts/18239620667)
+
+**F-030 中文索引与快捷键入口。** 用原创合成文档生成实际 Pagefind 索引。四种托管 Chromium 配置从 `zh-CN` 搜索页找到「岩盐校准」的两条指定结果，经键盘打开其中一条并返回，查询和两条结果均恢复。用不存在的关键词验证中文空态。首页可用夹具通过 96 项测试，独立复核 16 张原图。导航检查四种配置均验证快捷键打开搜索后输入框获得焦点。生产索引、物理输入法、真机和公开参考原图仍待核验。 [中文搜索原图](https://github.com/JerryBlackoo/starlight-theme-folio/actions/runs/52749566960/artifacts/18240142696) · [导航验证](https://github.com/JerryBlackoo/starlight-theme-folio/actions/runs/52749566972) · [独立复核记录](https://github.com/JerryBlackoo/starlight-theme-folio/pull/121#issuecomment-8212508009)
+
 ## 阅读、显示与打印
 
 | 功能与任务 | 路由或拟议测试环境 | 参考状态 | 证据 | 观察或待执行检查 | 后备方案 |
