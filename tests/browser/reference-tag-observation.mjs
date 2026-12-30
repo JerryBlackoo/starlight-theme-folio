@@ -1751,9 +1751,14 @@ async function observePublicSearchCategoryTree(page, frames) {
   await input.fill(categorySearchQuery);
   await input.press("Enter");
 
-  const resultLinks = main.locator('a[href*="/posts/"]').filter({ visible: true });
-  const readVisiblePaths = () =>
-    resultLinks.evaluateAll(anchors => {
+  const list = main.locator('ol#folio-search-results, [role="list"]#folio-search-results');
+  const liveStatus = main.locator('#folio-search-status[aria-live="polite"]');
+  const more = main.locator("button#folio-search-more");
+  const empty = main.locator("#folio-search-empty");
+  const linkSelector = 'a[href*="/posts/"]';
+  const resultLinks = main.locator(linkSelector).filter({ visible: true });
+  const readVisiblePaths = links =>
+    links.evaluateAll(anchors => {
       const paths = new Set();
       for (const anchor of anchors) {
         const url = new URL(anchor.href);
@@ -1783,8 +1788,51 @@ async function observePublicSearchCategoryTree(page, frames) {
         suggestions: labels.some(label => suggestion.test(label)),
       };
     });
+  const declaredResultCount = value => {
+    const normalized = value.trim().replace(/\s+/gu, " ");
+    const chinese = /^(?:共找到|共|找到)?\s*(\d{1,6})\s*条(?:搜索)?结果[。.]?$/u;
+    const english = /^(\d{1,6})\s+(?:search\s+)?results?[.]?$/iu;
+    const shown = /^(?:已显示|显示)\s*\d{1,6}\s*[/／]\s*(\d{1,6})\s*条?$/u;
+    const count = chinese.exec(normalized) ?? english.exec(normalized) ?? shown.exec(normalized);
+    return count ? Number(count[1]) : null;
+  };
+  const observeResultList = async (state, stableSample) => {
+    const visibleStatus = liveStatus.filter({ visible: true });
+    const statusCount = await visibleStatus.count();
+    const declaredTotal =
+      statusCount === 1 ? declaredResultCount(await visibleStatus.innerText()) : null;
+    const moreControls = await more.count();
+    const moreVisible = await more.filter({ visible: true }).count();
+    const emptyVisible = (await empty.filter({ visible: true }).count()) === 1;
+    const uiCompletenessConfirmed =
+      stableSample &&
+      state.queryRetained &&
+      state.scope === "result_list" &&
+      moreControls <= 1 &&
+      moreVisible === 0 &&
+      (declaredTotal === state.paths.length ||
+        (declaredTotal === null && state.paths.length === 0 && emptyVisible));
+    return {
+      statusCount,
+      declaredTotal,
+      moreControls,
+      moreVisible,
+      emptyVisible,
+      uiCompletenessConfirmed,
+    };
+  };
   const observeResultState = async phase => {
-    const read = async () => ({ paths: await readVisiblePaths(), queryRetained: queryRetained() });
+    const read = async () => {
+      const verifiedList = (await list.count()) === 1;
+      const links = verifiedList
+        ? list.locator(linkSelector).filter({ visible: true })
+        : resultLinks;
+      return {
+        paths: await readVisiblePaths(links),
+        scope: verifiedList ? "result_list" : "main_fallback",
+        queryRetained: queryRetained(),
+      };
+    };
     await page.waitForTimeout(650);
     let state = await read();
     let consecutive = 1;
@@ -1795,8 +1843,13 @@ async function observePublicSearchCategoryTree(page, frames) {
       state = next;
     }
     const stableSample = consecutive === 3;
-    if (stableSample && state.queryRetained) samples.set(phase, new Set(state.paths));
+    const listStatus = await observeResultList(state, stableSample);
+    if (stableSample && state.queryRetained) {
+      samples.set(phase, { paths: new Set(state.paths), scope: state.scope, listStatus });
+    }
     return {
+      scope: state.scope,
+      listStatus,
       visiblePostPaths: state.paths.length,
       mathWitness: state.paths.includes(categorySearchWitnesses.math),
       computerWitness: state.paths.includes(categorySearchWitnesses.computer),
@@ -1806,12 +1859,22 @@ async function observePublicSearchCategoryTree(page, frames) {
     };
   };
   const compareVisiblePaths = () => {
-    const mathOnly = samples.get("math");
-    const computerOnly = samples.get("computer");
-    const both = samples.get("both");
-    if (!mathOnly || !computerOnly || !both) return null;
+    const mathSample = samples.get("math");
+    const computerSample = samples.get("computer");
+    const bothSample = samples.get("both");
+    if (!mathSample || !computerSample || !bothSample) return null;
+    if (mathSample.scope !== computerSample.scope || mathSample.scope !== bothSample.scope) {
+      return null;
+    }
+    const mathOnly = mathSample.paths;
+    const computerOnly = computerSample.paths;
+    const both = bothSample.paths;
     const union = new Set([...mathOnly, ...computerOnly]);
     return {
+      scope: bothSample.scope,
+      uiCompletenessConfirmed: [mathSample, computerSample, bothSample].every(
+        sample => sample.listStatus.uiCompletenessConfirmed
+      ),
       unionSize: union.size,
       shared: mathOnly.size + computerOnly.size - union.size,
       unionMissingFromBoth: [...union].filter(path => !both.has(path)).length,
