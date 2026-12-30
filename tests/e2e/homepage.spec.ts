@@ -1736,10 +1736,12 @@ test("F030 records the layout of a long search filter label", async ({ page }, t
   );
   const selected = await measure();
   await capture("selected");
-  expect(focused.labelLines).toBeGreaterThan(0);
-  expect(selected.labelLines).toBeGreaterThan(0);
-  expect(focused.contained).toBe(false);
-  expect(selected.contained).toBe(false);
+  expect(focused.labelLines).toBeGreaterThan(1);
+  expect(selected.labelLines).toBeGreaterThan(1);
+  expect(focused.contained).toBe(true);
+  expect(selected.contained).toBe(true);
+  expect(focused.scrollWidth).toBeLessThanOrEqual(focused.viewport);
+  expect(selected.scrollWidth).toBeLessThanOrEqual(selected.viewport);
   const receipt = { profile: testInfo.project.name, focused, selected };
   process.stdout.write("F030_FILTER_WIDTH " + JSON.stringify(receipt) + "\n");
 });

@@ -767,7 +767,7 @@ const categoryTree = folioConfig.categories
 
   .folio-search-layout {
     display: grid;
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
     gap: 1.25rem;
     align-items: start;
   }
@@ -923,6 +923,9 @@ const categoryTree = folioConfig.categories
   .folio-search-chip {
     display: inline-flex;
     align-items: center;
+    min-inline-size: 0;
+    max-inline-size: 100%;
+    text-align: start;
     gap: 0.3rem;
     margin: 0 !important;
     padding: 0.22rem 0.55rem;
@@ -957,7 +960,13 @@ const categoryTree = folioConfig.categories
     color: var(--sl-color-text-accent);
   }
 
+  .folio-search-chip-label {
+    min-inline-size: 0;
+    overflow-wrap: anywhere;
+  }
+
   .folio-search-chip-n {
+    flex-shrink: 0;
     font-size: 0.72rem;
     color: var(--sl-color-gray-3);
     font-variant-numeric: tabular-nums;
