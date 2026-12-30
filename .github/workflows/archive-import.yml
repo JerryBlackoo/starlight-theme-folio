@@ -12,6 +12,8 @@ on:
       - "fixtures/archive-render-fixture.mjs"
       - "src/components/ArchiveDocument.astro"
       - "src/pages/fixtures/archive/**"
+      - "packages/starlight-theme-folio/components/Search.astro"
+      - "packages/starlight-theme-folio/routes/search.astro"
       - "docs/develop/learning-site-archive-render*"
       - "src/lib/archive-*"
       - "docs/develop/learning-site-archive-import*"
