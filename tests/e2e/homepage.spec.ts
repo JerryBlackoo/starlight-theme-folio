@@ -2515,6 +2515,87 @@ test("F030 records filter-only results across browser Back", async ({ page }, te
   process.stdout.write("F030_FILTER_HISTORY " + JSON.stringify(receipt) + "\n");
 });
 
+test("F030 reveals the active category branch across browser Back", async ({ page }, testInfo) => {
+  test.skip(mode !== "available", "Original generated four-level category fixture");
+  const root = page.locator("#folio-search-root");
+  const input = page.locator("#folio-search-input");
+  const details = page.locator(".folio-search-filter-details");
+  const summary = details.locator("summary");
+  const tree = details.locator(".folio-search-cat-tree");
+  const category = "depth-fixture/level-two/level-three/level-four";
+  const leaf = tree.locator(`[data-filter-value="${category}"]`);
+  const unrelated = tree.getByRole("button", { name: "Synthetic samples", exact: true });
+  const labels = ["Nested samples", "Research collection", "Notes collection"];
+  const ancestors = labels.map(name => tree.getByRole("button", { name, exact: true }));
+  const links = page.locator("#folio-search-results .folio-search-result-link");
+  const note = `/${category}/deep-note/`;
+  const captureTree = (phase: string) =>
+    page.screenshot({
+      path: testInfo.outputPath(
+        "F030-search-tree-history-" + testInfo.project.name + "-" + phase + ".png"
+      ),
+      animations: "disabled",
+    });
+  const openFilters = async () => {
+    await expect(details).toBeVisible();
+    if (!(await details.evaluate(element => (element as HTMLDetailsElement).open))) {
+      await summary.press("Enter");
+    }
+  };
+  const expandAncestors = async () => {
+    for (const toggle of ancestors) {
+      await expect(toggle).toHaveAttribute("aria-expanded", "false");
+      await toggle.press("Enter");
+      await expect(toggle).toHaveAttribute("aria-expanded", "true");
+    }
+  };
+
+  await page.goto("/");
+  await choosePalette(page, palette(testInfo));
+  await page.goto("/search/");
+  await root.evaluate(element => element.setAttribute("data-folio-fixture-before-tree", "true"));
+  await openFilters();
+  await expect(leaf).toBeHidden();
+  await expect(unrelated).toHaveAttribute("aria-expanded", "false");
+  await expandAncestors();
+  await expect(leaf).toBeVisible();
+  await leaf.press("Enter");
+  await expect(leaf).toHaveAttribute("aria-pressed", "true");
+  await expect(links).toHaveCount(1);
+  await expect(links.first()).toHaveAttribute("href", note);
+  await expect(page).toHaveURL(url => url.pathname === "/search/" && !url.searchParams.has("q"));
+  await input.scrollIntoViewIfNeeded();
+  await captureTree("filtered");
+
+  await links.first().press("Enter");
+  await expect(page).toHaveURL(url => url.pathname === note);
+  await expect(root).toHaveCount(0);
+  await captureTree("opened");
+
+  await page.goBack();
+  await expect(page).toHaveURL(url => url.pathname === "/search/" && !url.searchParams.has("q"));
+  await expect(root).not.toHaveAttribute("data-folio-fixture-before-tree", "true");
+  await expect(input).toHaveValue("");
+  await expect(links).toHaveCount(1);
+  await expect(links.first()).toHaveAttribute("href", note);
+  await openFilters();
+  await expect(leaf).toHaveAttribute("aria-pressed", "true");
+  await expect(unrelated).toHaveAttribute("aria-expanded", "false");
+  await input.scrollIntoViewIfNeeded();
+  await captureTree("returned");
+
+  const visibleOnReturn = await leaf.isVisible();
+  process.stdout.write(
+    "F030_TREE_HISTORY " + JSON.stringify({ profile: testInfo.project.name, visibleOnReturn }) + "\n"
+  );
+  expect(visibleOnReturn).toBe(false);
+  await expandAncestors();
+  await leaf.press("Enter");
+  await expect(leaf).toHaveAttribute("aria-pressed", "false");
+  await expect(links).toHaveCount(0);
+  await expect(page.locator("#folio-search-status")).toHaveText("");
+});
+
 test("F030 records initialization completing after leaving Search", async ({ page }, testInfo) => {
   test.skip(mode !== "available", "Original provider fixture with pending initialization");
   await page.route("**/pagefind/pagefind.js", route =>
