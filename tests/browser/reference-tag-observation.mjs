@@ -36,6 +36,7 @@ const searchShortcut = process.argv[2] === "search-shortcut";
 const searchHistory = process.argv[2] === "search-history";
 const searchDeparture = process.argv[2] === "search-departure";
 const searchBlankEntry = process.argv[2] === "search-blank-entry";
+const searchCategoryTree = process.argv[2] === "search-category-tree";
 const searchHistoryQuery = "线性代数";
 const searchDepartureDraft = "红黑树";
 const searchIme = process.argv[2] === "search-ime";
@@ -65,6 +66,7 @@ const observeSearch =
   searchHistory ||
   searchDeparture ||
   searchBlankEntry ||
+  searchCategoryTree ||
   searchIme ||
   searchOrder ||
   searchRetry;
@@ -1659,6 +1661,77 @@ async function observePublicSearchDeparture(page, input, target, frames) {
   };
 }
 
+async function observePublicSearchCategoryTree(page, frames) {
+  const route = new URL("/search/", home);
+  await page.goto(route.href, { waitUntil: "domcontentloaded" });
+  const input = page.locator(`main :is(${publicSearchInput})`).filter({ visible: true });
+  await input.waitFor();
+  const details = page.locator("main .folio-search-filter-details").filter({ visible: true });
+  await details.waitFor({ timeout: 6000 }).catch(error => {
+    if (error.name !== "TimeoutError") throw error;
+  });
+  frames.push(await capture(page, "search_category_controls"));
+  if ((await details.count()) !== 1) return { status: "one_filter_panel_not_observed" };
+  if (!(await details.evaluate(element => element.open))) {
+    await details.locator("summary").click();
+  }
+  const tree = details.locator(".folio-search-cat-tree");
+  if (!(await tree.isVisible())) return { status: "category_tree_not_observed" };
+  let group = tree;
+  let expanded = 0;
+  for (let depth = 0; depth < 4; depth++) {
+    const branches = group.locator(":scope > .folio-search-cat-branch");
+    const branchIndex = await branches.evaluateAll(nodes => {
+      const depths = nodes.map(node => {
+        if (!node.querySelector(":scope > .folio-search-cat-row .folio-search-cat-toggle")) {
+          return -1;
+        }
+        const chips = [...node.querySelectorAll('button[data-filter-group="category"]')];
+        const chipDepths = chips.map(chip => (chip.dataset.filterValue ?? "").split("/").length);
+        return Math.max(0, ...chipDepths);
+      });
+      const deepest = Math.max(-1, ...depths);
+      return deepest < 0 ? -1 : depths.indexOf(deepest);
+    });
+    if (branchIndex === -1) break;
+    const branch = branches.nth(branchIndex);
+    const toggle = branch.locator(
+      ':scope > .folio-search-cat-row button[type="button"][aria-expanded]'
+    );
+    if (!(await toggle.isVisible())) break;
+    if ((await toggle.getAttribute("aria-expanded")) === "false") await toggle.press("Enter");
+    await expect(toggle).toHaveAttribute("aria-expanded", "true");
+    expanded++;
+    group = branch.locator(":scope > .folio-search-cat-children");
+  }
+  const chips = tree
+    .locator('button[type="button"][data-filter-group="category"][aria-pressed]')
+    .filter({ visible: true });
+  const categories = await chips.evaluateAll(elements =>
+    elements.map((element, index) => ({
+      index,
+      depth: (element.dataset.filterValue ?? "").split("/").length,
+      fallback: element.parentElement.classList.contains("folio-search-filter-chips"),
+    }))
+  );
+  frames.push(await capture(page, "search_category_expanded"));
+  const deepest = [...categories].sort((a, b) => b.depth - a.depth)[0];
+  if (!deepest) return { status: "category_choices_not_observed", expanded };
+  const choice = chips.nth(deepest.index);
+  await choice.press("Enter");
+  await expect(choice).toHaveAttribute("aria-pressed", "true");
+  await expect(page).toHaveURL(url => url.origin === home.origin && url.pathname === route.pathname);
+  frames.push(await capture(page, "search_category_selected"));
+  return {
+    status: "category_selected",
+    expanded,
+    selectedDepth: deepest.depth,
+    selectedFallback: deepest.fallback,
+    visibleFallbackDepths: categories.filter(item => item.fallback).map(item => item.depth),
+    queryPresent: new URL(page.url()).searchParams.has("q"),
+  };
+}
+
 async function observePublicExplicitBlankSearch(page, frames) {
   const searchRoute = url => url.origin === home.origin && searchPagePaths.includes(url.pathname);
   const search = new URL("/search/", home);
@@ -2269,6 +2342,12 @@ async function observeHomeNavigation(browser, dimensions, requestedTheme) {
     if (searchIme) {
       step = "observe_public_search_composition";
       const receipt = await observePublicSearchIme(page, frames);
+      return { ...receipt, dimensions, requestedTheme, frames, documentReceipts };
+    }
+
+    if (searchCategoryTree) {
+      step = "observe_public_search_category_tree";
+      const receipt = await observePublicSearchCategoryTree(page, frames);
       return { ...receipt, dimensions, requestedTheme, frames, documentReceipts };
     }
 
@@ -3521,6 +3600,7 @@ const surfaces = [
   { enabled: searchHistory, name: "search-history", source: home },
   { enabled: searchDeparture, name: "search-departure", source: home },
   { enabled: searchBlankEntry, name: "search-blank-entry", source: home },
+  { enabled: searchCategoryTree, name: "search-category-tree", source: home },
   { enabled: searchIme, name: "search-ime", source: home },
   { enabled: searchOrder, name: "search-order", source: home },
   { enabled: searchRetry, name: "search-retry", source: home },

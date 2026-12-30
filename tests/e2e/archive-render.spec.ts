@@ -240,6 +240,53 @@ if (before) {
     await expect(page.locator("#folio-search-empty")).toBeVisible();
     await expect(page.locator(".folio-search-result-link")).toHaveCount(0);
     await capture(page, testInfo, "F009.render", "search-excluded", { fullPage: false });
+
+    await search.press("Escape");
+    await expect(search).toHaveValue("");
+    await expect(page).toHaveURL(url => !url.searchParams.has("q"));
+    const filters = page.locator(".folio-search-filter-details");
+    await expect(filters).toBeVisible();
+    if (!(await filters.evaluate(element => (element as HTMLDetailsElement).open))) {
+      await filters.locator("summary").click();
+    }
+    const tree = page.locator(".folio-search-cat-tree");
+    const opened: string[] = [];
+    for (const name of ["Nested samples", "Research collection", "Notes collection"]) {
+      const toggle = tree.getByRole("button", { name, exact: true });
+      if (!(await toggle.isVisible())) break;
+      await toggle.press("Enter");
+      await expect(toggle).toHaveAttribute("aria-expanded", "true");
+      opened.push(name);
+    }
+    const leafPath = "depth-fixture/level-two/level-three/level-four";
+    const leaf = tree.locator(`[data-filter-group="category"][data-filter-value="${leafPath}"]`);
+    await expect(leaf).toBeVisible();
+    const layout = await leaf.evaluate(element => {
+      let depth = 0;
+      for (let node = element.parentElement; node; node = node.parentElement) {
+        if (node.classList.contains("folio-search-cat-branch")) depth++;
+      }
+      return {
+        label: element.querySelector(".folio-search-chip-label")?.textContent ?? null,
+        fallback: element.parentElement?.classList.contains("folio-search-filter-chips") ?? false,
+        depth,
+      };
+    });
+    await capture(page, testInfo, "F009.render", "search-tree-expanded", { fullPage: false });
+
+    await leaf.press("Enter");
+    await expect(leaf).toHaveAttribute("aria-pressed", "true");
+    await expect(page).toHaveURL(url => !url.searchParams.has("q"));
+    const matches = page.locator(".folio-search-result-link");
+    await expect(matches).toHaveCount(1);
+    await expect(matches.first()).toHaveAttribute("href", `/${leafPath}/deep-note/`);
+    await capture(page, testInfo, "F009.render", "search-tree-selected", { fullPage: false });
+
+    await leaf.press("Enter");
+    await expect(leaf).toHaveAttribute("aria-pressed", "false");
+    await expect(matches).toHaveCount(0);
+    const categoryReceipt = { project: testInfo.project.name, opened, ...layout };
+    process.stdout.write(`F030_SEARCH_CATEGORY_TREE ${JSON.stringify(categoryReceipt)}\n`);
     await testInfo.attach("built-search-index-and-query-results", {
       body: Buffer.from(JSON.stringify({ indexedUrls, queryChecks }, null, 2)),
       contentType: "application/json",

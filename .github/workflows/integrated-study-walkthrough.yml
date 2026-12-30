@@ -118,6 +118,7 @@ jobs:
             search-history) scenario=(search-history) ;;
             search-departure) scenario=(search-departure) ;;
             search-blank-entry) scenario=(search-blank-entry) ;;
+            search-category-tree) scenario=(search-category-tree) ;;
             search-ime) scenario=(search-ime) ;;
             search-order) scenario=(search-order) ;;
             search-retry) scenario=(search-retry) ;;
@@ -633,6 +634,7 @@ jobs:
             ${{ env.INTEGRATION_REPORT }}/reference-search-history-observation.json
             ${{ env.INTEGRATION_REPORT }}/reference-search-departure-observation.json
             ${{ env.INTEGRATION_REPORT }}/reference-search-blank-entry-observation.json
+            ${{ env.INTEGRATION_REPORT }}/reference-search-category-tree-observation.json
             ${{ env.INTEGRATION_REPORT }}/reference-search-ime-observation.json
             ${{ env.INTEGRATION_REPORT }}/reference-search-order-observation.json
             ${{ env.INTEGRATION_REPORT }}/reference-search-retry-observation.json
