@@ -1798,6 +1798,31 @@ async function observePublicSearchCategoryTree(page, frames) {
   frames.push(await capture(page, "search_category_expanded"));
   if ((await math.count()) !== 1) return { status: "math_control_not_observed", ...receipt };
   const checkbox = (await mathCheckbox.filter({ visible: true }).count()) === 1;
+  const computer = main
+    .getByRole("checkbox", { name: /^计算机408(?:\s*\d+)?$/u })
+    .filter({ visible: true });
+  const readCheckboxes = async locator => {
+    const matches = await locator
+      .evaluateAll(elements => {
+        return elements.map(element => {
+          const native = element instanceof HTMLInputElement && element.type === "checkbox";
+          const raw = native ? String(element.checked) : element.getAttribute("aria-checked");
+          const known = ["true", "false", "mixed"].find(state => state === raw);
+          const state = native && element.indeterminate ? "mixed" : known;
+          const ariaDisabled = Boolean(element.closest('[aria-disabled="true"]'));
+          const disabled = element.matches(":disabled") || ariaDisabled;
+          return {
+            kind: native ? "native_checkbox" : "aria_checkbox",
+            state: state ?? (raw === null ? "missing" : "invalid"),
+            disabled,
+          };
+        });
+      })
+      .catch(() => null);
+    const count = matches?.length ?? null;
+    const control = count === 1 ? matches[0] : null;
+    return { count, control };
+  };
   const selection = async () => {
     return math.evaluate((element, isCheckbox) => {
       if (!isCheckbox) return element.getAttribute("aria-pressed");
@@ -1812,8 +1837,10 @@ async function observePublicSearchCategoryTree(page, frames) {
   }
   const key = checkbox ? "Space" : "Enter";
   receipt.selectionControl = checkbox ? "checkbox" : "pressed_button";
+  const beforeMath = await readCheckboxes(computer);
   await math.press(key);
   await expect.poll(selection).toBe("true");
+  receipt.mathFirst = { before: beforeMath, after: await readCheckboxes(computer) };
   await expect(page).toHaveURL(
     url => url.origin === home.origin && searchPagePaths.includes(url.pathname)
   );
@@ -1859,9 +1886,6 @@ async function observePublicSearchCategoryTree(page, frames) {
   const deselected = await observeResultState(true);
   frames.push(await capture(page, "search_category_deselected"));
 
-  const computer = main
-    .getByRole("checkbox", { name: /^计算机408(?:\s*\d+)?$/u })
-    .filter({ visible: true });
   const dual = { status: "two_checkboxes_not_observed" };
   if (checkbox && (await computer.count()) === 1) {
     const computerState = async () => {
@@ -1880,34 +1904,18 @@ async function observePublicSearchCategoryTree(page, frames) {
       const describeMath = async () => {
         const total = await mathIncludingHidden.count();
         const visible = await math.count();
-        const matches = await mathCheckbox
-          .filter({ visible: true })
-          .evaluateAll(elements => {
-            return elements.map(element => {
-              const native = element instanceof HTMLInputElement && element.type === "checkbox";
-              const raw = native ? String(element.checked) : element.getAttribute("aria-checked");
-              const known = ["true", "false", "mixed"].find(state => state === raw);
-              const state = native && element.indeterminate ? "mixed" : known;
-              const ariaDisabled = Boolean(element.closest('[aria-disabled="true"]'));
-              const disabled = element.matches(":disabled") || ariaDisabled;
-              return {
-                kind: native ? "native_checkbox" : "aria_checkbox",
-                state: state ?? (raw === null ? "missing" : "invalid"),
-                disabled,
-              };
-            });
-          })
-          .catch(() => null);
-        const control = matches?.length === 1 ? matches[0] : null;
+        const matches = await readCheckboxes(mathCheckbox.filter({ visible: true }));
+        const { count: visibleCheckboxes, control } = matches;
         const checked = control?.state;
         const selected = checked === "true" ? true : checked === "false" ? false : null;
-        return { total, visible, visibleCheckboxes: matches?.length ?? null, control, selected };
+        return { total, visible, visibleCheckboxes, control, selected };
       };
       const clearComputer = async () => {
         await expect.poll(computerState).toBe("true");
         await computer.press("Space");
         await expect.poll(computerState).toBe("false");
         dual.restored = await observeResultState(true);
+        dual.mathAfterComputerCleared = await describeMath();
         frames.push(await capture(page, "search_category_computer_cleared"));
       };
       let step = "activate_computer";
