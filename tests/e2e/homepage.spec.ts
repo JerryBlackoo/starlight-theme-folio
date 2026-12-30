@@ -270,7 +270,10 @@ test("F030 reaches the last unique result in the generated search index", async 
 
   const readPaths = () =>
     results.evaluateAll(links =>
-      links.map(link => new URL((link as HTMLAnchorElement).href).pathname)
+      links.map(link => {
+        const anchor = link as HTMLAnchorElement;
+        return new URL(anchor.href).pathname;
+      })
     );
   const snapshot = async (target: Locator, phase: string) => {
     const box = await target.boundingBox();
@@ -279,8 +282,9 @@ test("F030 reaches the last unique result in the generated search index", async 
     const top = Math.max(0, Math.floor(box.y - 38));
     const bottom = Math.min(view.height, Math.ceil(box.y + box.height + 22));
     expect(bottom).toBeGreaterThan(top);
+    const filename = `F030-search-generated-pages-${testInfo.project.name}-${phase}.png`;
     await page.screenshot({
-      path: testInfo.outputPath(`F030-search-generated-pages-${testInfo.project.name}-${phase}.png`),
+      path: testInfo.outputPath(filename),
       clip: { x: 0, y: top, width: view.width, height: bottom - top },
       animations: "disabled",
     });
@@ -307,6 +311,7 @@ test("F030 reaches the last unique result in the generated search index", async 
   expect(second.slice(0, 10)).toEqual(first);
   expect(new Set(second).size).toBe(20);
   await expect(more).not.toHaveAttribute("aria-disabled", "true");
+  await more.scrollIntoViewIfNeeded();
   await snapshot(more, "middle");
 
   await page.keyboard.press("Enter");
@@ -314,9 +319,11 @@ test("F030 reaches the last unique result in the generated search index", async 
   await expect(more).toBeHidden();
   const final = await readPaths();
   expect(final.slice(0, 20)).toEqual(second);
-  expect([...final].sort()).toEqual(
-    Array.from({ length: 21 }, (_, index) => `${searchPath}${String(index + 1).padStart(2, "0")}/`)
-  );
+  const expected = Array.from({ length: 21 }, (_, index) => {
+    const label = String(index + 1).padStart(2, "0");
+    return `${searchPath}${label}/`;
+  });
+  expect([...final].sort()).toEqual(expected);
   const terminal = results.last();
   await expect(terminal).toBeFocused();
   await expect(terminal).toBeInViewport();
