@@ -49,10 +49,14 @@ const searchRetryTitle = "Recovered reference fixture result";
 const publicSearchInput = 'input:is([type="search"], [name="q"])';
 const searchOrder = process.argv[2] === "search-order";
 const searchOrderQueries = ["红黑树", searchHistoryQuery];
+const categorySearchQuery = "2026 真题";
+const categorySearchWitnesses = {
+  math: "/posts/graduate-entrance/math/real/2026-math1",
+  computer: "/posts/graduate-entrance/408/real/2026-408",
+};
 const allowedSearchQueries = new Set([
-  ...(searchHistory || searchDeparture || searchIme || searchExcerpt || searchCategoryTree
-    ? [searchHistoryQuery]
-    : []),
+  ...(searchHistory || searchDeparture || searchIme || searchExcerpt ? [searchHistoryQuery] : []),
+  ...(searchCategoryTree ? [categorySearchQuery] : []),
   ...(searchBlankEntry ? [searchHistoryQuery, ""] : []),
   ...(searchDeparture ? [searchDepartureDraft] : []),
   ...(searchIme ? [searchImeDraft] : []),
@@ -1728,22 +1732,70 @@ async function observePublicSearchCategoryTree(page, frames) {
   });
   const initial = await signal();
   frames.push(await capture(page, "search_category_controls"));
-  await input.fill(searchHistoryQuery);
+  await input.fill(categorySearchQuery);
   await input.press("Enter");
 
-  const knownResult = [article.pathname, articleAlias.pathname]
-    .map(href => `a[href="${href}"]`)
-    .join(", ");
-  const result = main.locator(knownResult).filter({ visible: true }).first();
-  await result.waitFor({ timeout: 12000 }).catch(error => {
-    if (error.name !== "TimeoutError") throw error;
-  });
+  const resultLinks = main.locator('a[href*="/posts/"]').filter({ visible: true });
+  const readVisiblePaths = () =>
+    resultLinks.evaluateAll(anchors => {
+      const paths = new Set();
+      for (const anchor of anchors) {
+        const url = new URL(anchor.href);
+        if (url.origin === location.origin && url.pathname.startsWith("/posts/")) {
+          paths.add(url.pathname.replace(/\/$/u, ""));
+        }
+      }
+      return [...paths].sort();
+    });
+  const queryRetained = () => new URL(page.url()).searchParams.get("q") === categorySearchQuery;
+  const samples = new Map();
+  const observeResultState = async phase => {
+    const read = async () => ({ paths: await readVisiblePaths(), queryRetained: queryRetained() });
+    await page.waitForTimeout(650);
+    let state = await read();
+    let consecutive = 1;
+    for (let step = 0; step < 6 && consecutive < 3; step++) {
+      await page.waitForTimeout(200);
+      const next = await read();
+      consecutive = JSON.stringify(state) === JSON.stringify(next) ? consecutive + 1 : 1;
+      state = next;
+    }
+    const stableSample = consecutive === 3;
+    if (stableSample && state.queryRetained) samples.set(phase, new Set(state.paths));
+    return {
+      visiblePostPaths: state.paths.length,
+      mathWitness: state.paths.includes(categorySearchWitnesses.math),
+      computerWitness: state.paths.includes(categorySearchWitnesses.computer),
+      queryRetained: state.queryRetained,
+      stableSample,
+    };
+  };
+  const compareVisiblePaths = () => {
+    const mathOnly = samples.get("math");
+    const computerOnly = samples.get("computer");
+    const both = samples.get("both");
+    if (!mathOnly || !computerOnly || !both) return null;
+    const union = new Set([...mathOnly, ...computerOnly]);
+    return {
+      unionSize: union.size,
+      shared: mathOnly.size + computerOnly.size - union.size,
+      unionMissingFromBoth: [...union].filter(path => !both.has(path)).length,
+      bothOutsideUnion: [...both].filter(path => !union.has(path)).length,
+    };
+  };
+  await resultLinks
+    .first()
+    .waitFor({ timeout: 12000 })
+    .catch(error => {
+      if (error.name !== "TimeoutError") throw error;
+    });
   const searched = await signal();
-  const queryPresent = new URL(page.url()).searchParams.get("q") === searchHistoryQuery;
-  const targetObserved = await result.isVisible();
+  const baseline = await observeResultState("baseline");
   frames.push(await capture(page, "search_category_query"));
-  const receipt = { initial, searched, queryPresent, targetObserved, opened: [] };
-  if (!queryPresent || !targetObserved) return { status: "query_not_observed", ...receipt };
+  const receipt = { query: categorySearchQuery, initial, searched, baseline, opened: [] };
+  if (!baseline.queryRetained || !baseline.stableSample || !baseline.visiblePostPaths) {
+    return { status: "positive_baseline_not_observed", ...receipt };
+  }
 
   const mathName = /^考研数学(?:\s*\d+)?$/u;
   const mathButton = chips.and(main.getByRole("button", { name: mathName }));
@@ -1844,46 +1896,12 @@ async function observePublicSearchCategoryTree(page, frames) {
   await expect(page).toHaveURL(
     url => url.origin === home.origin && searchPagePaths.includes(url.pathname)
   );
-  const observeResultState = async (expectKnownResult = false) => {
-    if (expectKnownResult) {
-      await result.waitFor({ timeout: 4000 }).catch(error => {
-        if (error.name !== "TimeoutError") throw error;
-      });
-    }
-    const links = main.locator('a[href*="/posts/"]').filter({ visible: true });
-    const read = async () => ({
-      knownArticle: await result.isVisible(),
-      visiblePostPaths: await links.evaluateAll(anchors => {
-        const paths = new Set();
-        for (const anchor of anchors) {
-          const url = new URL(anchor.href);
-          if (url.origin === location.origin && url.pathname.startsWith("/posts/")) {
-            paths.add(url.pathname.replace(/\/$/u, ""));
-          }
-        }
-        return paths.size;
-      }),
-      queryRetained: new URL(page.url()).searchParams.get("q") === searchHistoryQuery,
-    });
-    // These are bounded observations of visible links, including an empty result state.
-    await page.waitForTimeout(650);
-    let state = await read();
-    let consecutive = 1;
-    for (let step = 0; step < 6 && consecutive < 3; step++) {
-      await page.waitForTimeout(200);
-      const next = await read();
-      consecutive = JSON.stringify(state) === JSON.stringify(next) ? consecutive + 1 : 1;
-      state = next;
-    }
-    return { ...state, stableSample: consecutive === 3 };
-  };
-
-  const selected = await observeResultState();
+  const selected = await observeResultState("math");
   frames.push(await capture(page, "search_category_selected"));
 
   await math.press(key);
   await expect.poll(selection).toBe("false");
-  const deselected = await observeResultState(true);
+  const deselected = await observeResultState("baseline_restored");
   frames.push(await capture(page, "search_category_deselected"));
 
   const dual = { status: "two_checkboxes_not_observed" };
@@ -1914,7 +1932,7 @@ async function observePublicSearchCategoryTree(page, frames) {
         await expect.poll(computerState).toBe("true");
         await computer.press("Space");
         await expect.poll(computerState).toBe("false");
-        dual.restored = await observeResultState(true);
+        dual.restored = await observeResultState("computer_cleared");
         dual.mathAfterComputerCleared = await describeMath();
         frames.push(await capture(page, "search_category_computer_cleared"));
       };
@@ -1923,7 +1941,7 @@ async function observePublicSearchCategoryTree(page, frames) {
         await computer.press("Space");
         step = "confirm_computer_only";
         await expect.poll(computerState).toBe("true");
-        dual.computerOnly = await observeResultState();
+        dual.computerOnly = await observeResultState("computer");
         frames.push(await capture(page, "search_category_computer_only"));
         dual.mathBeforeDisclosure = await describeMath();
 
@@ -1950,16 +1968,22 @@ async function observePublicSearchCategoryTree(page, frames) {
           scopedMath.control?.state === "mixed" &&
           dual.computerOnly.queryRetained &&
           searchURL.origin === home.origin &&
-          searchPagePaths.includes(searchURL.pathname);
+          searchPagePaths.includes(searchURL.pathname) &&
+          searchURL.searchParams.get("q") === categorySearchQuery;
         if (allowMixedActivation) {
           step = "activate_mixed_math";
           await math.press(key);
           step = "observe_mixed_activation";
-          const result = await observeResultState();
+          const result = await observeResultState("both");
+          const mathAfter = await describeMath();
+          const computerAfter = await readCheckboxes(computer);
+          const bothSelected =
+            mathAfter.control?.state === "true" && computerAfter.control?.state === "true";
           dual.mixedActivation = {
             result,
-            math: await describeMath(),
-            computer: await readCheckboxes(computer),
+            math: mathAfter,
+            computer: computerAfter,
+            comparison: bothSelected ? compareVisiblePaths() : null,
           };
           frames.push(await capture(page, "search_category_mixed_activation"));
           dual.status = "mixed_checkbox_activation_observed";
@@ -1977,7 +2001,8 @@ async function observePublicSearchCategoryTree(page, frames) {
         step = "confirm_both";
         await expect.poll(selection).toBe("true");
         await expect.poll(computerState).toBe("true");
-        dual.both = await observeResultState();
+        dual.both = await observeResultState("both");
+        dual.comparison = compareVisiblePaths();
         frames.push(await capture(page, "search_category_both"));
 
         step = "deselect_computer";
@@ -1985,12 +2010,12 @@ async function observePublicSearchCategoryTree(page, frames) {
         step = "confirm_math_only";
         await expect.poll(computerState).toBe("false");
         await expect.poll(selection).toBe("true");
-        dual.mathOnly = await observeResultState();
+        dual.mathOnly = await observeResultState("math_restored");
 
         step = "clear_both";
         await math.press(key);
         await expect.poll(selection).toBe("false");
-        dual.restored = await observeResultState(true);
+        dual.restored = await observeResultState("both_cleared");
         frames.push(await capture(page, "search_category_both_cleared"));
         dual.status = "two_checkboxes_toggled";
       } catch (error) {
