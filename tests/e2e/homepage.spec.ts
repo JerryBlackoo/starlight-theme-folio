@@ -202,6 +202,62 @@ test("F030 keyboard search shortcut focuses the input and keeps the current quer
   await expect(page.locator("[data-folio-total]")).toHaveText(values);
 });
 
+test("F030 opens a result from the generated index and returns to its query", async ({
+  page,
+}, testInfo) => {
+  test.skip(mode !== "available", "Use the original application fixtures in its built index");
+  const requests = new Set<string>();
+  page.on("response", response => {
+    const url = new URL(response.url());
+    if (
+      response.ok() &&
+      response.request().method() === "GET" &&
+      url.origin === new URL(page.url()).origin &&
+      url.pathname.includes("/pagefind/")
+    ) {
+      requests.add(url.pathname);
+    }
+  });
+
+  const snapshot = (target: Locator, phase: string) =>
+    target.screenshot({
+      path: testInfo.outputPath(`F030-search-generated-${testInfo.project.name}-${phase}.png`),
+      animations: "disabled",
+    });
+  await page.goto("/");
+  await choosePalette(page, palette(testInfo));
+
+  const query = "Reading sample";
+  const input = page.locator("#folio-search-input");
+  const result = page
+    .locator("#folio-search-results .folio-search-result-link")
+    .filter({ hasText: "Reading sample" });
+  await page.goto(`/search/?q=${encodeURIComponent(query)}`);
+  await expect(page.locator("html")).toHaveAttribute("data-theme", palette(testInfo));
+  await expect(input).toHaveValue(query);
+  await expect(result).toBeVisible();
+  await expect(result).toHaveAttribute("href", /\/fixtures\/reading\/?$/);
+  expect([...requests].some(path => path.endsWith("/pagefind.js"))).toBe(true);
+  expect([...requests].some(path => /\.pf_(meta|index|fragment)$/.test(path))).toBe(true);
+
+  await tabTo(page, result);
+  await expect(result).toBeFocused();
+  await snapshot(result, "focused");
+  await result.press("Enter");
+  await expect(page).toHaveURL(/\/fixtures\/reading\/?$/);
+  const heading = page.getByRole("heading", { level: 1, name: "Reading sample", exact: true });
+  await expect(heading).toBeVisible();
+  await snapshot(heading, "opened");
+
+  await page.goBack();
+  await expect(page).toHaveURL(
+    url => url.pathname === "/search/" && url.searchParams.get("q") === query
+  );
+  await expect(input).toHaveValue(query);
+  await expect(result).toBeVisible();
+  await snapshot(result, "returned");
+});
+
 test("F030 appends each delayed search result once", async ({ page }, testInfo) => {
   test.skip(mode !== "available", "One original archive fixture with a delayed search index");
   let finishBatch = () => {};
