@@ -1926,11 +1926,13 @@ async function observePublicSearchCategoryTree(page, frames) {
         dual.mathAfterDisclosure = await describeMath();
         await expect.poll(computerState).toBe("true");
         const scopedMath = dual.mathAfterDisclosure;
-        if (
-          scopedMath.visible !== 1 ||
-          scopedMath.selected !== false ||
-          scopedMath.control?.disabled !== false
-        ) {
+        dual.secondControlGate = {
+          uniqueVisible: scopedMath.visible === 1,
+          uniqueCheckbox: scopedMath.visibleCheckboxes === 1,
+          confirmedDeselected: scopedMath.selected === false,
+          enabled: scopedMath.control?.disabled === false,
+        };
+        if (Object.values(dual.secondControlGate).some(passes => !passes)) {
           step = "clear_computer_only";
           await clearComputer();
           dual.status = "second_checkbox_unavailable";
