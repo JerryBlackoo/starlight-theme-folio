@@ -126,6 +126,7 @@ const categoryTree = folioConfig.categories
   const MAX_SUB_RESULTS = 3;
   const DEBOUNCE_MS = 220;
   const SEARCH_BACK_KEY = "folio-search-back";
+  const SEARCH_FILTER_STATE_KEY = "folioSearchFilters";
 
   const state = {
     inst: null as PagefindInstance | null,
@@ -134,7 +135,7 @@ const categoryTree = folioConfig.categories
     shown: 0,
     token: 0,
     term: "",
-    filters: {} as Record<string, string[]>,
+    filters: new Map<string, string[]>(),
     cost: 0,
   };
 
@@ -215,11 +216,69 @@ const categoryTree = folioConfig.categories
     return inst;
   }
 
-  function syncUrlAndBack(term: string): void {
+  function searchHistoryRecord(): Record<string, unknown> | null {
+    const current: unknown = window.history.state;
+    return current !== null &&
+      typeof current === "object" &&
+      Object.getPrototypeOf(current) === Object.prototype
+      ? (current as Record<string, unknown>)
+      : null;
+  }
+
+  function readHistoryFilters(root: HTMLElement): Map<string, string[]> {
+    const filters = new Map<string, string[]>();
+    const value = searchHistoryRecord()?.[SEARCH_FILTER_STATE_KEY];
+    if (value === null || typeof value !== "object") return filters;
+    const saved = value as { path?: unknown; lang?: unknown; entries?: unknown };
+    if (
+      saved.path !== window.location.pathname ||
+      saved.lang !== searchLanguage(root) ||
+      !Array.isArray(saved.entries)
+    ) {
+      return filters;
+    }
+    for (const entry of saved.entries) {
+      if (
+        !Array.isArray(entry) ||
+        entry.length !== 2 ||
+        typeof entry[0] !== "string" ||
+        !entry[0] ||
+        !Array.isArray(entry[1]) ||
+        !entry[1].length ||
+        !entry[1].every((item: unknown) => typeof item === "string" && item.length > 0)
+      ) {
+        return new Map();
+      }
+      filters.set(entry[0], [...new Set<string>(entry[1])]);
+    }
+    return filters;
+  }
+
+  function syncUrlAndBack(root: HTMLElement, term: string): void {
     const url = new URL(window.location.href);
     if (term) url.searchParams.set("q", term);
     else url.searchParams.delete("q");
-    window.history.replaceState(window.history.state, "", url.pathname + url.search);
+    let next: unknown = window.history.state;
+    const previous = searchHistoryRecord();
+    if (state.filters.size && (next === null || previous)) {
+      next = {
+        ...previous,
+        [SEARCH_FILTER_STATE_KEY]: {
+          path: url.pathname,
+          lang: searchLanguage(root),
+          entries: [...state.filters],
+        },
+      };
+    } else if (
+      !state.filters.size &&
+      previous &&
+      Object.hasOwn(previous, SEARCH_FILTER_STATE_KEY)
+    ) {
+      const rest = { ...previous };
+      delete rest[SEARCH_FILTER_STATE_KEY];
+      next = rest;
+    }
+    window.history.replaceState(next, "", url.pathname + url.search);
     try {
       sessionStorage.setItem(SEARCH_BACK_KEY, url.pathname + url.search);
     } catch {
@@ -232,15 +291,10 @@ const categoryTree = folioConfig.categories
    * categories within a group performs an OR union instead of an empty AND intersection.
    */
   function activeFilterObject(): Record<string, { any: string[] }> | undefined {
-    const out: Record<string, { any: string[] }> = {};
-    let hasAny = false;
-    for (const [group, values] of Object.entries(state.filters)) {
-      if (values.length > 0) {
-        out[group] = { any: [...values] };
-        hasAny = true;
-      }
-    }
-    return hasAny ? out : undefined;
+    if (!state.filters.size) return undefined;
+    return Object.fromEntries(
+      [...state.filters].map(([group, values]) => [group, { any: [...values] }])
+    );
   }
 
   function resultSummary(root: HTMLElement): string {
@@ -341,7 +395,7 @@ const categoryTree = folioConfig.categories
     const trimmed = term.trim();
     state.term = trimmed;
     if (clearBtn) clearBtn.hidden = term.length === 0;
-    syncUrlAndBack(trimmed);
+    syncUrlAndBack(root, trimmed);
 
     const token = ++state.token;
     const filters = activeFilterObject();
@@ -395,11 +449,12 @@ const categoryTree = folioConfig.categories
     value: string,
     btn: HTMLButtonElement
   ): void {
-    const list = state.filters[group] ?? [];
+    const list = state.filters.get(group) ?? [];
     const idx = list.indexOf(value);
     if (idx >= 0) list.splice(idx, 1);
     else list.push(value);
-    state.filters[group] = list;
+    if (list.length) state.filters.set(group, list);
+    else state.filters.delete(group);
     btn.setAttribute("aria-pressed", idx < 0 ? "true" : "false");
     root.querySelector<HTMLFormElement>("#folio-search-form")?.requestSubmit();
   }
@@ -419,7 +474,7 @@ const categoryTree = folioConfig.categories
     btn.dataset.filterValue = value;
     btn.setAttribute(
       "aria-pressed",
-      (state.filters[group] ?? []).includes(value) ? "true" : "false"
+      state.filters.get(group)?.includes(value) ? "true" : "false"
     );
     btn.innerHTML =
       `<span class="folio-search-chip-label">${escapeHtml(label)}</span>` +
@@ -617,7 +672,7 @@ const categoryTree = folioConfig.categories
     if (root.dataset.folioSearchInit === "1") {
       const pageLang = searchLanguage(root);
       if (state.instLang && state.instLang !== pageLang) {
-        state.filters = {};
+        state.filters.clear();
         void initFilters(root);
       }
       restoreSearchQuery.get(root)?.(urlQ);
@@ -626,7 +681,7 @@ const categoryTree = folioConfig.categories
     root.dataset.folioSearchInit = "1";
 
     // Reset filter selections cleanly for a freshly mounted locale search page.
-    state.filters = {};
+    state.filters.clear();
     state.term = "";
 
     const form = root.querySelector<HTMLFormElement>("#folio-search-form");
@@ -642,12 +697,27 @@ const categoryTree = folioConfig.categories
     };
     const restoreFromUrl = (query: string | null) => {
       const nextValue = query ?? "";
+      const filters = readHistoryFilters(root);
+      const filtersChanged = JSON.stringify([...state.filters]) !== JSON.stringify([...filters]);
+      if (filtersChanged) {
+        state.filters = filters;
+        for (const chip of root.querySelectorAll<HTMLButtonElement>(".folio-search-chip")) {
+          const group = chip.dataset.filterGroup ?? "";
+          const value = chip.dataset.filterValue ?? "";
+          chip.setAttribute("aria-pressed", filters.get(group)?.includes(value) ? "true" : "false");
+        }
+      }
       const hadPendingEdit = timer !== undefined || composing;
       cancelSearch();
       composing = false;
-      if (!hadPendingEdit && input.value === nextValue && state.term === nextValue.trim()) {
+      if (
+        !filtersChanged &&
+        !hadPendingEdit &&
+        input.value === nextValue &&
+        state.term === nextValue.trim()
+      ) {
         // A present but empty q explicitly clears the saved return query.
-        if (query === "") syncUrlAndBack("");
+        if (query === "") syncUrlAndBack(root, "");
         return;
       }
       input.value = nextValue;
@@ -712,7 +782,7 @@ const categoryTree = folioConfig.categories
 
     void initFilters(root);
 
-    if (urlQ !== null) restoreFromUrl(urlQ);
+    restoreFromUrl(urlQ);
   }
 
   initSearchPage();

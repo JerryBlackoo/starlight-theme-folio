@@ -2495,17 +2495,22 @@ test("F030 records filter-only results across browser Back", async ({ page }, te
   await expect(page).toHaveURL(url => url.pathname === "/search/" && !url.searchParams.has("q"));
   await expect(root).not.toHaveAttribute("data-folio-fixture-first-filter-page", "true");
   await expect(input).toHaveValue("");
-  await expect(chip).toHaveAttribute("aria-pressed", "false");
-  await expect(links).toHaveCount(0);
+  await expect(chip).toHaveAttribute("aria-pressed", "true");
+  await expect(links).toHaveCount(1);
+  await expect(links.first()).toContainText("Bench notebook result");
   const marker = await page.evaluate(() => history.state?.filterFixtureMarker);
   expect(marker).toBe("preserved");
   await capture("returned");
   const returned = { pressed: await chip.getAttribute("aria-pressed"), count: await links.count() };
 
+  await links.first().click();
+  await expect(page).toHaveURL(url => url.pathname === "/");
   await page.goto("/search/");
   await expect(input).toHaveValue("");
   await expect(chip).toHaveAttribute("aria-pressed", "false");
   await expect(links).toHaveCount(0);
+  const freshMarker = await page.evaluate(() => history.state?.filterFixtureMarker);
+  expect(freshMarker).toBeUndefined();
   const receipt = { profile: testInfo.project.name, returned, freshCount: await links.count() };
   process.stdout.write("F030_FILTER_HISTORY " + JSON.stringify(receipt) + "\n");
 });

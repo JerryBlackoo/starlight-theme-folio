@@ -482,6 +482,7 @@ jobs:
         env:
           FOLIO_SEARCH_EVIDENCE_JOB_STATUS: ${{ job.status }}
         run: |
+          export FOLIO_SEARCH_RAW_FEATURE="$(git show -s --format='%(trailers:key=Folio-Search-Raw-Feature,valueonly)' HEAD)"
           node --input-type=module <<'NODE'
           import fs from "node:fs";
           import path from "node:path";
@@ -534,6 +535,8 @@ jobs:
             pages: ["initial", "middle", "terminal", "opened", "native-return", "recovered", "returned",
               "status-initial", "status-middle", "status-final"],
           };
+          const rawFeature = process.env.FOLIO_SEARCH_RAW_FEATURE;
+          if (rawFeature && !Object.hasOwn(phases, rawFeature)) throw Error("Unknown Search evidence feature");
           const expected = new Set(engines.flatMap(([engine]) =>
             Object.entries(phases).flatMap(([feature, stages]) =>
               Object.keys(viewports).flatMap(profile =>
@@ -576,11 +579,12 @@ jobs:
                   bytes: bytes.length, sha256: createHash("sha256").update(bytes).digest("hex"),
                 };
                 records.push(record);
-                if (feature === "filter-history" || feature === "init-departure" ||
-                    feature === "filter-width" || feature === "chinese-progress" ||
-                    (feature === "chinese" && ["returned", "keyboard-resumed"].includes(phase)) ||
-                    (feature === "pages" && ["terminal", "native-return", "recovered",
-                      "status-initial", "status-middle", "status-final"].includes(phase))) {
+                const representative = feature === "filter-history" || feature === "init-departure" ||
+                  feature === "filter-width" || feature === "chinese-progress" ||
+                  (feature === "chinese" && ["returned", "keyboard-resumed"].includes(phase)) ||
+                  (feature === "pages" && ["terminal", "native-return", "recovered",
+                    "status-initial", "status-middle", "status-final"].includes(phase));
+                if (rawFeature ? feature === rawFeature : representative) {
                   if (bytes.length > 384 * 1024) throw Error("Representative screenshot too large " + key);
                   const data = bytes.toString("base64");
                   const size = 4096;
@@ -714,4 +718,91 @@ jobs:
                             "parent": frames[0], "candidate": frames[1]})
           receipt = {"parent": baseline, "candidate": candidate, "pairs": pairs}
           print("FOLIO_SEARCH_KEYBOARD_COMPARISON " + json.dumps(receipt, separators=(",", ":")))
+          PY
+      - name: Read the exact parent filter history originals
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          id="$(git show -s --format='%(trailers:key=Folio-Filter-History-Parent,valueonly)' HEAD)"
+          if [[ -z "$id" ]]; then exit 0; fi
+          if [[ ! "$id" =~ ^[1-9][0-9]*$ ]]; then
+            echo "Expected a parent Search artifact ID" >&2
+            exit 1
+          fi
+          parent="$(git cat-file -p HEAD | sed -n '2s/^parent //p')"
+          if [[ ! "$parent" =~ ^[a-f0-9]{40}$ ]]; then
+            echo "Expected the exact parent SHA" >&2
+            exit 1
+          fi
+          archive_dir="$(mktemp -d)"
+          trap 'rm -rf "$archive_dir"' EXIT
+          endpoint="repos/$GITHUB_REPOSITORY/actions/artifacts/$id"
+          gh api "$endpoint" > "$archive_dir/metadata.json"
+          gh api "$endpoint/zip" > "$archive_dir/images.zip"
+          python3 - "$archive_dir" "$id" "$parent" <<'PY'
+          import base64
+          import hashlib
+          import json
+          import pathlib
+          import struct
+          import sys
+          import zipfile
+
+          directory = pathlib.Path(sys.argv[1])
+          artifact_id, parent = sys.argv[2:]
+          meta = json.loads((directory / "metadata.json").read_text())
+          run = meta["workflow_run"]
+          viewports = {"desktop-light": (1440, 900), "desktop-dark": (1440, 900),
+                       "mobile-light": (390, 844), "mobile-dark": (390, 844)}
+          phases = ("filtered", "opened", "returned")
+          prefixes = {"chromium": ("tests",), "webkit": ("webkit", "tests")}
+          expected = {(engine, profile, phase) for engine in prefixes
+                      for profile in viewports for phase in phases}
+
+          with zipfile.ZipFile(directory / "images.zip") as archive:
+              source = json.loads(archive.read("source.json"))
+              attempt = source["runAttempt"]
+              if (str(meta["id"]) != artifact_id or meta["expired"] is not False
+                  or run["head_sha"] != parent or source["sourceCommit"] != parent
+                  or source["runId"] != str(run["id"])
+                  or meta["name"] != f'folio-home-available-{run["id"]}-{attempt}'
+                  or source["mode"] != "available"
+                  or source["fixtureClass"] != "original-public-synthetic"):
+                  raise ValueError("Unexpected parent screenshot provenance")
+              records = [row for row in json.loads(archive.read("search-engine-captures.json"))
+                         if row["feature"] == "filter-history"]
+              keys = [(row["browserName"], row["profile"], row["phase"]) for row in records]
+              if len(keys) != len(expected) or set(keys) != expected:
+                  raise ValueError("Unexpected parent filter-history screenshot matrix")
+              print("FOLIO_FILTER_HISTORY_PARENT " + json.dumps({
+                  "artifactId": int(artifact_id), "commit": parent, "tree": source["sourceTree"],
+              }))
+              for row in records:
+                  engine, profile, phase = (row[key] for key in ("browserName", "profile", "phase"))
+                  parts = pathlib.PurePosixPath(row["path"]).parts
+                  prefix = prefixes[engine]
+                  name = f"F030-search-filter-history-{profile}-{phase}.png"
+                  if (len(parts) != len(prefix) + 2 or parts[:len(prefix)] != prefix
+                      or parts[-1] != name or row["sourceCommit"] != parent):
+                      raise ValueError("Unexpected parent screenshot path: " + row["path"])
+                  info = archive.getinfo(row["path"])
+                  if not 24 <= info.file_size <= 384 * 1024 or info.file_size != row["bytes"]:
+                      raise ValueError("Unexpected parent screenshot size: " + row["path"])
+                  png = archive.read(info)
+                  width, height = struct.unpack(">II", png[16:24])
+                  if (png[:8] != b"\x89PNG\r\n\x1a\n" or png[12:16] != b"IHDR"
+                      or (width, height) != viewports[profile]
+                      or (width, height) != (row["width"], row["height"])
+                      or hashlib.sha256(png).hexdigest() != row["sha256"]):
+                      raise ValueError("Unexpected parent screenshot content: " + row["path"])
+                  encoded = base64.b64encode(png).decode("ascii")
+                  size = 4096
+                  count = (len(encoded) + size - 1) // size
+                  for index in range(count):
+                      print("FOLIO_SEARCH_ENGINE_PNG " + json.dumps({
+                          **row, "part": index, "parts": count,
+                          "data": encoded[index * size:(index + 1) * size],
+                      }))
+              print("FOLIO_SEARCH_ENGINE_CAPTURES " + json.dumps(records))
           PY
