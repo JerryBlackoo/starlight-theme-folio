@@ -2585,9 +2585,8 @@ test("F030 reveals the active category branch across browser Back", async ({ pag
   await captureTree("returned");
 
   const visibleOnReturn = await leaf.isVisible();
-  process.stdout.write(
-    "F030_TREE_HISTORY " + JSON.stringify({ profile: testInfo.project.name, visibleOnReturn }) + "\n"
-  );
+  const receipt = { profile: testInfo.project.name, visibleOnReturn };
+  process.stdout.write("F030_TREE_HISTORY " + JSON.stringify(receipt) + "\n");
   expect(visibleOnReturn).toBe(false);
   await expandAncestors();
   await leaf.press("Enter");
