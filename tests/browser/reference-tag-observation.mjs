@@ -1880,9 +1880,26 @@ async function observePublicSearchCategoryTree(page, frames) {
       const describeMath = async () => {
         const total = await mathIncludingHidden.count();
         const visible = await math.count();
-        const state = visible === 1 ? await selection().catch(() => null) : null;
-        const selected = ["true", "false"].includes(state) ? state === "true" : null;
-        return { total, visible, selected };
+        const matches = await mathCheckbox
+          .filter({ visible: true })
+          .evaluateAll(elements =>
+            elements.map(element => {
+              const native = element instanceof HTMLInputElement && element.type === "checkbox";
+              const raw = native ? String(element.checked) : element.getAttribute("aria-checked");
+              const known = ["true", "false", "mixed"].find(state => state === raw);
+              const state = native && element.indeterminate ? "mixed" : known;
+              return {
+                kind: native ? "native_checkbox" : "aria_checkbox",
+                state: state ?? (raw === null ? "missing" : "invalid"),
+                disabled:
+                  element.matches(":disabled") || Boolean(element.closest('[aria-disabled="true"]')),
+              };
+            })
+          )
+          .catch(() => null);
+        const control = matches?.length === 1 ? matches[0] : null;
+        const selected = control ? { true: true, false: false }[control.state] ?? null : null;
+        return { total, visible, visibleCheckboxes: matches?.length ?? null, control, selected };
       };
       const clearComputer = async () => {
         await expect.poll(computerState).toBe("true");
@@ -1906,7 +1923,12 @@ async function observePublicSearchCategoryTree(page, frames) {
         }
         dual.mathAfterDisclosure = await describeMath();
         await expect.poll(computerState).toBe("true");
-        if (dual.mathAfterDisclosure.visible !== 1 || dual.mathAfterDisclosure.selected !== false) {
+        const scopedMath = dual.mathAfterDisclosure;
+        if (
+          scopedMath.visible !== 1 ||
+          scopedMath.selected !== false ||
+          scopedMath.control?.disabled !== false
+        ) {
           step = "clear_computer_only";
           await clearComputer();
           dual.status = "second_checkbox_unavailable";
