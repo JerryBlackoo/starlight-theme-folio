@@ -310,22 +310,17 @@ test("F030 searches and restores a Chinese generated index", async ({ page }, te
   await assertResults();
   const restored = await input.evaluate(search => {
     const focused = document.activeElement;
-    const focus =
-      focused === search
-        ? "input"
-        : focused === document.body
-          ? "body"
-          : focused?.matches(".folio-search-result-link")
-            ? "result"
-            : "other";
+    let focus = "other";
+    if (focused === search) focus = "input";
+    else if (focused === document.body) focus = "body";
+    else if (focused?.matches(".folio-search-result-link")) focus = "result";
     return { focus, scroll: window.scrollY };
   });
   await capture("returned");
 
   const nextResult = results.filter({ hasText: "岩盐校准记录乙" });
-  const resumeTabs = (await nextResult.evaluate(link => link === document.activeElement))
-    ? 0
-    : await tabTo(page, nextResult);
+  const nextAlreadyFocused = await nextResult.evaluate(link => link === document.activeElement);
+  const resumeTabs = nextAlreadyFocused ? 0 : await tabTo(page, nextResult);
   await expect(nextResult).toBeFocused();
   await expect(nextResult).toBeInViewport();
   await capture("keyboard-resumed");
@@ -354,7 +349,9 @@ test("F030 searches and restores a Chinese generated index", async ({ page }, te
     resumeTabs,
     openedPath: base + "salt-b/",
   };
-  process.stdout.write("F030_GENERATED_CHINESE_RETURN_KEYBOARD " + JSON.stringify(returnReceipt) + "\n");
+  process.stdout.write(
+    "F030_GENERATED_CHINESE_RETURN_KEYBOARD " + JSON.stringify(returnReceipt) + "\n"
+  );
 });
 
 test("F030 reaches the last unique result in the generated search index", async ({
