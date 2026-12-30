@@ -1940,6 +1940,31 @@ async function observePublicSearchCategoryTree(page, frames) {
           confirmedDeselected: scopedMath.selected === false,
           enabled: scopedMath.control?.disabled === false,
         };
+        const gate = dual.secondControlGate;
+        const searchURL = new URL(page.url());
+        const allowMixedActivation =
+          beforeMath.control?.state === "false" &&
+          gate.uniqueVisible &&
+          gate.uniqueCheckbox &&
+          gate.enabled &&
+          scopedMath.control?.state === "mixed" &&
+          dual.computerOnly.queryRetained &&
+          searchURL.origin === home.origin &&
+          searchPagePaths.includes(searchURL.pathname);
+        if (allowMixedActivation) {
+          step = "activate_mixed_math";
+          await math.press(key);
+          step = "observe_mixed_activation";
+          const result = await observeResultState();
+          dual.mixedActivation = {
+            result,
+            math: await describeMath(),
+            computer: await readCheckboxes(computer),
+          };
+          frames.push(await capture(page, "search_category_mixed_activation"));
+          dual.status = "mixed_checkbox_activation_observed";
+          return { ...receipt, status: "category_control_toggled", selected, deselected, dual };
+        }
         if (Object.values(dual.secondControlGate).some(passes => !passes)) {
           step = "clear_computer_only";
           await clearComputer();
